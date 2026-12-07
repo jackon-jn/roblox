@@ -24,7 +24,16 @@ export type Unit = {
 	rate: number, -- particles per second while it is a stream (0 = not streaming)
 	carry: number,
 }
-export type BeamUnit = { a0: Attachment, a1: Attachment, beam: Beam, age: number, life: number, sweep: Vector3 }
+export type BeamUnit = {
+	a0: Attachment,
+	a1: Attachment,
+	beam: Beam,
+	age: number,
+	life: number,
+	sweep: Vector3,
+	shape: ((unit: BeamUnit, t: number) -> ())?, -- drives the beam each frame instead of the plain fade (t = 0..1)
+	serial: number, -- changes each time the unit is handed out, so a holder can tell it is still theirs
+}
 export type TrailUnit = { part: Part, trail: Trail }
 type LightUnit = { attachment: Attachment, light: PointLight }
 
@@ -133,7 +142,7 @@ function Pool.make(spec: Kits.Spec, color: Color3, scale: number): ParticleEmitt
 	emitter.Lifetime = NumberRange.new(spec.life[1], spec.life[2])
 	emitter.Transparency = sequence(spec.alpha or { 0, 0.2, 1 }, 1)
 	local spread = spec.spread or 180
-	emitter.SpreadAngle = Vector2.new(spread, spread)
+	emitter.SpreadAngle = if spec.fan then Vector2.new(180, 0) else Vector2.new(spread, spread)
 	emitter.EmissionDirection = Enum.NormalId.Top
 	emitter.Acceleration = spec.accel or Vector3.zero
 	emitter.Drag = spec.drag or 0
@@ -222,6 +231,29 @@ function Pool.burst(spec: Kits.Spec, cframe: CFrame, color: Color3, scale: numbe
 end
 
 --[[
+	A burst whose particles fly along `cframe`'s up axis at between `slow` and `fast` studs per second, whatever
+	speed the spec has: with a spec that does not spread, they string out along a line (the lights down a beam).
+]]
+function Pool.shoot(
+	spec: Kits.Spec,
+	cframe: CFrame,
+	color: Color3,
+	scale: number,
+	amount: number,
+	slow: number,
+	fast: number
+)
+	local unit = Pool.acquire(spec, color, scale)
+	if unit then
+		unit.attachment.WorldCFrame = cframe
+		unit.emitter.Speed = NumberRange.new(slow, fast)
+		unit.scale = -1 -- not the spec's speed any more: repaint at the next use
+		unit.emitter:Emit(amount)
+		Pool.finish(unit)
+	end
+end
+
+--[[
 	A continuous stream; the caller moves unit.attachment and ends it with Pool.finish. Pool.step emits it by
 	hand: the engine thins out an emitter's own Rate at low graphics quality, which would hide bolts and cast
 	tells exactly where they matter.
@@ -238,8 +270,9 @@ function Pool.stream(spec: Kits.Spec, cframe: CFrame, color: Color3, scale: numb
 end
 
 --[[
-	A textured beam from one CFrame to another that fades out over `life` seconds. `curve` bends it (studs along
-	each end's right axis); `sweep` moves it (studs per second). A flat beam lies in the plane of its ends.
+	A textured beam from one CFrame to another that fades out over `life` seconds. `sweep` moves it (studs per
+	second). A flat beam lies in the plane of its ends. `shape` replaces the fade: it is called every frame and
+	may move the ends, change the width or set the transparency (aim lines, tethers, channelled beams).
 ]]
 function Pool.beam(
 	from: CFrame,
@@ -248,7 +281,8 @@ function Pool.beam(
 	color: Color3,
 	life: number,
 	flat: boolean?,
-	sweep: Vector3?
+	sweep: Vector3?,
+	shape: ((unit: BeamUnit, t: number) -> ())?
 ): BeamUnit?
 	local parent = getHost()
 	if live.Beams >= MAX_BEAMS then
@@ -270,11 +304,13 @@ function Pool.beam(
 		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
 		beam.Attachment0, beam.Attachment1 = a0, a1
 		a0.Parent, a1.Parent, beam.Parent = parent, parent, parent
-		unit = { a0 = a0, a1 = a1, beam = beam, age = 0, life = life, sweep = Vector3.zero }
+		unit = { a0 = a0, a1 = a1, beam = beam, age = 0, life = life, sweep = Vector3.zero, serial = 0 }
 	end
 	local beam = unit.beam
 	unit.a0.WorldCFrame, unit.a1.WorldCFrame = from, to
 	unit.age, unit.life, unit.sweep = 0, life, sweep or Vector3.zero
+	unit.shape = shape
+	unit.serial += 1
 	beam.Texture = look.texture
 	beam.Width0, beam.Width1 = look.width, look.width
 	beam.CurveSize0 = (math.random() * 2 - 1) * look.jitter
@@ -307,7 +343,12 @@ function Pool.step(dt: number)
 			count("Beams", -1)
 			table.insert(freeBeams, unit)
 		else
-			unit.beam.Transparency = NumberSequence.new((unit.age / unit.life) ^ 2)
+			local shape = unit.shape
+			if shape then
+				shape(unit, unit.age / unit.life)
+			else
+				unit.beam.Transparency = NumberSequence.new((unit.age / unit.life) ^ 2)
+			end
 			if unit.sweep ~= Vector3.zero then
 				local move = unit.sweep * dt
 				unit.a0.WorldPosition += move

@@ -337,6 +337,8 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 			then hold.aim
 			else resolveAim(character, Core.root(character) or root, hold.aim, range)
 		FrameRunner.run(cast, character, releasePoint, releaseContext)
+		-- tells every client this caster's charge is over (two players may hold the same technique)
+		Core.fx({ kind = "CastEnd", caster = character, technique = technique.id })
 	end)
 end
 

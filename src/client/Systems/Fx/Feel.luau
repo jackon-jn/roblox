@@ -3,6 +3,7 @@
 -- cannot freeze server physics), and the white impact flash on a target. Local and cosmetic only.
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -24,6 +25,8 @@ local punchAge = math.huge
 local baseFov = 70
 local freeFlashes: { Highlight } = {}
 local liveFlashes = 0
+local impact: ColorCorrectionEffect? = nil
+local white: Frame? = nil
 
 function Feel.shake(amount: number)
 	trauma = math.min(1, trauma + amount)
@@ -68,6 +71,47 @@ function Feel.flash(target: Model)
 		highlight.Adornee = nil
 		table.insert(freeFlashes, highlight)
 	end)
+end
+
+--[[
+	An impact frame for a heavy hit the local player lands: the picture snaps to high contrast and low colour
+	for about three frames, then eases back. One post effect under the camera; off with Reduced Motion.
+]]
+function Feel.impactFrame()
+	local camera = workspace.CurrentCamera
+	if camera == nil or GuiService.ReducedMotionEnabled then
+		return
+	end
+	local effect = if impact and impact.Parent == camera then impact else Instance.new("ColorCorrectionEffect")
+	effect.Name = "ImpactFrame"
+	effect.Parent = camera
+	impact = effect
+	effect.Contrast, effect.Saturation, effect.Brightness = 0.6, -0.7, 0.08
+	effect.Enabled = true
+	local ease = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.05)
+	TweenService:Create(effect, ease, { Contrast = 0, Saturation = 0, Brightness = 0 }):Play()
+end
+
+-- Blinded: the local player's screen goes white and clears over `seconds` (softer with Reduced Motion).
+function Feel.whiteout(seconds: number)
+	local frame = if white and white:IsDescendantOf(game) then white else Instance.new("Frame")
+	if frame ~= white then
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "FxWhiteout"
+		gui.IgnoreGuiInset = true
+		gui.ResetOnSpawn = false
+		gui.DisplayOrder = 50
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.BackgroundColor3 = Color3.fromRGB(255, 255, 240)
+		frame.BorderSizePixel = 0
+		frame.Parent = gui
+		gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+		white = frame
+	end
+	frame.BackgroundTransparency = if GuiService.ReducedMotionEnabled then 0.5 else 0.05
+	TweenService:Create(frame, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		BackgroundTransparency = 1,
+	}):Play()
 end
 
 local function step(dt: number)

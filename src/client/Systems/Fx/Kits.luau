@@ -13,6 +13,7 @@ export type Spec = {
 	life: { number }, -- min, max seconds
 	speed: { number }, -- min, max studs per second
 	spread: number?, -- cone half-angle in degrees (default 180: every direction)
+	fan: boolean?, -- spread in one plane only: a flat ring of directions round the emitter (see init's SIDEWAYS)
 	accel: Vector3?,
 	drag: number?,
 	rot: { number }?, -- start rotation min, max
@@ -209,7 +210,15 @@ local M: { [string]: Props } = {
 	},
 }
 
+-- A streak beam is drawn as a solid bar of light (no texture): the streak image is a hairline that is bright
+-- only in its middle, so a beam textured with it all but vanishes when it is seen from behind the caster.
+local BAR = ""
+local BAR_WIDTH = 0.3 -- of the nominal width: a bar is solid across, a streak was mostly glow
+
 local function beam(texture: string, width: number, jitter: number?): BeamLook
+	if texture == T.streak then
+		return { texture = BAR, width = width * BAR_WIDTH, jitter = jitter or 0 }
+	end
 	return { texture = texture, width = width, jitter = jitter or 0 }
 end
 
@@ -546,11 +555,11 @@ local shared = {
 		shades = { 1, 0.7, 0.3 },
 	}),
 	dome = spec("dome", {
-		texture = T.forcefield,
+		texture = T.pulse,
 		size = { 1.2, 2.4, 2.6 },
 		life = { 0.5, 0.5 },
 		speed = { 0, 0 },
-		alpha = { 0.2, 0.4, 1 },
+		alpha = { 0.5, 0.65, 1 },
 	}),
 	vortex = spec("vortex", {
 		texture = T.swirl,
@@ -562,6 +571,132 @@ local shared = {
 		rotSpeed = { 200, 200 },
 		rate = 1.5,
 		alpha = { 1, 0.2, 1 },
+	}),
+	-- Seismic Crown: the flat front of the ground wave (life = the wave's travel time) and its rolling dust wall
+	wave = spec("wave", {
+		texture = T.ring,
+		size = { 0.05, 2 },
+		life = { 1, 1 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		alpha = { 0.5, 0.55, 0.9 },
+		shades = { 0.5, 0.2 },
+	}),
+	-- sized per stud/second of the wave: its scale is the wave's speed and its life the wave's travel time
+	wall = spec("wall", {
+		texture = T.smoke,
+		size = { 0.13, 0.22, 0.27 },
+		life = { 1, 1 },
+		speed = { 0.95, 1.02 },
+		fan = true,
+		rot = { 0, 360 },
+		rotSpeed = { -90, 90 },
+		emission = 0.3,
+		alpha = { 0.15, 0.1, 0.25, 1 },
+		shades = { 0.5, 0.15, -0.1 },
+	}),
+	-- implode telegraph: a swirl that closes in on the centre (life is set per use)
+	inward = spec("inward", {
+		texture = T.swirl,
+		size = { 2.3, 0.2 },
+		life = { 1, 1 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		rotSpeed = { -420, -420 },
+		alpha = { 0.6, 0.15, 0 },
+	}),
+	-- a short steady ground ring, re-emitted under something that moves (charge on a caster)
+	beat = spec("beat", {
+		texture = T.ring,
+		size = { 1.9, 2 },
+		life = { 0.3, 0.3 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		alpha = { 0.6, 0.65, 1 },
+		shades = { 0.4, 0 },
+	}),
+	-- a turning reticle on the ground under a marked target
+	mark = spec("mark", {
+		texture = T.reticle,
+		size = { 2.6, 2 },
+		life = { 0.32, 0.32 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		rotSpeed = { 160, 160 },
+		alpha = { 0.1, 0.2, 1 },
+		shades = { 0.7, 0.2 },
+	}),
+	-- pale wisps: phase bolts, homing orbs, afterimages, phasing characters
+	ghost = spec("ghost", M.wisps, { shades = { 1, 0.7, 0.4 }, alpha = { 0.45, 0.65, 1 }, rate = 14 }),
+	-- block stance: a shield glow held in front of the caster
+	-- (a flat disc that faces the way its emitter points: CharacterFx points it forward)
+	shield = spec("shield", {
+		texture = T.pulse,
+		size = { 3.6, 3.9 },
+		life = { 0.14, 0.17 },
+		speed = { 0.05, 0.05 },
+		spread = 0,
+		orient = FLAT,
+		rate = 14,
+		alpha = { 0.45, 0.75 },
+		shades = { 0.5, 0.1 },
+	}),
+	-- orbit stones: a glow that leaves a short tail of dots
+	glow = spec("glow", {
+		texture = T.dot,
+		size = { 1.6, 0.2 },
+		life = { 0.22, 0.28 },
+		speed = { 0, 0 },
+		alpha = { 0.3, 1 },
+		shades = { 0.7, 0.1 },
+	}),
+	-- lights that run down a beam (Pool.shoot gives them their speed), so it also reads from behind the caster,
+	-- where a camera-facing beam is seen end-on and almost disappears
+	tracer = spec("tracer", {
+		texture = T.dot,
+		size = { 1.6, 0.4 },
+		life = { 0.22, 0.3 },
+		speed = { 0, 0 },
+		spread = 0,
+		alpha = { 0.15, 1 },
+		shades = { 0.8, 0.2 },
+	}),
+	-- storm funnel: flat swirls that rise and widen (sizes for a 5-stud storm)
+	funnel = spec("funnel", {
+		texture = T.swirl,
+		size = { 2, 5.5, 9 },
+		life = { 1, 1.1 },
+		speed = { 7, 9 },
+		spread = 4,
+		orient = FLAT,
+		rotSpeed = { 320, 440 },
+		emission = 0.8,
+		alpha = { 0, 0, 0.3, 1 },
+		shades = { 0.6, 0.2, -0.15 },
+	}),
+	-- glints lying flat on a slick surface (ice lane, mud)
+	sheen = spec("sheen", {
+		texture = T.glint,
+		size = { 0, 1.5, 0 },
+		life = { 0.5, 0.9 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		alpha = { 0, 0, 0.4 },
+		shades = { 1, 0.7 },
+	}),
+	-- grapple anchor: pulses that close in on the point
+	magnet = spec("magnet", {
+		texture = T.pulse,
+		size = { 3.4, 0.4 },
+		life = { 0.5, 0.5 },
+		speed = { 0, 0 },
+		rot = { 0, 360 },
+		alpha = { 0.85, 0.2, 0 },
 	}),
 }
 
@@ -644,10 +779,104 @@ local reaction: { [string]: Family } = {
 	}, 1),
 }
 
+-- Affinity idle auras: one cheap emitter per family in its own colour. `low`/`high` = where around the body it
+-- appears (studs from the root). CharacterFx feeds them so that about 4 to 6 particles are alive per character.
+export type Aura = { spec: Spec, low: number, high: number }
+
+local function aura(name: string, base: Props, override: Props, low: number, high: number): Aura
+	local made = spec("aura." .. name, base, override)
+	made.shades = override.shades or { 0.25, 0, -0.15 } -- keep the family colour: the materials start near white
+	return { spec = made, low = low, high = high }
+end
+
+local auras: { [string]: Aura } = {
+	-- soft golden motes that rise
+	Celestial = aura("Celestial", M.glints, {
+		tint = Color3.fromRGB(255, 225, 140),
+		size = { 0, 0.7, 0 },
+		life = { 1.3, 1.7 },
+		speed = { 0.4, 1 },
+		spread = 30,
+		accel = UP * 0.6,
+		drag = 0,
+	}, -1, 2.5),
+	-- embers lifting off the shoulders
+	Infernal = aura("Infernal", M.embers, {
+		tint = Color3.fromRGB(255, 110, 40),
+		size = { 0.3, 0.22, 0 },
+		life = { 1.1, 1.5 },
+		speed = { 1, 2.2 },
+		spread = 35,
+		accel = UP * 2,
+		drag = 0.5,
+	}, -2, 1.5),
+	-- moon dust that sinks slowly
+	Sylvan = aura("Sylvan", M.motes, {
+		tint = Color3.fromRGB(190, 225, 255),
+		size = { 0, 0.55, 0 },
+		life = { 1.5, 1.9 },
+		speed = { 0.2, 0.7 },
+		accel = UP * -0.5,
+		drag = 0,
+	}, 0, 3),
+	-- pollen drifting sideways
+	Verdant = aura("Verdant", M.embers, {
+		tint = Color3.fromRGB(200, 235, 110),
+		size = { 0, 0.3, 0.2, 0 },
+		life = { 1.5, 1.9 },
+		speed = { 0.5, 1.2 },
+		accel = Vector3.new(0.5, 0.3, 0),
+		drag = 0.5,
+		emission = 0.7,
+	}, -2, 2),
+	-- dark red mist at the feet
+	Crimson = aura("Crimson", M.puffs, {
+		tint = Color3.fromRGB(120, 10, 25),
+		size = { 1, 2.2, 2.6 },
+		life = { 1.4, 1.8 },
+		speed = { 0.2, 0.8 },
+		spread = 90,
+		emission = 0.1,
+		alpha = { 1, 0.6, 0.7, 1 },
+		shades = { 0, 0, -0.3 },
+	}, -2.9, -2.4),
+	-- ember scales: small flame tongues flicking up
+	Draconic = aura("Draconic", M.flames, {
+		tint = Color3.fromRGB(255, 150, 50),
+		size = { 0.5, 0.4, 0 },
+		life = { 0.9, 1.2 },
+		speed = { 0.8, 1.8 },
+		spread = 25,
+		accel = UP * 1.5,
+	}, -2.5, 1),
+	-- cold wisps curling upward
+	Spectral = aura("Spectral", M.wisps, {
+		tint = Color3.fromRGB(170, 230, 235),
+		size = { 0.4, 1, 1.3 },
+		life = { 1.3, 1.7 },
+		speed = { 0.4, 1 },
+		spread = 30,
+		accel = UP * 0.8,
+		drag = 0.5,
+		alpha = { 1, 0.55, 0.7, 1 },
+	}, -2.5, 1),
+	-- star sparkles that blink in place
+	Cosmic = aura("Cosmic", M.glints, {
+		tint = Color3.fromRGB(175, 150, 255),
+		size = { 0, 0.9, 0, 0.6, 0 },
+		life = { 1.2, 1.6 },
+		speed = { 0, 0.3 },
+		drag = 0,
+		rotSpeed = { -40, 40 },
+	}, -2, 3),
+}
+
 return {
 	byDomain = byDomain,
+	auras = auras,
 	shared = shared,
 	reaction = reaction,
 	GOLD = GOLD,
 	SLASH = T.slash,
+	BAR = BAR, -- the beam "texture" of aim lines, rails, corridors and channelled rays
 }

@@ -9,7 +9,6 @@ end
 return {
 	-- Built into Roblox Studio (rbxasset://, no upload).
 	sparkles = "rbxasset://textures/particles/sparkles_main.dds",
-	forcefield = "rbxasset://textures/particles/forcefield_glow_main.dds",
 
 	-- Kenney Particle Pack 1.1 (CC0, https://kenney.nl/assets/particle-pack), "PNG (Transparent)" folder,
 	-- 512 x 512, uploaded unchanged on 2026-12-08. The name is the source file.

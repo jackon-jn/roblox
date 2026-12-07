@@ -340,6 +340,7 @@ function handlers.Dome(cast, _character, root, _aim, context)
 	part.CastShadow = false
 	part:SetAttribute("OwnerId", cast.player.UserId)
 	part:SetAttribute("EntityKind", "Dome")
+	part:SetAttribute("Domain", cast.domain)
 	part.Parent = Core.entityFolder
 	Debris:AddItem(part, p.time)
 	local dome: Dome =
@@ -375,6 +376,7 @@ function handlers.Orbit(cast, character, root, _aim, context)
 		stone.CanTouch = false
 		stone:SetAttribute("OwnerId", cast.player.UserId)
 		stone:SetAttribute("EntityKind", "OrbitStone")
+		stone:SetAttribute("Domain", cast.domain)
 		stone.Position = root.Position
 		stone.Parent = Core.entityFolder
 		table.insert(stones, stone)
