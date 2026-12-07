@@ -24,6 +24,7 @@ Players spawn in the commoners' gate square on the main street, with the castle 
 | `SafeZone` | invisible box over Havenrest (480 x 120 x 480); the zone is round: test distance to the centre | `ZoneName` = "Havenrest", `Radius` (240) |
 | `BanditCamp` | invisible 4-stud part at each camp centre | `CampId` (1-3), `Radius` (50) |
 | `PlayerSpawn` | the SpawnLocation | |
+| `TrainingDummySpawn` (3), `BossDummySpawn` (1) | invisible markers in `Workspace.Map.Mortalis.TrainingGround`, a fenced dirt yard at (15, 31.5, 670) just south of the spawn gate | read by `Enemies` |
 
 `Workspace.Map.Mortalis` has `WorldName` = "Mortalis". `Lighting` has `AmbienceProfile` = "Mortalis" (turns on the client Ambience system).
 
