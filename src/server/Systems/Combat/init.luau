@@ -135,7 +135,12 @@ local function resolveAim(character: Model, root: BasePart, aim: Vector3, range:
 		aim = blocked.Position - (aim - root.Position).Unit
 	end
 	local ground = workspace:Raycast(aim + Vector3.new(0, 6, 0), Vector3.new(0, -30, 0), losParams)
-	return if ground then ground.Position else aim
+	if ground then
+		return ground.Position
+	end
+	-- no ground under the aim (aimed at the sky or over a drop): place it on the ground under the caster
+	local below = workspace:Raycast(root.Position, Vector3.new(0, -30, 0), losParams)
+	return if below then below.Position else root.Position
 end
 
 local function resolveStatus(technique: Techniques.Technique): string?
@@ -434,6 +439,13 @@ end
 
 local function onSetSlot(player: Player, slot: number, techniqueId: string)
 	local state = runtime(player)
+	-- Loadouts are set between fights: swapping mid-fight would skip cooldowns and the movement limit.
+	local current = state.loadout[slot]
+	local openRecast = current ~= "" and state.recasts[current] ~= nil and state.recasts[current].expires > os.clock()
+	if Core.inCombat(player) or state.castLock > os.clock() or state.holding ~= nil or openRecast then
+		Core.notice(player, "Change abilities out of combat")
+		return
+	end
 	local moves = 0
 	for other, id in state.loadout do
 		if other ~= slot and id == techniqueId and id ~= "" then
@@ -533,10 +545,12 @@ local function setupCharacter(player: Player, character: Model)
 	playerState.castLock = 0
 	playerState.recasts = {}
 	playerState.holding = nil
-	humanoid.Died:Once(function()
+	local function cleanUp()
 		Entities.clearOwner(player)
 		FrameRunner.clear(character)
-	end)
+	end
+	humanoid.Died:Once(cleanUp)
+	player.CharacterRemoving:Once(cleanUp) -- a body change replaces the character without a death
 end
 
 local function onPlayerAdded(player: Player)

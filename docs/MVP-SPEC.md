@@ -28,7 +28,7 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 |---|---|---|---|
 | `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; first choice any time; later changes only in the test build (`TEST_MODE` in Avatar) and out of combat | 1 |
 | `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
-| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot; at most 2 movement techniques (`Mechanics.MAX_MOVE`). Cooldowns belong to the technique, so re-slotting never resets one | 10 |
+| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot; at most 2 movement techniques (`Mechanics.MAX_MOVE`); refused in combat, mid-cast, mid-hold or while the slot's recast window is open. Cooldowns belong to the technique, so re-slotting never resets one | 10 |
 | `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight | 15 |
 | `Combat.Release` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3. Ends a Hold technique's charge (key up); the server clamps the hold to the mechanic's `maxHold` and fires anyway at the limit | 15 |
 | `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; 0.65 s recovery | 5 |
