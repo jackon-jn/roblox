@@ -13,6 +13,8 @@ local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Reactions = require(ReplicatedStorage.Shared.Abilities.Reactions)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
+local Resonance = require(ReplicatedStorage.Shared.Abilities.Resonance)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -436,6 +438,14 @@ function TestPanel.start()
 		Theme.clear(techniqueList)
 		local ids = loadout()
 		local domain = Domains.byId[selectedDomain]
+		local bonus = Resonance.domains[selectedDomain]
+		Theme.paragraph(
+			techniqueList,
+			`Class bonus  -  2 {selectedDomain}: {bonus.attuned.text}.  3+: also {string.lower(
+				string.sub(bonus.devoted.text, 1, 1)
+			)}{string.sub(bonus.devoted.text, 2)}.`,
+			{ TextSize = Theme.size.small, TextColor3 = Theme.color.gold, LayoutOrder = 0 }
+		)
 		for index, technique in Techniques.list do
 			if technique.domain ~= selectedDomain then
 				continue
@@ -453,11 +463,26 @@ function TestPanel.start()
 				FontFace = Theme.font.bold,
 				TextColor3 = if Theme.onColor(domain.color) == Theme.color.ink then domain.color else Theme.color.text,
 			})
-			Theme.paragraph(card, `Rank {RANK_NAMES[technique.rank] or technique.rank}  -  {technique.frame}`, {
-				TextSize = Theme.size.small,
-				TextColor3 = Theme.color.gold,
-			})
+			local mechanic = Mechanics.byId[technique.mechanic]
+			local input = if mechanic.input == "Hold"
+				then "  -  hold the key"
+				elseif mechanic.input == "Recast" then "  -  press again"
+				else ""
+			Theme.paragraph(
+				card,
+				`Rank {RANK_NAMES[technique.rank] or technique.rank}  -  {words(technique.mechanic)}`
+					.. (if technique.move then "  -  Move" else "")
+					.. input,
+				{
+					TextSize = Theme.size.small,
+					TextColor3 = Theme.color.gold,
+				}
+			)
 			Theme.paragraph(card, technique.text, { TextSize = Theme.size.small })
+			Theme.paragraph(card, "Counter: " .. mechanic.counter, {
+				TextSize = Theme.size.small,
+				TextColor3 = Theme.color.muted,
+			})
 			if technique.synergy ~= "" then
 				Theme.paragraph(card, "Synergy: " .. technique.synergy, {
 					TextSize = Theme.size.small,
@@ -492,7 +517,7 @@ function TestPanel.start()
 			renderSlots()
 		end)
 	end
-	Theme.label(abilitiesPage, "Pick a slot, then tap a technique.", {
+	local hintLabel = Theme.label(abilitiesPage, "", {
 		Name = "Hint",
 		Position = UDim2.fromOffset(0, ROW + 5),
 		Size = UDim2.new(1, 0, 0, HINT),
@@ -500,6 +525,18 @@ function TestPanel.start()
 		TextColor3 = Theme.color.muted,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
+	Theme.fitText(hintLabel, Theme.size.small)
+	-- Shows the class bonuses the server granted (player attribute Resonance), or how to earn them.
+	local function renderBonuses()
+		local value = player:GetAttribute("Resonance")
+		local active = if type(value) == "string" and value ~= "" then string.split(value, "|") else {}
+		hintLabel.Text = if #active > 0
+			then "Bonuses: " .. table.concat(active, ", ")
+			else "Pick a slot, then tap a technique. 2+ from one domain or 3+ from one group earn bonuses. Max 2 Move."
+		hintLabel.TextColor3 = if #active > 0 then Theme.color.gold else Theme.color.muted
+	end
+	player:GetAttributeChangedSignal("Resonance"):Connect(renderBonuses)
+	renderBonuses()
 	local clear = Theme.button(abilitiesPage, "Clear slot", {
 		Name = "Clear",
 		Position = UDim2.fromScale(0.86, 0),
