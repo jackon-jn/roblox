@@ -44,6 +44,7 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Combat.Fx` | `fx: table` (below) | transient visual effect, all clients |
 | `Combat.Popup` | `position: Vector3, text: string, color: Color3` | floating text: damage, heals, reaction names |
 | `Combat.Notice` | `text: string` | short message to one player ("Not enough energy") |
+| `Combat.Recast` | `slot: number, seconds: number` | a press-again window opened on that slot for `seconds` (0 = closed); the HUD shows it instead of the cooldown |
 | `Combat.Reaction` | `{name: string, position: Vector3, caster: number (UserId, 0 = none), target: Model?}` | a reaction (combo) fired: all clients draw its effect and label; the caster and the hit player also see the big banner. `name` matches `Abilities/Reactions` `byName` |
 
 `Combat.Fx` tables (`color: Color3` on all; optional tags `domain` (domain id, or "Basic"), `technique` (technique id) and `reaction` (reaction id) pick the effect style):

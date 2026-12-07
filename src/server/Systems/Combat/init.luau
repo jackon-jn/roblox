@@ -168,6 +168,14 @@ local function newCast(player: Player, technique: Techniques.Technique, origin: 
 	}
 end
 
+-- Tells the caster's HUD that a press-again window opened (seconds > 0) or closed (0) on that technique's slot.
+local function announceRecast(player: Player, techniqueId: string, seconds: number)
+	local slot = table.find(runtime(player).loadout, techniqueId)
+	if slot then
+		Net.fire("Combat.Recast", player, slot, seconds)
+	end
+end
+
 -- What a mechanic handler gets besides the cast: hold fraction, recast state and a way to open a recast window.
 local function newContext(player: Player, technique: Techniques.Technique): FrameRunner.Context
 	local state = runtime(player)
@@ -181,9 +189,11 @@ local function newContext(player: Player, technique: Techniques.Technique): Fram
 			step = 1,
 			data = data or {},
 		}
+		announceRecast(player, technique.id, state.recasts[technique.id].expires - os.clock())
 	end
 	function context.closeRecast()
 		state.recasts[technique.id] = nil
+		announceRecast(player, technique.id, 0)
 	end
 	return context
 end
@@ -672,7 +682,17 @@ local function tickResources(dt: number)
 end
 
 function Combat.start()
-	for _, name in { "Combat.Cooldown", "Combat.Move", "Combat.Fx", "Combat.Popup", "Combat.Notice", "Combat.Reaction" } do
+	for _, name in
+		{
+			"Combat.Cooldown",
+			"Combat.Move",
+			"Combat.Fx",
+			"Combat.Popup",
+			"Combat.Notice",
+			"Combat.Reaction",
+			"Combat.Recast",
+		}
+	do
 		Net.declare(name)
 	end
 	Status.start()
