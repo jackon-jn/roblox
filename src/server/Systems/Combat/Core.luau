@@ -463,6 +463,19 @@ function Core.damage(target: Model, hit: Hit): number
 	if root and amount >= 1 then
 		local text = if hit.crit then `{math.floor(amount)}!` else tostring(math.floor(amount))
 		Core.popup(root.Position, text, DAMAGE_COLORS[hit.kind] or DAMAGE_COLORS.Direct)
+		if hit.kind ~= "Dot" and hit.kind ~= "Affinity" then
+			-- hit feel: impact flash on the target; the attacker's and the victim's clients add shake
+			Core.fx({
+				kind = "Hit",
+				target = target,
+				attacker = attacker,
+				position = root.Position,
+				crit = hit.crit == true,
+				heavy = amount >= 0.6 * Core.power(source),
+				color = DAMAGE_COLORS[hit.kind] or DAMAGE_COLORS.Direct,
+				domain = hit.domain,
+			})
+		end
 	end
 
 	if source and (hit.kind == "Direct" or hit.kind == "Summon") and amount > 0 then

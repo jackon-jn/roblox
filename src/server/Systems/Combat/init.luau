@@ -167,6 +167,18 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
 	local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
 
+	-- the windup tell: every client poses the caster and charges the hands while the technique winds up
+	Core.fx({
+		kind = "Cast",
+		caster = character,
+		frame = technique.frame,
+		windup = windup,
+		point = point,
+		color = Domains.byId[technique.domain].color,
+		domain = technique.domain,
+		technique = technique.id,
+	})
+
 	castCounter += 1
 	local cast = {
 		id = castCounter,
