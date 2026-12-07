@@ -12,14 +12,29 @@ A two-person Roblox project. The code lives in this repo. The world (map, lighti
 
 ## One-time setup
 
-1. Accept the GitHub invite, then `git clone https://github.com/jackon-jn/roblox.git`.
-2. Install [Rokit](https://github.com/rojo-rbx/rokit), then run `rokit install` in the repo. It installs the pinned Rojo, StyLua, Selene, luau-lsp and Lune.
-3. Install the Rojo plugin into Studio: `rojo plugin install`.
-4. Download the Roblox type definitions (gitignored):
+Steps marked **(by hand)** need a browser or your Roblox account. Claude Code can run the rest for you (see [Set up with Claude Code](#set-up-with-claude-code)).
+
+1. **(by hand)** Accept the GitHub invite. Then in GitHub **Settings → Emails**, turn on **Keep my email addresses private** and **Block command line pushes that expose my email**. This repo is public, so every commit shows the email it was made with.
+2. Clone the repo and set your commit email to your GitHub no-reply address (`<id>+<username>@users.noreply.github.com`, shown on that Emails page):
+   ```sh
+   git clone https://github.com/jackon-jn/roblox.git
+   cd roblox
+   git config user.email "<your no-reply address>"
+   ```
+3. Install [Rokit](https://github.com/rojo-rbx/rokit), then run `rokit install` in the repo. It installs the pinned Rojo, StyLua, Selene, luau-lsp and Lune.
+4. Install the Rojo plugin into Studio (Studio must be installed): `rojo plugin install`.
+5. Download the Roblox type definitions (gitignored):
    `curl -sSfL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/main/scripts/globalTypes.d.luau -o globalTypes.d.luau`
-5. **Roblox access.** Both of you must complete Roblox's age check (ID or face estimate) before Team Create lets you work together. You must also be Roblox friends. The owner then opens the place in Studio, clicks **Collaborate**, searches for the friend, sets **Edit** and clicks **Save**. The friend opens it from the [Creator Dashboard](https://create.roblox.com/dashboard/creations) → the game tile → **Edit in Studio**.
-6. **Your own dev place.** Rojo must never sync into the shared place, so each of you makes a dev place. Open the shared place, then **File → Publish to Roblox As…**, pick this game, choose **Add as a new place** and name it `<your name> dev`.
-7. Editor: VS Code with the *Luau Language Server* and *StyLua* extensions, or Claude Code. Claude Code loads `CLAUDE.md`, the project skills and a check hook on its own. The hook needs `jq` installed.
+6. **(by hand) Roblox access.** Both of you must complete Roblox's age check (ID or face estimate) before Team Create lets you work together, and you must be Roblox friends. The owner opens the place in Studio, clicks **Collaborate**, searches for the friend, sets **Edit** and clicks **Save**. The friend opens it from the [Creator Dashboard](https://create.roblox.com/dashboard/creations) → the game tile → **Edit in Studio**.
+7. **(by hand) Dev places.** Rojo must never sync into the shared place, so each person has a dev place. The owner makes both: open the shared place, then **File → Publish to Roblox As…**, pick this game, choose **Add as a new place** and name it `<name> dev`. Open yours from the Creator Dashboard → the game → **Places**.
+8. Editor: VS Code with the *Luau Language Server* and *StyLua* extensions, and/or Claude Code.
+
+## Set up with Claude Code
+
+1. Install [Claude Code](https://code.claude.com) and `jq` (the project's check hook needs it: `brew install jq` on macOS, `winget install jqlang.jq` on Windows).
+2. In the folder where you keep projects, run `claude` and paste:
+   > Clone https://github.com/jackon-jn/roblox and set it up by following "One-time setup" in its README. Run every step you can. For steps marked (by hand), tell me exactly what to do and wait for me. Run `rokit install --no-trust-check`, because you can't answer its trust prompt. For my commit email, build the no-reply address from `gh api user` (`<id>+<login>@users.noreply.github.com`) if gh is logged in; otherwise ask me.
+3. When it's done, quit and run `claude` again inside the `roblox` folder, so the project's instructions, skills and check hook load. Then ask: *"Connect to Roblox Studio using the roblox-agent-studio skill."*
 
 ## Daily loop
 
