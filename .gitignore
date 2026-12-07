@@ -30,3 +30,6 @@ CLAUDE.local.md
 !.env.example
 *.pem
 *.key
+
+# Temporary Rojo project made by the release-to-test skill
+release.project.json
