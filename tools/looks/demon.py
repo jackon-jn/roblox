@@ -3,7 +3,7 @@ references/ideas/characters-and-outfits/character designs.png). The 3D pieces (h
 belt, boot tops) are built by art/demon/build.py; these templates cover the blocky body under them.
 
 Usage: python demon.py <output folder>   (needs Pillow)
-Writes shirt.png and pants.png (Roblox 585x559 clothing templates) and face.png (512x512, transparent).
+Writes shirt.png and pants.png (Roblox 585x559 clothing templates), face.png and grin.png (512x512, transparent).
 """
 import os
 import random
@@ -166,20 +166,23 @@ def pants():
     return img
 
 
-def face():
+def face(eyes_on=True):
+    """The grin (and, unless eyes_on is False, the glowing eyes). The 3D Demon head uses the grin only: its eyes are
+    Neon geometry (art/demon/build.py)."""
     img = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     glow = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     g = ImageDraw.Draw(glow)
     eyes = ([(78, 160), (228, 206), (210, 252), (98, 224)], [(434, 160), (284, 206), (302, 252), (414, 224)])
-    for eye in eyes:
-        g.polygon(eye, fill=(*GLOW, 200))
-    glow = glow.filter(ImageFilter.GaussianBlur(14))
-    img.alpha_composite(glow)
     d = ImageDraw.Draw(img)
-    for eye in eyes:  # white slanted eyes with a red glowing core
-        d.polygon(eye, fill=WHITE)
-    d.polygon([(140, 198), (204, 216), (196, 236), (146, 222)], fill=GLOW)
-    d.polygon([(372, 198), (308, 216), (316, 236), (366, 222)], fill=GLOW)
+    if eyes_on:
+        for eye in eyes:
+            g.polygon(eye, fill=(*GLOW, 200))
+        img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14)))
+        d = ImageDraw.Draw(img)
+        for eye in eyes:  # white slanted eyes with a red glowing core
+            d.polygon(eye, fill=WHITE)
+        d.polygon([(140, 198), (204, 216), (196, 236), (146, 222)], fill=GLOW)
+        d.polygon([(372, 198), (308, 216), (316, 236), (366, 222)], fill=GLOW)
     # huge grin: dark mouth, two rows of sharp teeth, outlined
     mouth = [(48, 292), (464, 292), (430, 380), (256, 440), (82, 380)]
     d.polygon(mouth, fill=(60, 8, 22))
@@ -201,6 +204,6 @@ def face():
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
-    for name, make in (("shirt", shirt), ("pants", pants), ("face", face)):
+    for name, make in (("shirt", shirt), ("pants", pants), ("face", face), ("grin", lambda: face(False))):
         make().save(os.path.join(out, f"{name}.png"))
         print("wrote", os.path.join(out, f"{name}.png"))

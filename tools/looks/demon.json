@@ -1,0 +1,268 @@
+{
+ "name": "Demon_Boy",
+ "extrasFolder": "Demon",
+ "source": "art/demon/build.py (Blender), uploaded with tools/looks/upload.py; assets on omivie's account",
+ "maps": {
+  "body": {
+   "color": "rbxassetid://88302918725794",
+   "normal": "rbxassetid://87506175901379",
+   "roughness": "rbxassetid://93739142806061",
+   "metalness": "rbxassetid://71757515254644"
+  },
+  "extras": {
+   "color": "rbxassetid://113292584442506",
+   "normal": "rbxassetid://71535297982418",
+   "roughness": "rbxassetid://124520611561171",
+   "metalness": "rbxassetid://79712303683823"
+  }
+ },
+ "body": {
+  "Head": {
+   "mesh": "rbxassetid://92261301752643",
+   "centre": [
+    -0.0,
+    4.867,
+    -0.025
+   ],
+   "base_centre": [
+    0,
+    4.867,
+    0
+   ]
+  },
+  "UpperTorso": {
+   "mesh": "rbxassetid://87026566041326",
+   "centre": [
+    -0.0,
+    3.611,
+    -0.05
+   ],
+   "base_centre": [
+    0,
+    3.442,
+    0
+   ]
+  },
+  "LowerTorso": {
+   "mesh": "rbxassetid://140313763774982",
+   "centre": [
+    -0.0,
+    1.8315,
+    0.0913
+   ],
+   "base_centre": [
+    0,
+    2.393,
+    0
+   ]
+  },
+  "LeftUpperArm": {
+   "mesh": "rbxassetid://116890797232796",
+   "centre": [
+    -1.5184,
+    3.9777,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    3.621,
+    0
+   ]
+  },
+  "LeftLowerArm": {
+   "mesh": "rbxassetid://84827405574969",
+   "centre": [
+    -1.472,
+    2.9855,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.991,
+    0
+   ]
+  },
+  "LeftHand": {
+   "mesh": "rbxassetid://137809174321393",
+   "centre": [
+    -1.472,
+    2.2165,
+    -0.0263
+   ],
+   "base_centre": [
+    -1.472,
+    2.327,
+    0
+   ]
+  },
+  "LeftUpperLeg": {
+   "mesh": "rbxassetid://87061841579263",
+   "centre": [
+    -0.498,
+    1.721,
+    -0.005
+   ],
+   "base_centre": [
+    -0.498,
+    1.721,
+    0
+   ]
+  },
+  "LeftLowerLeg": {
+   "mesh": "rbxassetid://111105294990603",
+   "centre": [
+    -0.498,
+    0.854,
+    -0.005
+   ],
+   "base_centre": [
+    -0.498,
+    0.858,
+    0
+   ]
+  },
+  "LeftFoot": {
+   "mesh": "rbxassetid://121123297579233",
+   "centre": [
+    -0.498,
+    0.165,
+    0.1059
+   ],
+   "base_centre": [
+    -0.498,
+    0.156,
+    0
+   ]
+  },
+  "RightUpperArm": {
+   "mesh": "rbxassetid://132170192305194",
+   "centre": [
+    1.5184,
+    4.2516,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    3.621,
+    0
+   ]
+  },
+  "RightLowerArm": {
+   "mesh": "rbxassetid://101966011425166",
+   "centre": [
+    1.472,
+    2.9855,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.991,
+    0
+   ]
+  },
+  "RightHand": {
+   "mesh": "rbxassetid://121087819780304",
+   "centre": [
+    1.472,
+    2.2165,
+    -0.0263
+   ],
+   "base_centre": [
+    1.472,
+    2.327,
+    0
+   ]
+  },
+  "RightUpperLeg": {
+   "mesh": "rbxassetid://119291144358819",
+   "centre": [
+    0.498,
+    1.721,
+    -0.005
+   ],
+   "base_centre": [
+    0.498,
+    1.721,
+    0
+   ]
+  },
+  "RightLowerLeg": {
+   "mesh": "rbxassetid://94986673727372",
+   "centre": [
+    0.498,
+    0.8545,
+    -0.005
+   ],
+   "base_centre": [
+    0.498,
+    0.859,
+    0
+   ]
+  },
+  "RightFoot": {
+   "mesh": "rbxassetid://137788678461495",
+   "centre": [
+    0.498,
+    0.165,
+    0.1059
+   ],
+   "base_centre": [
+    0.498,
+    0.156,
+    0
+   ]
+  }
+ },
+ "extras": {
+  "Horns": {
+   "mesh": "rbxassetid://98638854406270",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    1.0245,
+    0.1903
+   ],
+   "neon": false
+  },
+  "Hair": {
+   "mesh": "rbxassetid://129627410488516",
+   "attach": "Head",
+   "offset": [
+    -0.0001,
+    0.5255,
+    0.1659
+   ],
+   "neon": false
+  },
+  "Cape": {
+   "mesh": "rbxassetid://76982916821685",
+   "attach": "UpperTorso",
+   "offset": [
+    -0.0133,
+    -1.2617,
+    1.0305
+   ],
+   "neon": false
+  },
+  "Tail": {
+   "mesh": "rbxassetid://124099270987063",
+   "attach": "LowerTorso",
+   "offset": [
+    0.4604,
+    -0.1654,
+    1.4549
+   ],
+   "neon": false
+  },
+  "Eyes": {
+   "mesh": "rbxassetid://120510862953619",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.123,
+    -0.595
+   ],
+   "neon": true
+  }
+ }
+}
