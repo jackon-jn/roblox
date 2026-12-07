@@ -1,0 +1,74 @@
+# MVP spec: server/client contract
+
+Sources of truth for game design: the Ability System GDD and the Affinity System GDD (PDFs kept outside this repo by omivie). Values in data tables are starting proposals, not final balance.
+
+## Affinity + Ability test build (issue #11, owner omivie)
+
+Scope: all 64 affinities and all 144 techniques usable from a test panel (everything unlocked), per-affinity looks built from parts, a boy/girl body chosen on first join, training dummies and simple bandits. Not yet: skill tree, mastery, trials, awakening odds, shrines, PvP.
+
+### Systems and owners
+
+| Side | System | Owner | Job |
+|---|---|---|---|
+| server | `PlayerData` | omivie | ProfileStore sessions; `get(player)`, `whenLoaded(player)`. Store name scoped per `game.PlaceId`. |
+| server | `Avatar` | omivie | Body choice, spawning with a fixed body (own avatar ignored), affinity looks. |
+| server | `Combat` | omivie | Casts, frames, statuses, reactions, damage, energy/stamina, entities (fields, walls, traps, summons). |
+| server | `Affinity` | omivie | Equip rules, attributes, effect primitives hooked to Combat events. |
+| server | `Enemies` | omivie | Training dummies, boss dummy, bandits at tagged spawns. |
+| client | `Avatar`, `TestPanel`, `Hud`, `Fx` | omivie | Body picker, test panel, combat HUD, visual effects. |
+| shared | `Abilities/*`, `Affinity/*` | omivie | Data tables + specs. |
+
+### Saved data (one key per system)
+
+`Avatar = { Body = "Boy" | "Girl" | nil }`, `Affinity = { Active = "Unbound" | <id> }`, `Abilities = { Loadout = { [1..4] = techniqueId | "" } }`.
+
+### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; only while no body is saved | 1 |
+| `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
+| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot | 10 |
+| `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight | 15 |
+| `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; 0.65 s recovery | 5 |
+| `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; 20 stamina; 0.6 s lockout | 3 |
+
+### Server to client
+
+| Remote | Payload | Meaning |
+|---|---|---|
+| `Avatar.PickBody` | none | show the boy/girl picker (first join only) |
+| `Combat.Cooldown` | `slot: number, seconds: number` | start the slot's cooldown sweep |
+| `Combat.Move` | `direction: Vector3, distance: number, duration: number` | the owning client moves its own character (Dash, dodge) |
+| `Combat.Fx` | `fx: table` (below) | transient visual effect, all clients |
+| `Combat.Popup` | `position: Vector3, text: string, color: Color3` | floating text: damage, heals, reaction names |
+| `Combat.Notice` | `text: string` | short message to one player ("Not enough energy") |
+
+`Combat.Fx` tables (`color: Color3` on all):
+`{kind="Bolt", id, origin, direction, speed, range, size}`, `{kind="BoltEnd", id}`, `{kind="Slash", origin, direction, range}`, `{kind="Telegraph", position, radius, duration}`, `{kind="Blast", position, radius}`, `{kind="Beam", from, to}`, `{kind="Ring", position, radius}`.
+Persistent things (fields, walls, traps, summons, decoys, gates) are real server parts in `workspace.CombatEntities`, so every client sees them without extra messages.
+
+### Replicated state (attributes, read-only for clients)
+
+- Player: `Body`, `Affinity`, `Loadout` (`"id|id|id|id"`, empty slots are `""`), `InCombat` (bool).
+- Character and enemy models: `Energy`, `Stamina` (players), `Shield`, `Stagger` (0-100), `Statuses` (comma list of status ids, then affinity marks prefixed `~`, e.g. `"Wet,Scorch,~BloodMark"`), `Concealed` (bool).
+- Enemy models carry the CollectionService tag `Enemy`; bosses have attribute `IsBoss = true`.
+
+### World tags read by code
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `TrainingDummySpawn` | Enemies | a training dummy stands here (big HP, regenerates) |
+| `BossDummySpawn` | Enemies | a boss dummy (immune to hard control; control becomes stagger) |
+| `BanditSpawn` | Enemies | a bandit spawns here, chases and hits players, respawns |
+
+### Data table schemas (shared, code-free, checked by specs)
+
+- `Abilities/Domains`, `Frames`, `Statuses`, `Reactions`: hand-written from the GDD.
+- `Abilities/Techniques`: `list` of 144 `{ id = "Domain.PascalName", name, domain, rank = 1|2|3, frame, text, synergy, options = {...} }`, exactly 2 per rank per domain, in GDD order. `options` keys only from `Abilities/TechniqueOptions`.
+- `Affinity/Affinities`: `list` of 65 entries (Unbound + 64): `{ id, name, family, tier = 0..4, parents = {ids}, level, text, objective, attributes = {key = fraction}, effects = { {p = "<Primitive>", ...} } }`. Attribute keys from `Affinity/Attributes`, primitives from `Affinity/Primitives`. A normal node also gets its parents' effects (own lineage only); a hybrid (tier 4) gets only its own list.
+- `Affinity/Looks`: per family and per affinity, part specs welded to the body (see the module header).
+
+### Combat rules used by the server (from the GDD)
+
+Power 100, player max HP 600 (test value). Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.

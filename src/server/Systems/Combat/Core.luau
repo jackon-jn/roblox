@@ -1,0 +1,499 @@
+--!strict
+-- Shared combat state and the one damage / heal / shield path every source goes through (abilities, reactions,
+-- damage over time, summons, enemies), so affinity effects and caps always apply.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local ReactionData = require(ReplicatedStorage.Shared.Abilities.Reactions)
+
+export type StatusRecord = { owner: Player?, expiry: number, stacks: number, potency: number, noReact: boolean }
+export type MarkRecord = { owner: Player?, expiry: number }
+
+export type ModelState = {
+	statuses: { [string]: StatusRecord },
+	marks: { [string]: MarkRecord },
+	shield: number,
+	shieldExpiry: number,
+	stagger: number,
+	staggerUntil: number,
+	staggerImmuneUntil: number,
+	rootUntil: number,
+	frozenUntil: number,
+	disruptUntil: number,
+	concealUntil: number,
+	locks: { [string]: number },
+	reactionDamage: { [Player]: { start: number, total: number } },
+	lastCombat: number,
+	healCut: number,
+	healCutUntil: number,
+	slowExtra: number,
+	slowExtraUntil: number,
+	speedBoost: number,
+	speedBoostUntil: number,
+	dodgeUntil: number,
+	lastAttacker: Player?,
+}
+
+export type Hit = {
+	source: Player?,
+	sourceModel: Model?,
+	kind: "Direct" | "Basic" | "Reaction" | "Dot" | "Echo" | "Summon" | "Enemy" | "Affinity",
+	domain: string?,
+	coef: number?,
+	flat: number?,
+	castId: number?,
+	techniqueId: string?,
+	crit: boolean?,
+	position: Vector3?,
+}
+
+export type Stats = {
+	maxHealth: number,
+	power: number,
+	crit: number,
+	speed: number,
+	defense: number,
+	regen: number,
+	energyRegen: number,
+	cooldown: number,
+	stamina: number,
+	staggerResist: number,
+	healing: number,
+}
+
+export type Provider = {
+	outgoing: (player: Player, target: Model, hit: Hit) -> number,
+	incoming: (player: Player, hit: Hit) -> (number, boolean),
+	onHit: (player: Player, target: Model, dealt: number, hit: Hit) -> (),
+	onDamageTaken: (player: Player, dealt: number, hit: Hit) -> (),
+	onCast: (player: Player, techniqueId: string) -> number,
+	onDodge: (player: Player) -> (),
+	onTakedown: (player: Player, target: Model) -> (),
+	preventDeath: (player: Player, humanoid: Humanoid) -> boolean,
+	onShieldBreak: (player: Player) -> (),
+	onHealed: (player: Player, amount: number) -> (),
+}
+
+local Core = {}
+
+Core.POWER = 100
+Core.PLAYER_HEALTH = 600
+Core.BASE_SPEED = 16
+Core.COMBAT_TIMEOUT = 5
+Core.BASE_CRIT = 0.05
+Core.CRIT_MULT = 1.5
+Core.MAX_OUTGOING_BONUS = 0.35
+Core.MAX_MITIGATION = 0.6
+
+Core.states = {} :: { [Model]: ModelState }
+Core.stats = {} :: { [Player]: Stats }
+Core.debuffBonus = {} :: { [Player]: number }
+
+local function noop() end
+
+Core.provider = {
+	outgoing = function()
+		return 0
+	end,
+	incoming = function()
+		return 0, false
+	end,
+	onHit = noop,
+	onDamageTaken = noop,
+	onCast = function()
+		return 0
+	end,
+	onDodge = noop,
+	onTakedown = noop,
+	preventDeath = function()
+		return false
+	end,
+	onShieldBreak = noop,
+	onHealed = noop,
+} :: Provider
+
+local function folder(name: string): Folder
+	local existing = workspace:FindFirstChild(name)
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	local created = Instance.new("Folder")
+	created.Name = name
+	created.Parent = workspace
+	return created
+end
+
+Core.enemyFolder = folder("Enemies")
+Core.entityFolder = folder("CombatEntities")
+
+local EMPTY_STATS: Stats = {
+	maxHealth = 0,
+	power = 0,
+	crit = 0,
+	speed = 0,
+	defense = 0,
+	regen = 0,
+	energyRegen = 0,
+	cooldown = 0,
+	stamina = 0,
+	staggerResist = 0,
+	healing = 0,
+}
+
+function Core.emptyStats(): Stats
+	return table.clone(EMPTY_STATS)
+end
+
+function Core.statsOf(player: Player?): Stats
+	return if player then Core.stats[player] or EMPTY_STATS else EMPTY_STATS
+end
+
+function Core.power(player: Player?): number
+	return Core.POWER * (1 + Core.statsOf(player).power)
+end
+
+--[[
+	Combat state for a model, created on first use and dropped when the model is destroyed.
+]]
+function Core.state(model: Model): ModelState
+	local existing = Core.states[model]
+	if existing then
+		return existing
+	end
+	local created: ModelState = {
+		statuses = {},
+		marks = {},
+		shield = 0,
+		shieldExpiry = 0,
+		stagger = 0,
+		staggerUntil = 0,
+		staggerImmuneUntil = 0,
+		rootUntil = 0,
+		frozenUntil = 0,
+		disruptUntil = 0,
+		concealUntil = 0,
+		locks = {},
+		reactionDamage = {},
+		lastCombat = 0,
+		healCut = 0,
+		healCutUntil = 0,
+		slowExtra = 0,
+		slowExtraUntil = 0,
+		speedBoost = 0,
+		speedBoostUntil = 0,
+		dodgeUntil = 0,
+		lastAttacker = nil,
+	}
+	Core.states[model] = created
+	model.Destroying:Once(function()
+		Core.states[model] = nil
+	end)
+	return created
+end
+
+function Core.humanoid(model: Model?): Humanoid?
+	return if model then model:FindFirstChildOfClass("Humanoid") else nil
+end
+
+function Core.root(model: Model?): BasePart?
+	local found = if model then model:FindFirstChild("HumanoidRootPart") else nil
+	return if found and found:IsA("BasePart") then found else nil
+end
+
+function Core.alive(model: Model?): boolean
+	local humanoid = Core.humanoid(model)
+	return humanoid ~= nil and humanoid.Health > 0 and model ~= nil and model.Parent ~= nil
+end
+
+function Core.isEnemy(model: Model): boolean
+	return CollectionService:HasTag(model, "Enemy")
+end
+
+function Core.isBoss(model: Model): boolean
+	return model:GetAttribute("IsBoss") == true
+end
+
+--[[
+	The player who owns a model: a player's character, or a summon, decoy or construct they created.
+]]
+function Core.ownerOf(model: Model): Player?
+	local player = Players:GetPlayerFromCharacter(model)
+	if player then
+		return player
+	end
+	local ownerId = model:GetAttribute("OwnerId")
+	return if type(ownerId) == "number" then Players:GetPlayerByUserId(ownerId) else nil
+end
+
+function Core.isPlayerSide(model: Model): boolean
+	return Players:GetPlayerFromCharacter(model) ~= nil or model:GetAttribute("OwnerId") ~= nil
+end
+
+function Core.hostile(a: Model, b: Model): boolean
+	return Core.isEnemy(a) ~= Core.isEnemy(b)
+end
+
+function Core.modelFromPart(part: BasePart): Model?
+	local current: Instance? = part
+	while current and current ~= workspace do
+		if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+function Core.popup(position: Vector3, text: string, color: Color3)
+	Net.fireAll("Combat.Popup", position, text, color)
+end
+
+function Core.notice(player: Player, text: string)
+	Net.fire("Combat.Notice", player, text)
+end
+
+function Core.fx(fx: { [string]: any })
+	Net.fireAll("Combat.Fx", fx)
+end
+
+local function markCombat(model: Model?)
+	if model == nil then
+		return
+	end
+	Core.state(model).lastCombat = os.clock()
+	local player = Players:GetPlayerFromCharacter(model)
+	if player then
+		player:SetAttribute("InCombat", true)
+	end
+end
+
+function Core.inCombat(player: Player): boolean
+	local character = player.Character
+	if character == nil then
+		return false
+	end
+	local state = Core.states[character]
+	return state ~= nil and os.clock() - state.lastCombat < Core.COMBAT_TIMEOUT
+end
+
+local function setShieldAttribute(model: Model, state: ModelState)
+	model:SetAttribute("Shield", math.floor(state.shield))
+end
+
+--[[
+	Gives a model a shield that absorbs damage. Shields do not stack past half of max health.
+]]
+function Core.addShield(model: Model, amount: number, duration: number)
+	local humanoid = Core.humanoid(model)
+	if humanoid == nil or amount <= 0 then
+		return
+	end
+	local state = Core.state(model)
+	state.shield = math.min(state.shield + amount, humanoid.MaxHealth * 0.5)
+	state.shieldExpiry = math.max(state.shieldExpiry, os.clock() + duration)
+	setShieldAttribute(model, state)
+	local root = Core.root(model)
+	if root then
+		Core.popup(root.Position, `+{math.floor(amount)} shield`, Color3.fromRGB(150, 220, 255))
+	end
+end
+
+function Core.expireShield(model: Model, state: ModelState)
+	if state.shield > 0 and os.clock() > state.shieldExpiry then
+		state.shield = 0
+		setShieldAttribute(model, state)
+	end
+end
+
+--[[
+	Heals a model, applying healing bonuses and healing reduction. Returns the health actually restored.
+]]
+function Core.heal(target: Model, amount: number, _source: Player?): number
+	local humanoid = Core.humanoid(target)
+	if humanoid == nil or humanoid.Health <= 0 or amount <= 0 then
+		return 0
+	end
+	local state = Core.state(target)
+	local targetPlayer = Players:GetPlayerFromCharacter(target)
+	local scaled = amount * (1 + Core.statsOf(targetPlayer).healing)
+	if os.clock() < state.healCutUntil then
+		scaled *= 1 - state.healCut
+	end
+	local gained = math.min(scaled, humanoid.MaxHealth - humanoid.Health)
+	if gained <= 0 then
+		return 0
+	end
+	humanoid.Health += gained
+	local root = Core.root(target)
+	if root and gained >= 1 then
+		Core.popup(root.Position, `+{math.floor(gained)}`, Color3.fromRGB(110, 240, 120))
+	end
+	if targetPlayer then
+		Core.provider.onHealed(targetPlayer, gained)
+	end
+	return gained
+end
+
+local function reactionAllowance(state: ModelState, source: Player, amount: number): number
+	local now = os.clock()
+	local ledger = state.reactionDamage[source]
+	if ledger == nil or now - ledger.start > ReactionData.DAMAGE_CAP_WINDOW then
+		ledger = { start = now, total = 0 }
+		state.reactionDamage[source] = ledger
+	end
+	local cap = ReactionData.DAMAGE_CAP * Core.power(source)
+	local allowed = math.clamp(cap - ledger.total, 0, amount)
+	ledger.total += allowed
+	return allowed
+end
+
+local function absorbWithShield(target: Model, state: ModelState, amount: number): number
+	if state.shield <= 0 then
+		return amount
+	end
+	local absorbed = math.min(state.shield, amount)
+	state.shield -= absorbed
+	setShieldAttribute(target, state)
+	if state.shield <= 0 then
+		local player = Players:GetPlayerFromCharacter(target)
+		if player then
+			Core.provider.onShieldBreak(player)
+		end
+	end
+	return amount - absorbed
+end
+
+local DAMAGE_COLORS = {
+	Direct = Color3.fromRGB(255, 240, 200),
+	Basic = Color3.fromRGB(230, 230, 230),
+	Reaction = Color3.fromRGB(255, 200, 60),
+	Dot = Color3.fromRGB(255, 150, 90),
+	Echo = Color3.fromRGB(200, 170, 255),
+	Summon = Color3.fromRGB(200, 230, 255),
+	Enemy = Color3.fromRGB(255, 90, 90),
+	Affinity = Color3.fromRGB(240, 210, 120),
+}
+
+--[[
+	Deals damage to a model and runs every rule that depends on it. Returns the damage dealt (0 if blocked).
+]]
+function Core.damage(target: Model, hit: Hit): number
+	local humanoid = Core.humanoid(target)
+	if humanoid == nil or humanoid.Health <= 0 then
+		return 0
+	end
+	local attacker: Model? = hit.sourceModel or (if hit.source then hit.source.Character else nil)
+	if attacker and not Core.hostile(attacker, target) then
+		return 0
+	end
+	local source = hit.source
+	local state = Core.state(target)
+	local amount = hit.flat or (hit.coef or 0) * Core.power(source)
+
+	if source and (hit.kind == "Direct" or hit.kind == "Basic" or hit.kind == "Summon") then
+		local bonus = math.clamp(Core.provider.outgoing(source, target, hit), -0.5, Core.MAX_OUTGOING_BONUS)
+		amount *= 1 + bonus
+		if hit.kind ~= "Summon" and math.random() < Core.BASE_CRIT + Core.statsOf(source).crit then
+			amount *= Core.CRIT_MULT
+			hit.crit = true
+		end
+	end
+	if source and hit.kind == "Reaction" then
+		amount = reactionAllowance(state, source, amount)
+	end
+	if state.statuses.Fractured then
+		amount *= 1.1
+	end
+
+	local targetPlayer = Players:GetPlayerFromCharacter(target)
+	if targetPlayer then
+		local mitigation, evaded = Core.provider.incoming(targetPlayer, hit)
+		local root = Core.root(target)
+		if os.clock() < state.dodgeUntil then
+			if root then
+				Core.popup(root.Position, "Dodged", Color3.fromRGB(200, 200, 255))
+			end
+			return 0
+		end
+		if evaded then
+			if root then
+				Core.popup(root.Position, "Evaded", Color3.fromRGB(200, 200, 255))
+			end
+			return 0
+		end
+		local total = math.clamp(Core.statsOf(targetPlayer).defense + mitigation, 0, Core.MAX_MITIGATION)
+		amount *= 1 - total
+	end
+
+	amount = absorbWithShield(target, state, amount)
+	if amount <= 0 then
+		markCombat(target)
+		markCombat(attacker)
+		return 0
+	end
+
+	local wasAlive = humanoid.Health > 0
+	if targetPlayer and humanoid.Health - amount <= 0 and Core.provider.preventDeath(targetPlayer, humanoid) then
+		amount = 0
+	else
+		humanoid.Health = math.max(0, humanoid.Health - amount)
+	end
+	state.lastAttacker = source or state.lastAttacker
+	markCombat(target)
+	markCombat(attacker)
+
+	local root = Core.root(target)
+	if root and amount >= 1 then
+		local text = if hit.crit then `{math.floor(amount)}!` else tostring(math.floor(amount))
+		Core.popup(root.Position, text, DAMAGE_COLORS[hit.kind] or DAMAGE_COLORS.Direct)
+	end
+
+	if source and (hit.kind == "Direct" or hit.kind == "Summon") and amount > 0 then
+		Core.provider.onHit(source, target, amount, hit)
+	end
+	if targetPlayer and amount > 0 then
+		Core.provider.onDamageTaken(targetPlayer, amount, hit)
+	end
+	if wasAlive and humanoid.Health <= 0 and source then
+		Core.provider.onTakedown(source, target)
+	end
+	return amount
+end
+
+--[[
+	Adds stagger buildup. At the threshold the target is staggered briefly, then immune for a while.
+]]
+function Core.addStagger(target: Model, amount: number)
+	local state = Core.state(target)
+	local now = os.clock()
+	if now < state.staggerImmuneUntil or amount <= 0 then
+		return
+	end
+	local targetPlayer = Players:GetPlayerFromCharacter(target)
+	local scaled = amount * (1 - Core.statsOf(targetPlayer).staggerResist)
+	state.stagger = math.min(100, state.stagger + scaled)
+	if state.stagger >= 100 then
+		state.stagger = 0
+		state.staggerUntil = now + 1
+		state.staggerImmuneUntil = now + 5
+		local root = Core.root(target)
+		if root then
+			Core.popup(root.Position + Vector3.new(0, 2, 0), "Staggered", Color3.fromRGB(255, 220, 120))
+		end
+	end
+	target:SetAttribute("Stagger", math.floor(state.stagger))
+end
+
+function Core.canAct(model: Model): boolean
+	local state = Core.states[model]
+	if state == nil then
+		return true
+	end
+	local now = os.clock()
+	return now >= state.staggerUntil and now >= state.frozenUntil
+end
+
+return Core

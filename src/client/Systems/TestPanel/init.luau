@@ -1,0 +1,483 @@
+--!strict
+-- Test panel (button top-right or key T): equip any affinity and put any technique in the 4 ability slots.
+-- It only sends requests (Affinity.Equip, Combat.SetSlot); the server decides and replicates the result.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
+local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
+local Theme = require(script.Parent.Parent.Theme)
+
+local TestPanel = {}
+
+type Affinity = Affinities.Affinity
+
+local TIER_NAMES = { [0] = "Unbound", [1] = "Awakened", [2] = "Ascended", [3] = "Transcendent", [4] = "Convergent" }
+local RANK_NAMES = { "I", "II", "III" }
+local GROUPS = { "Elemental", "Mystic", "Arcane" }
+local HYBRIDS, UNBOUND = "Convergent", "None" -- family values in Affinities
+local ROW = Theme.size.row
+local TOP = ROW + 10 -- where the area under a top row starts
+
+local player = Players.LocalPlayer
+
+local selectedFamily = Affinities.families[1]
+local selectedAffinity = "Unbound"
+local selectedSlot = 1
+local selectedDomain = Domains.list[1].id
+
+-- "maxHealth" -> "max health", "ShieldOnHit" -> "shield on hit"
+local function words(key: string): string
+	return string.lower((string.gsub(key, "(%l)(%u)", "%1 %2")))
+end
+
+local function equipped(): string
+	local value = player:GetAttribute("Affinity")
+	return if type(value) == "string" then value else "Unbound"
+end
+
+local function loadout(): { string }
+	local value = player:GetAttribute("Loadout")
+	return string.split(if type(value) == "string" then value else "", "|")
+end
+
+local function sorted(map: { [string]: any }): { string }
+	local keys = {}
+	for key in map do
+		table.insert(keys, key)
+	end
+	table.sort(keys)
+	return keys
+end
+
+-- Marks a button as the chosen one: thick gold border.
+local function mark(stroke: UIStroke, on: boolean)
+	stroke.Color = if on then Theme.color.gold else Theme.color.stroke
+	stroke.Thickness = if on then 2 else 1
+end
+
+function TestPanel.start()
+	local gui = Theme.screen("TestPanel", 10)
+
+	local toggle = Theme.button(gui, "Test", {
+		Name = "Toggle",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 8),
+		Size = UDim2.fromOffset(64, ROW),
+	})
+	Theme.stroke(toggle, Theme.color.gold)
+
+	local panel = Theme.panel(gui, {
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.96, 0.94),
+		Active = true, -- clicks on the panel never reach the world (no accidental attacks)
+		Visible = false,
+	})
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(900, 580)
+	limit.Parent = panel
+	Theme.pad(panel, 8)
+
+	local function setOpen(open: boolean)
+		panel.Visible = open
+	end
+	toggle.Activated:Connect(function()
+		setOpen(not panel.Visible)
+	end)
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if input.KeyCode == Enum.KeyCode.T and not gameProcessed then
+			setOpen(not panel.Visible)
+		end
+	end)
+
+	-- Header: tabs and close ----------------------------------------------------------------------------------
+	local pages: { [string]: Frame } = {}
+	local tabStrokes: { [string]: UIStroke } = {}
+	local function showTab(name: string)
+		for tab, page in pages do
+			page.Visible = tab == name
+			mark(tabStrokes[tab], tab == name)
+		end
+	end
+	for index, name in { "Affinity", "Abilities" } do
+		local tab = Theme.button(panel, name, {
+			Position = UDim2.fromOffset((index - 1) * 116, 0),
+			Size = UDim2.fromOffset(110, ROW),
+			FontFace = Theme.font.title,
+			TextSize = Theme.size.heading,
+		})
+		tabStrokes[name] = Theme.stroke(tab)
+		pages[name] = Theme.box(panel, {
+			Name = name,
+			Position = UDim2.fromOffset(0, TOP),
+			Size = UDim2.new(1, 0, 1, -TOP),
+		})
+		tab.Activated:Connect(function()
+			showTab(name)
+		end)
+	end
+	local close = Theme.button(panel, "X", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(ROW, ROW),
+	})
+	Theme.stroke(close)
+	close.Activated:Connect(function()
+		setOpen(false)
+	end)
+
+	-- Affinity tab --------------------------------------------------------------------------------------------
+	local affinityPage = pages.Affinity
+	local familyRow = Theme.scroll(affinityPage, {
+		Name = "Families",
+		Size = UDim2.new(1, 0, 0, ROW + 6),
+		AutomaticCanvasSize = Enum.AutomaticSize.X,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+	})
+	Theme.list(familyRow, Enum.FillDirection.Horizontal)
+	local tree = Theme.panel(affinityPage, {
+		Name = "Tree",
+		Position = UDim2.fromOffset(0, TOP + 6),
+		Size = UDim2.new(0.6, -4, 1, -(TOP + 6)),
+		BackgroundColor3 = Theme.color.ink,
+	})
+	local details = Theme.scroll(affinityPage, {
+		Name = "Details",
+		Position = UDim2.new(0.6, 4, 0, TOP + 6),
+		Size = UDim2.new(0.4, -4, 1, -(TOP + 6) - (ROW + 6)),
+	})
+	Theme.list(details, Enum.FillDirection.Vertical)
+	Theme.pad(details, 4)
+	local equip = Theme.button(affinityPage, "Equip", {
+		Name = "Equip",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0.6, 4, 1, 0),
+		Size = UDim2.new(0.4, -4, 0, ROW),
+	})
+	local equipStroke = Theme.stroke(equip, Theme.color.gold)
+	equip.Activated:Connect(function()
+		Net.fireServer("Affinity.Equip", selectedAffinity)
+	end)
+
+	local function renderDetails()
+		Theme.clear(details)
+		local entry = Affinities.byId[selectedAffinity]
+		if not entry then
+			return
+		end
+		local function line(text: string, props: { [string]: any }?)
+			Theme.paragraph(details, text, props)
+		end
+		line(entry.name, { FontFace = Theme.font.title, TextSize = 22, TextColor3 = Theme.color.gold })
+		local family = if entry.family == UNBOUND then "" else `{entry.family}  -  `
+		line(`{family}{TIER_NAMES[entry.tier]}  -  level {entry.level}`, { TextColor3 = Theme.color.muted })
+		if #entry.parents > 0 then
+			local names = {}
+			for _, id in entry.parents do
+				table.insert(names, if Affinities.byId[id] then Affinities.byId[id].name else id)
+			end
+			line("From: " .. table.concat(names, " + "), { TextColor3 = Theme.color.muted })
+		end
+		line(entry.text)
+		if entry.objective ~= "" then
+			line("Objective: " .. entry.objective)
+		end
+		if next(entry.attributes) then
+			line("Attributes", { FontFace = Theme.font.bold, TextColor3 = Theme.color.gold })
+			for _, key in sorted(entry.attributes) do
+				line(`+{math.round(entry.attributes[key] * 1000) / 10}% {words(key)}`)
+			end
+		end
+		if #entry.effects > 0 then
+			line("Effects", { FontFace = Theme.font.bold, TextColor3 = Theme.color.gold })
+			for _, effect in entry.effects do
+				local params = {}
+				for _, key in sorted(effect) do
+					if key ~= "p" then
+						table.insert(params, `{key} {effect[key]}`)
+					end
+				end
+				line(`{words(effect.p)}: {table.concat(params, ", ")}`)
+			end
+		end
+		local isEquipped = equipped() == entry.id
+		equip.Text = if isEquipped then "Equipped" else "Equip"
+		equip.TextColor3 = if isEquipped then Theme.color.muted else Theme.color.text
+		equipStroke.Color = if isEquipped then Theme.color.stroke else Theme.color.gold
+	end
+
+	local renderTree: () -> ()
+
+	local function nodeCard(parent: Instance, entry: Affinity, props: { [string]: any }): TextButton
+		local card = Theme.button(parent, "", props)
+		local isEquipped = equipped() == entry.id
+		mark(Theme.stroke(card), isEquipped)
+		if entry.id == selectedAffinity then
+			card.BackgroundColor3 = Theme.color.stroke
+		end
+		local name = Theme.label(card, entry.name, {
+			Position = UDim2.fromOffset(4, 3),
+			Size = UDim2.new(1, -8, 0.6, -3),
+			FontFace = Theme.font.bold,
+		})
+		Theme.fitText(name, Theme.size.body)
+		local tier = Theme.label(card, if isEquipped then "Equipped" else TIER_NAMES[entry.tier], {
+			Position = UDim2.new(0, 4, 0.6, 0),
+			Size = UDim2.new(1, -8, 0.4, -3),
+			TextColor3 = if isEquipped then Theme.color.gold else Theme.color.muted,
+		})
+		Theme.fitText(tier, Theme.size.small)
+		card.Activated:Connect(function()
+			selectedAffinity = entry.id
+			renderTree()
+			renderDetails()
+		end)
+		return card
+	end
+
+	function renderTree()
+		Theme.clear(tree)
+		if selectedFamily == HYBRIDS or selectedFamily == UNBOUND then
+			-- no tree shape: a plain scrolling grid
+			local grid = Theme.scroll(tree, { Size = UDim2.fromScale(1, 1) })
+			Theme.pad(grid, 6)
+			local layout = Instance.new("UIGridLayout")
+			layout.CellSize = UDim2.new(1 / 3, -6, 0, 64)
+			layout.CellPadding = UDim2.fromOffset(6, 6)
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Parent = grid
+			for index, entry in Affinities.list do
+				if entry.family == selectedFamily then
+					nodeCard(grid, entry, { LayoutOrder = index })
+				end
+			end
+			return
+		end
+		-- rows by tier; tier 3 nodes are ordered so each sits under its tier 2 parent
+		local rows: { { Affinity } } = { {}, {}, {} }
+		for _, entry in Affinities.list do
+			if entry.family == selectedFamily and entry.tier <= 2 and rows[entry.tier] then
+				table.insert(rows[entry.tier], entry)
+			end
+		end
+		for _, parent in rows[2] do
+			for _, id in Affinities.children[parent.id] do
+				local child = Affinities.byId[id]
+				if child.family == selectedFamily and child.tier == 3 then
+					table.insert(rows[3], child)
+				end
+			end
+		end
+		for tier, row in rows do
+			for index, entry in row do
+				nodeCard(tree, entry, {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale((index - 0.5) / #row, (tier - 0.5) / 3),
+					Size = UDim2.new(0.25, -8, 1 / 3, -10),
+				})
+			end
+		end
+	end
+
+	local familyStrokes: { [string]: UIStroke } = {}
+	local function familyButton(text: string, family: string, order: number)
+		local button = Theme.button(familyRow, text, {
+			Size = UDim2.fromOffset(0, ROW),
+			AutomaticSize = Enum.AutomaticSize.X,
+			TextWrapped = false,
+			LayoutOrder = order,
+		})
+		Theme.pad(button, 10)
+		familyStrokes[family] = Theme.stroke(button)
+		button.Activated:Connect(function()
+			selectedFamily = family
+			for name, stroke in familyStrokes do
+				mark(stroke, name == family)
+			end
+			renderTree()
+		end)
+	end
+	for index, family in Affinities.families do
+		familyButton(family, family, index)
+	end
+	familyButton("Hybrids", HYBRIDS, 100)
+	familyButton("Unbound", UNBOUND, 101)
+	mark(familyStrokes[selectedFamily], true)
+
+	-- Abilities tab -------------------------------------------------------------------------------------------
+	local abilitiesPage = pages.Abilities
+	local slotViews: { { button: TextButton, stroke: UIStroke, stripe: Frame } } = {}
+	local domainList = Theme.scroll(abilitiesPage, {
+		Name = "Domains",
+		Position = UDim2.fromOffset(0, TOP),
+		Size = UDim2.new(0.42, -4, 1, -TOP),
+	})
+	Theme.list(domainList, Enum.FillDirection.Vertical)
+	Theme.pad(domainList, 3)
+	local techniqueList = Theme.scroll(abilitiesPage, {
+		Name = "Techniques",
+		Position = UDim2.new(0.42, 4, 0, TOP),
+		Size = UDim2.new(0.58, -4, 1, -TOP),
+	})
+	Theme.list(techniqueList, Enum.FillDirection.Vertical)
+	Theme.pad(techniqueList, 3)
+
+	local function renderSlots()
+		local ids = loadout()
+		for slot, view in slotViews do
+			local technique = Techniques.byId[ids[slot] or ""]
+			local domain = technique and Domains.byId[technique.domain]
+			view.button.Text = `{slot}  {if technique then technique.name else "Empty"}`
+			view.button.TextColor3 = if technique then Theme.color.text else Theme.color.muted
+			view.stripe.BackgroundColor3 = if domain then domain.color else Theme.color.stroke
+			mark(view.stroke, slot == selectedSlot)
+		end
+	end
+
+	local function renderTechniques()
+		Theme.clear(techniqueList)
+		local ids = loadout()
+		local domain = Domains.byId[selectedDomain]
+		for index, technique in Techniques.list do
+			if technique.domain ~= selectedDomain then
+				continue
+			end
+			local slot = table.find(ids, technique.id)
+			local card = Theme.button(techniqueList, "", {
+				Size = UDim2.fromScale(1, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				LayoutOrder = index,
+			})
+			mark(Theme.stroke(card), slot ~= nil)
+			Theme.pad(card, 6)
+			Theme.list(card, Enum.FillDirection.Vertical, 3)
+			Theme.paragraph(card, technique.name .. (if slot then `  (slot {slot})` else ""), {
+				FontFace = Theme.font.bold,
+				TextColor3 = if Theme.onColor(domain.color) == Theme.color.ink then domain.color else Theme.color.text,
+			})
+			Theme.paragraph(card, `Rank {RANK_NAMES[technique.rank] or technique.rank}  -  {technique.frame}`, {
+				TextSize = Theme.size.small,
+				TextColor3 = Theme.color.gold,
+			})
+			Theme.paragraph(card, technique.text, { TextSize = Theme.size.small })
+			if technique.synergy ~= "" then
+				Theme.paragraph(card, "Synergy: " .. technique.synergy, {
+					TextSize = Theme.size.small,
+					TextColor3 = Theme.color.muted,
+				})
+			end
+			card.Activated:Connect(function()
+				Net.fireServer("Combat.SetSlot", selectedSlot, technique.id)
+			end)
+		end
+	end
+
+	for slot = 1, 4 do
+		local button = Theme.button(abilitiesPage, "", {
+			Name = `Slot{slot}`,
+			Position = UDim2.fromScale((slot - 1) * 0.215, 0),
+			Size = UDim2.new(0.215, -6, 0, ROW),
+			ClipsDescendants = true,
+		})
+		Theme.fitText(button, Theme.size.body)
+		local stripe = Theme.box(button, {
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.fromScale(0, 1),
+			Size = UDim2.new(1, 0, 0, 4),
+			BackgroundTransparency = 0,
+		})
+		slotViews[slot] = { button = button, stroke = Theme.stroke(button), stripe = stripe }
+		button.Activated:Connect(function()
+			selectedSlot = slot
+			renderSlots()
+		end)
+	end
+	local clear = Theme.button(abilitiesPage, "Clear slot", {
+		Name = "Clear",
+		Position = UDim2.fromScale(0.86, 0),
+		Size = UDim2.new(0.14, 0, 0, ROW),
+	})
+	Theme.fitText(clear, Theme.size.body)
+	Theme.stroke(clear)
+	clear.Activated:Connect(function()
+		Net.fireServer("Combat.SetSlot", selectedSlot, "")
+	end)
+
+	local domainStrokes: { [string]: UIStroke } = {}
+	for groupIndex, group in GROUPS do
+		Theme.paragraph(domainList, group, {
+			FontFace = Theme.font.title,
+			TextSize = Theme.size.heading,
+			TextColor3 = Theme.color.gold,
+			LayoutOrder = groupIndex * 2 - 1,
+		})
+		local grid = Theme.box(domainList, {
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = groupIndex * 2,
+		})
+		local layout = Instance.new("UIGridLayout")
+		layout.CellSize = UDim2.new(1 / 3, -4, 0, ROW)
+		layout.CellPadding = UDim2.fromOffset(6, 6)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = grid
+		for index, domain in Domains.list do
+			if domain.group ~= group then
+				continue
+			end
+			local button = Theme.button(grid, domain.id, {
+				BackgroundColor3 = domain.color,
+				TextColor3 = Theme.onColor(domain.color),
+				LayoutOrder = index,
+			})
+			Theme.fitText(button, Theme.size.body)
+			Theme.pad(button, 3)
+			local stroke = Theme.stroke(button, Theme.color.ink, 1)
+			domainStrokes[domain.id] = stroke
+			button.Activated:Connect(function()
+				selectedDomain = domain.id
+				for id, other in domainStrokes do
+					other.Color = if id == selectedDomain then Theme.color.text else Theme.color.ink
+					other.Thickness = if id == selectedDomain then 3 else 1
+				end
+				renderTechniques()
+			end)
+		end
+	end
+	domainStrokes[selectedDomain].Color = Theme.color.text
+	domainStrokes[selectedDomain].Thickness = 3
+
+	-- Replicated state -> UI -----------------------------------------------------------------------------------
+	player:GetAttributeChangedSignal("Affinity"):Connect(function()
+		renderTree()
+		renderDetails()
+	end)
+	player:GetAttributeChangedSignal("Loadout"):Connect(function()
+		renderSlots()
+		renderTechniques()
+	end)
+
+	-- open on what is equipped now
+	local current = Affinities.byId[equipped()]
+	if current then
+		selectedAffinity = current.id
+		if familyStrokes[current.family] then
+			mark(familyStrokes[selectedFamily], false)
+			selectedFamily = current.family
+			mark(familyStrokes[selectedFamily], true)
+		end
+	end
+	showTab("Affinity")
+	renderTree()
+	renderDetails()
+	renderSlots()
+	renderTechniques()
+end
+
+return TestPanel
