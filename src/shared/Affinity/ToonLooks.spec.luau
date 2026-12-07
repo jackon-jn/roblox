@@ -17,6 +17,8 @@ local ATTACHMENTS = {
 	WaistCenterAttachment = true,
 	LeftShoulderAttachment = true,
 	RightShoulderAttachment = true,
+	LeftFootAttachment = true,
+	RightFootAttachment = true,
 }
 
 local function isAsset(value: string): boolean
