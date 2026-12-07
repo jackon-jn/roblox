@@ -77,7 +77,11 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 	end
 	local state = Core.state(target)
 	local now = os.clock()
-	local duration = math.min(data.duration * (1 + (durationBonus or 0)), StatusData.MAX_DURATION)
+	local modifiers = Core.resonance(owner)
+	local extra = ((modifiers.statusSeconds or {})[id] or 0)
+		+ Core.mod(owner, "allStatusSeconds")
+		+ (if data.kind == "Mark" then Core.mod(owner, "markSeconds") else 0)
+	local duration = math.min(data.duration * (1 + (durationBonus or 0)) + extra, StatusData.MAX_DURATION)
 	local pvp = PVP_DURATION[id]
 	if pvp and Players:GetPlayerFromCharacter(target) then
 		duration = math.min(duration, pvp)
@@ -97,7 +101,8 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 		if Core.isBoss(target) then
 			Core.addStagger(target, 15)
 		else
-			local rootTime = if Players:GetPlayerFromCharacter(target) then 0.3 else data.root
+			local rootTime = (if Players:GetPlayerFromCharacter(target) then 0.3 else data.root)
+				+ Core.mod(owner, "rootSeconds")
 			state.rootUntil = math.max(state.rootUntil, now + rootTime)
 		end
 	end
@@ -234,10 +239,11 @@ local function walkSpeed(target: Model, state: Core.ModelState, now: number): nu
 		return 0
 	end
 	local slow = if now < state.slowExtraUntil then state.slowExtra else 0
-	for id in state.statuses do
+	for id, record in state.statuses do
 		local data = StatusData.byId[id]
 		if data and data.slow then
-			slow = math.max(slow, data.slow)
+			local extra = (Core.resonance(record.owner).statusSlow or {})[id] or 0 -- class bonus of whoever applied it
+			slow = math.max(slow, data.slow + extra)
 		end
 	end
 	local cap = if Players:GetPlayerFromCharacter(target) then 0.2 else MAX_SLOW
@@ -274,7 +280,10 @@ local function tickModel(target: Model, state: Core.ModelState, now: number)
 				Core.damage(target, {
 					source = record.owner,
 					kind = "Dot",
-					coef = data.dot * record.stacks / data.duration,
+					coef = data.dot
+						* record.stacks
+						/ data.duration
+						* (1 + ((Core.resonance(record.owner).dot or {})[id] or 0)),
 					domain = id,
 				})
 			end

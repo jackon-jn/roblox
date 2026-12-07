@@ -11,6 +11,7 @@ local FrameRunner = require(script.FrameRunner)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Hit)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
+local Resonance = require(ReplicatedStorage.Shared.Abilities.Resonance)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
 local PlayerData = require(script.Parent.PlayerData)
@@ -51,6 +52,8 @@ local HASTE = 0.2
 local MAX_COORD = 1e5
 local RESOURCE_TICK = 0.25
 
+local CONSTRUCT_FRAMES = { Field = true, Wall = true, Trap = true, Summon = true } -- Arcane Pure cooldown bonus
+
 local runtimes: { [Player]: Runtime } = {}
 local castCounter = 0
 
@@ -85,7 +88,16 @@ local function runtime(player: Player): Runtime
 end
 
 local function publishLoadout(player: Player)
-	player:SetAttribute("Loadout", table.concat(runtime(player).loadout, "|"))
+	local loadout = runtime(player).loadout
+	player:SetAttribute("Loadout", table.concat(loadout, "|"))
+	-- class bonuses: the engine reads the modifiers, the HUD shows the names ("Fire Attuned|Elemental Pure")
+	local active = Resonance.active(loadout)
+	Core.resonances[player] = active.modifiers
+	local names = {}
+	for _, entry in active.bonuses do
+		table.insert(names, `{entry.source} {entry.bonus.name}`)
+	end
+	player:SetAttribute("Resonance", table.concat(names, "|"))
 end
 
 local function liveCharacter(player: Player): (Model?, BasePart?)
@@ -155,7 +167,7 @@ local function newContext(player: Player, technique: Techniques.Technique): Fram
 	local context: FrameRunner.Context = { phase = "Fire", hold = 0, recast = nil } :: any
 	function context.openRecast(data: { [string]: any }?)
 		state.recasts[technique.id] = {
-			expires = os.clock() + (mechanic.recastWindow or 0),
+			expires = os.clock() + (mechanic.recastWindow or 0) + Core.mod(player, "recastSeconds"),
 			step = 1,
 			data = data or {},
 		}
@@ -228,7 +240,9 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	character:SetAttribute("Energy", energy - cost)
 
 	local refund = math.clamp(Core.provider.onCast(player, technique.id), 0, 0.5)
-	local reduction = math.min(stats.cooldown + refund, 1 - COOLDOWN_FLOOR)
+	local classBonus = (if technique.move then Core.mod(player, "moveCooldown") else 0)
+		+ (if CONSTRUCT_FRAMES[technique.frame] then Core.mod(player, "constructCooldown") else 0)
+	local reduction = math.min(stats.cooldown + refund + classBonus, 1 - COOLDOWN_FLOOR)
 	local cooldown = math.max(frame.cooldown * (1 - reduction), 1)
 	state.cooldowns[technique.id] = now + cooldown
 	Net.fire("Combat.Cooldown", player, slot, cooldown)
@@ -570,6 +584,7 @@ function Combat.start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		runtimes[player] = nil
+		Core.resonances[player] = nil
 		Core.stats[player] = nil
 		Core.debuffBonus[player] = nil
 	end)

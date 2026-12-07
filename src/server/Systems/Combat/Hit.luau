@@ -56,7 +56,7 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?): number
 		bonus += options.bonusVs.mult - 1
 	end
 	if options.rearBonus and fromBehind(target, cast.origin) then
-		bonus += options.rearBonus
+		bonus += options.rearBonus + Core.mod(player, "rearBonus")
 	end
 
 	local reaction, reactionStatus = nil, nil
@@ -103,7 +103,7 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?): number
 		Status.apply(target, "Lifted", player, nil, true)
 	end
 	if options.stagger then
-		Core.addStagger(target, options.stagger)
+		Core.addStagger(target, options.stagger * (1 + Core.mod(player, "stagger")))
 	end
 	if options.slow then
 		Status.slowFor(target, options.slow, 2)
@@ -119,7 +119,8 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?): number
 	if options.lifesteal and dealt > 0 and player.Character then
 		local humanoid = Core.humanoid(player.Character)
 		if humanoid then
-			Core.heal(player.Character, math.min(dealt * options.lifesteal, humanoid.MaxHealth * LIFESTEAL_CAP), player)
+			local amount = dealt * options.lifesteal * (1 + Core.mod(player, "lifesteal"))
+			Core.heal(player.Character, math.min(amount, humanoid.MaxHealth * LIFESTEAL_CAP), player)
 		end
 	end
 	local character = player.Character

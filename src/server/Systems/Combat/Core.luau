@@ -261,6 +261,21 @@ end
 	target before shields and returns the amount that still goes through (0 = negated). Hooks must be cheap and
 	must not deal damage themselves inline (use task.defer), so damage never recurses.
 ]]
+-- Class bonus modifiers per player (Shared.Abilities.Resonance), set by Combat when the loadout changes.
+Core.resonances = {} :: { [Player]: { [string]: any } }
+
+local EMPTY_MODIFIERS = table.freeze({})
+
+function Core.resonance(player: Player?): { [string]: any }
+	return (if player then Core.resonances[player] else nil) or EMPTY_MODIFIERS
+end
+
+-- A numeric modifier, 0 when absent.
+function Core.mod(player: Player?, key: string): number
+	local value = Core.resonance(player)[key]
+	return if type(value) == "number" then value else 0
+end
+
 Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?) -> number }
 
 -- Casts in their windup, by caster. Interrupting one cancels it (no refund) before it fires.
@@ -363,14 +378,14 @@ end
 --[[
 	Heals a model, applying healing bonuses and healing reduction. Returns the health actually restored.
 ]]
-function Core.heal(target: Model, amount: number, _source: Player?): number
+function Core.heal(target: Model, amount: number, source: Player?): number
 	local humanoid = Core.humanoid(target)
 	if humanoid == nil or humanoid.Health <= 0 or amount <= 0 then
 		return 0
 	end
 	local state = Core.state(target)
 	local targetPlayer = Players:GetPlayerFromCharacter(target)
-	local scaled = amount * (1 + Core.statsOf(targetPlayer).healing)
+	local scaled = amount * (1 + Core.statsOf(targetPlayer).healing + Core.mod(source, "healing"))
 	if os.clock() < state.healCutUntil then
 		scaled *= 1 - state.healCut
 	end

@@ -129,8 +129,13 @@ function ReactionEngine.run(
 	end
 
 	local power = Core.power(trigger)
+	-- class bonuses: Elemental reactions, Convergence's first reaction of a cast, Rune detonations (R35)
+	local scale = 1
+		+ Core.mod(trigger, "reactionDamage")
+		+ (if cast and cast.reactions == 1 then Core.mod(trigger, "firstReaction") else 0)
+		+ (if reaction.id == "R35" then Core.mod(trigger, "detonation") else 0)
 	local function reactionHit(model: Model, coef: number)
-		Core.damage(model, { source = trigger, kind = "Reaction", coef = coef, domain = reaction.id })
+		Core.damage(model, { source = trigger, kind = "Reaction", coef = coef * scale, domain = reaction.id })
 	end
 
 	if reaction.damage then
