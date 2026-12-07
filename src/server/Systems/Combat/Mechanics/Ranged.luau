@@ -391,7 +391,7 @@ function handlers.Channel(cast, character, root, aim, context)
 	local pending = { cancelled = false, technique = cast.technique.id }
 	Core.pendingCasts[character] = pending -- so Core.interrupt can break the channel
 	-- ponytail: Status caps a player's slow at 20%, so the doc's 40% walk needs a Status change (see report)
-	Status.slowFor(character, CHANNEL_SLOW, CHANNEL_TIME)
+	Status.selfSlow(character, CHANNEL_SLOW, CHANNEL_TIME)
 	task.spawn(function()
 		for _ = 1, CHANNEL_TICKS do
 			if pending.cancelled or cast.player.Character ~= character or not Core.alive(character) then

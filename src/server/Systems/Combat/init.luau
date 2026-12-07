@@ -256,7 +256,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	end
 	local isHold = mechanic.input == "Hold"
 	local maxHold = mechanic.maxHold or 0
-	state.castLock = now + windup + (if isHold then maxHold else 0) + mechanic.recovery
+	state.castLock = now + windup + (if isHold then maxHold else 0) + (mechanic.channel or 0) + mechanic.recovery
 	local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
 
 	-- the windup tell: every client poses the caster and charges the hands while the technique winds up

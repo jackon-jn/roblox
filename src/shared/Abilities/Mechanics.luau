@@ -14,6 +14,7 @@ export type Mechanic = {
 	maxHold: number?,
 	recastWindow: number?,
 	move: boolean?,
+	channel: number?, -- seconds the effect keeps the caster busy after it fires (no other cast meanwhile)
 	counter: string,
 	text: string,
 }
@@ -62,7 +63,15 @@ local LIST: { Mechanic } = {
 	m("Orb", "Bolt", 0.3, 0.3, "Outrun it, walls", "Slow homing orb"),
 	m("Phase", "Bolt", 0.4, 0.4, "Dodge (it ignores walls)", "Passes through walls and shields"),
 	m("Feint", "Bolt", 0.3, 0.3, "Dodge both", "A real and a fake projectile"),
-	m("Channel", "Bolt", 0.3, 0.4, "Break line of sight, interrupt", "Continuous beam; the caster walks slowly"),
+	m(
+		"Channel",
+		"Bolt",
+		0.3,
+		0.4,
+		"Break line of sight, interrupt",
+		"Continuous beam; the caster walks slowly",
+		{ channel = 1.2 }
+	),
 	-- Melee (Strike frame)
 	m("Sweep", "Strike", 0.3, 0.35, "Stay out of the cone", "Cone in front"),
 	m("Hook", "Strike", 0.3, 0.5, "Sidestep; a miss is punishable", "Pulls the first enemy to you"),

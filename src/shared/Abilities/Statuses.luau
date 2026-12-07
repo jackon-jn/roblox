@@ -27,7 +27,7 @@ end
 
 local LIST: { Status } = {
 	status("Scorch", "Dot", 4, Color3.fromRGB(255, 110, 40), { dot = 0.1, maxStacks = 2 }),
-	status("Toxin", "Dot", 4, Color3.fromRGB(150, 230, 50), { dot = 0.1, maxStacks = 2 }),
+	status("Toxin", "Dot", 4, Color3.fromRGB(150, 230, 50), { dot = 0.1, maxStacks = 3 }), -- Venom Needle stacks to 3
 	status("Wet", "Mark", 6, Color3.fromRGB(60, 150, 255)),
 	status("Conductive", "Mark", 6, Color3.fromRGB(170, 180, 195)),
 	status("Radiant", "Mark", 6, Color3.fromRGB(255, 245, 190)),

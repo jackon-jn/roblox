@@ -179,6 +179,14 @@ function Status.cleanseOne(target: Model): boolean
 	return false
 end
 
+-- The caster slows itself (channel beam, hold block, armor): applied after the PvP slow cap. Call with
+-- duration 0 to end it early.
+function Status.selfSlow(target: Model, amount: number, duration: number)
+	local state = Core.state(target)
+	state.selfSlow = math.clamp(amount, 0, 0.9)
+	state.selfSlowUntil = os.clock() + duration
+end
+
 function Status.slowFor(target: Model, amount: number, duration: number)
 	local state = Core.state(target)
 	local now = os.clock()
@@ -248,7 +256,8 @@ local function walkSpeed(target: Model, state: Core.ModelState, now: number): nu
 	end
 	local cap = if Players:GetPlayerFromCharacter(target) then 0.2 else MAX_SLOW
 	local boost = if now < state.speedBoostUntil then math.min(state.speedBoost, MAX_SPEED_BONUS) else 0
-	return baseSpeed(target) * (1 - math.min(slow, cap)) * (1 + boost)
+	local own = if now < state.selfSlowUntil then state.selfSlow else 0
+	return baseSpeed(target) * (1 - math.min(slow, cap)) * (1 + boost) * (1 - own)
 end
 
 local DEFAULT_JUMP_HEIGHT = 7.2

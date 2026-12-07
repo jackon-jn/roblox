@@ -39,6 +39,8 @@ export type ModelState = {
 	armorUntil: number, -- super armor: no stagger, no knockback
 	castTax: number, -- extra windup on this model's next casts (Stasis from Delay Dart)
 	castTaxUntil: number,
+	selfSlow: number, -- the caster's own slow while channelling or blocking (not capped like enemy slows)
+	selfSlowUntil: number,
 }
 
 export type Hit = {
@@ -195,6 +197,8 @@ function Core.state(model: Model): ModelState
 		armorUntil = 0,
 		castTax = 0,
 		castTaxUntil = 0,
+		selfSlow = 0,
+		selfSlowUntil = 0,
 	}
 	Core.states[model] = created
 	model.Destroying:Once(function()
