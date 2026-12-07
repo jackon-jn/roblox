@@ -36,6 +36,9 @@ export type ModelState = {
 	dodgeUntil: number,
 	nextDot: number,
 	lastAttacker: Player?,
+	armorUntil: number, -- super armor: no stagger, no knockback
+	castTax: number, -- extra windup on this model's next casts (Stasis from Delay Dart)
+	castTaxUntil: number,
 }
 
 export type Hit = {
@@ -189,6 +192,9 @@ function Core.state(model: Model): ModelState
 		dodgeUntil = 0,
 		nextDot = 0,
 		lastAttacker = nil,
+		armorUntil = 0,
+		castTax = 0,
+		castTaxUntil = 0,
 	}
 	Core.states[model] = created
 	model.Destroying:Once(function()
@@ -248,6 +254,39 @@ function Core.modelFromPart(part: BasePart): Model?
 		current = current.Parent
 	end
 	return nil
+end
+
+--[[
+	Defensive mechanics (parry, block, absorb, death-defy...) register here. Each hook sees every damaging hit on a
+	target before shields and returns the amount that still goes through (0 = negated). Hooks must be cheap and
+	must not deal damage themselves inline (use task.defer), so damage never recurses.
+]]
+Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?) -> number }
+
+-- Casts in their windup, by caster. Interrupting one cancels it (no refund) before it fires.
+Core.pendingCasts = {} :: { [Model]: { cancelled: boolean, technique: string } }
+
+function Core.interrupt(model: Model): boolean
+	local pending = Core.pendingCasts[model]
+	if pending == nil or pending.cancelled then
+		return false
+	end
+	pending.cancelled = true
+	Core.pendingCasts[model] = nil
+	local player = Players:GetPlayerFromCharacter(model)
+	if player then
+		Core.notice(player, "Interrupted")
+	end
+	local root = Core.root(model)
+	if root then
+		Core.popup(root.Position + Vector3.new(0, 2, 0), "Interrupted", Color3.fromRGB(240, 120, 220))
+	end
+	return true
+end
+
+function Core.armored(model: Model): boolean
+	local state = Core.states[model]
+	return state ~= nil and os.clock() < state.armorUntil
 end
 
 function Core.popup(position: Vector3, text: string, color: Color3)
@@ -442,6 +481,15 @@ function Core.damage(target: Model, hit: Hit): number
 		amount *= 1 - total
 	end
 
+	for _, hook in Core.incomingHooks do
+		amount = hook(target, hit, amount, attacker)
+		if amount <= 0 then
+			markCombat(target)
+			markCombat(attacker)
+			return 0
+		end
+	end
+
 	amount = absorbWithShield(target, state, amount)
 	if amount <= 0 then
 		markCombat(target)
@@ -496,7 +544,7 @@ end
 function Core.addStagger(target: Model, amount: number)
 	local state = Core.state(target)
 	local now = os.clock()
-	if now < state.staggerImmuneUntil or amount <= 0 then
+	if now < state.staggerImmuneUntil or now < state.armorUntil or amount <= 0 then
 		return
 	end
 	local targetPlayer = Players:GetPlayerFromCharacter(target)

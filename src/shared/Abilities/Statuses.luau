@@ -54,6 +54,10 @@ local LIST: { Status } = {
 	status("Blessing", "Buff", 6, Color3.fromRGB(255, 230, 150)),
 	status("Harmony", "Buff", 6, Color3.fromRGB(150, 255, 230)),
 	status("Frozen", "Control", 1.5, Color3.fromRGB(200, 240, 255)),
+	-- redesign controls (docs/ABILITY-REDESIGN.md): not domain primaries, applied by mechanics
+	status("Silenced", "Control", 1, Color3.fromRGB(190, 190, 210)), -- cannot cast (PvP 0.6 s)
+	status("Sealed", "Control", 2, Color3.fromRGB(120, 200, 255)), -- cannot use movement techniques
+	status("Blinded", "Control", 0.4, Color3.fromRGB(255, 255, 235)), -- victim's screen flashes white
 }
 
 local byId: { [string]: Status } = {}

@@ -2,6 +2,7 @@
 -- Headless spec for the technique registry: 144 entries, 6 per domain in GDD order, valid frames and options.
 local Domains = require(script.Parent.Domains)
 local Frames = require(script.Parent.Frames)
+local Mechanics = require(script.Parent.Mechanics)
 local Statuses = require(script.Parent.Statuses)
 local TechniqueOptions = require(script.Parent.TechniqueOptions)
 local Techniques = require(script.Parent.Techniques)
@@ -21,6 +22,23 @@ local function pascal(name: string): string
 end
 
 return function()
+	-- every mechanic is used, and its input mode has the timing it needs
+	local used: { [string]: boolean } = {}
+	for _, technique in Techniques.list do
+		used[technique.mechanic] = true
+	end
+	for _, mechanic in Mechanics.list do
+		assert(used[mechanic.id], `mechanic {mechanic.id} is not used by any technique`)
+		assert(Frames.byId[mechanic.frame], `mechanic {mechanic.id} has unknown frame {mechanic.frame}`)
+		assert(mechanic.windup >= 0 and mechanic.recovery >= 0, `mechanic {mechanic.id} needs timings`)
+		assert(mechanic.counter ~= "", `mechanic {mechanic.id} needs a counter (PvP checklist)`)
+		if mechanic.input == "Hold" then
+			assert((mechanic.maxHold or 0) > 0, `Hold mechanic {mechanic.id} needs maxHold`)
+		elseif mechanic.input == "Recast" then
+			assert((mechanic.recastWindow or 0) > 0, `Recast mechanic {mechanic.id} needs recastWindow`)
+		end
+	end
+
 	assert(#Techniques.list == 144, `expected 144 techniques, got {#Techniques.list}`)
 
 	local seen: { [string]: boolean } = {}
@@ -33,6 +51,10 @@ return function()
 		assert(id == `{technique.domain}.{pascal(technique.name)}`, `{id} does not match its domain and name`)
 		assert(Domains.byId[technique.domain], `{id} has unknown domain {technique.domain}`)
 		assert(Frames.byId[technique.frame], `{id} has unknown frame {technique.frame}`)
+		local mechanic = Mechanics.byId[technique.mechanic]
+		assert(mechanic, `{id} has unknown mechanic {technique.mechanic}`)
+		assert(technique.frame == mechanic.frame, `{id} frame must be its mechanic's frame {mechanic.frame}`)
+		assert(technique.move == (mechanic.move == true), `{id} move flag must match its mechanic`)
 
 		-- GDD order: 6 per domain in Domains.list order, ranks I, I, II, II, III, III.
 		local domain = Domains.list[(index - 1) // 6 + 1]

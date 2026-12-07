@@ -9,6 +9,8 @@ local Core = require(script.Core)
 local Entities = require(script.Entities)
 local FrameRunner = require(script.FrameRunner)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local Hit = require(script.Hit)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
 local PlayerData = require(script.Parent.PlayerData)
@@ -16,12 +18,16 @@ local Projectiles = require(script.Projectiles)
 local Status = require(script.Status)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 
+type Recast = { expires: number, step: number, data: { [string]: any } }
+
 type Runtime = {
 	loadout: { string },
 	cooldowns: { [string]: number },
 	castLock: number,
 	basicReady: number,
 	dodgeReady: number,
+	recasts: { [string]: Recast }, -- open recast windows by technique id
+	holding: { slot: number, released: boolean, aim: Vector3 }?, -- a Hold technique being charged
 }
 
 local Combat = {}
@@ -73,7 +79,7 @@ local function runtime(player: Player): Runtime
 		return existing
 	end
 	local created: Runtime =
-		{ loadout = { "", "", "", "" }, cooldowns = {}, castLock = 0, basicReady = 0, dodgeReady = 0 }
+		{ loadout = { "", "", "", "" }, cooldowns = {}, castLock = 0, basicReady = 0, dodgeReady = 0, recasts = {} }
 	runtimes[player] = created
 	return created
 end
@@ -123,6 +129,47 @@ local function resolveStatus(technique: Techniques.Technique): string?
 	return Domains.byId[technique.domain].status
 end
 
+-- Builds the cast record FrameRunner works on.
+local function newCast(player: Player, technique: Techniques.Technique, origin: Vector3): Hit.Cast
+	castCounter += 1
+	return {
+		id = castCounter,
+		player = player,
+		technique = technique,
+		domain = technique.domain,
+		status = resolveStatus(technique),
+		coef = Frames.byId[technique.frame].magnitude,
+		options = technique.options,
+		origin = origin,
+		reactions = 0,
+		reacted = {},
+		marked = {},
+		kind = "Direct" :: "Direct",
+	}
+end
+
+-- What a mechanic handler gets besides the cast: hold fraction, recast state and a way to open a recast window.
+local function newContext(player: Player, technique: Techniques.Technique): FrameRunner.Context
+	local state = runtime(player)
+	local mechanic = Mechanics.byId[technique.mechanic]
+	local context: FrameRunner.Context = { phase = "Fire", hold = 0, recast = nil } :: any
+	function context.openRecast(data: { [string]: any }?)
+		state.recasts[technique.id] = {
+			expires = os.clock() + (mechanic.recastWindow or 0),
+			step = 1,
+			data = data or {},
+		}
+	end
+	function context.closeRecast()
+		state.recasts[technique.id] = nil
+	end
+	return context
+end
+
+local function canFire(player: Player, character: Model): boolean
+	return player.Character == character and Core.alive(character) and Core.canAct(character)
+end
+
 local function onCast(player: Player, slot: number, aim: Vector3)
 	local character, root = liveCharacter(player)
 	if character == nil or root == nil or not Core.canAct(character) then
@@ -134,6 +181,33 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		Core.notice(player, "This slot is empty. Open the Test panel (T) to pick a technique.")
 		return
 	end
+	if Status.has(character, "Silenced") then
+		Core.notice(player, "Silenced")
+		return
+	end
+	if technique.move and Status.has(character, "Sealed") then
+		Core.notice(player, "Sealed: no movement techniques")
+		return
+	end
+	local now = os.clock()
+	local mechanic = Mechanics.byId[technique.mechanic]
+	local frame = Frames.byId[technique.frame]
+	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
+
+	-- The second half of a Recast technique: free, no windup tell beyond its own effect.
+	local recast = state.recasts[technique.id]
+	if recast and recast.expires > now and state.castLock <= now then
+		recast.step += 1
+		local context = newContext(player, technique)
+		context.phase = "Recast"
+		context.recast = recast
+		local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
+		state.castLock = now + 0.15
+		FrameRunner.run(newCast(player, technique, root.Position), character, point, context)
+		return
+	end
+	state.recasts[technique.id] = nil
+
 	if technique.options.anchor then
 		local anchor = Entities.takeAnchor(player)
 		if anchor then
@@ -141,11 +215,9 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 			return
 		end
 	end
-	local now = os.clock()
 	if (state.cooldowns[technique.id] or 0) > now or state.castLock > now then
 		return
 	end
-	local frame = Frames.byId[technique.frame]
 	local stats = Core.statsOf(player)
 	local cost = frame.energy
 	local energy = numberAttribute(character, "Energy")
@@ -162,9 +234,15 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	Net.fire("Combat.Cooldown", player, slot, cooldown)
 
 	local haste = numberAttribute(character, "HasteUntil") > workspace:GetServerTimeNow()
-	local windup = frame.windup * (if haste then 1 - HASTE else 1)
-	state.castLock = now + windup
-	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
+	local windup = mechanic.windup * (if haste then 1 - HASTE else 1)
+	local modelState = Core.state(character)
+	if modelState.castTaxUntil > now then
+		windup += modelState.castTax -- Stasis: one slower cast
+		modelState.castTaxUntil = 0
+	end
+	local isHold = mechanic.input == "Hold"
+	local maxHold = mechanic.maxHold or 0
+	state.castLock = now + windup + (if isHold then maxHold else 0) + mechanic.recovery
 	local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
 
 	-- the windup tell: every client poses the caster and charges the hands while the technique winds up
@@ -172,37 +250,80 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		kind = "Cast",
 		caster = character,
 		frame = technique.frame,
-		windup = windup,
+		mechanic = technique.mechanic,
+		windup = windup + (if isHold then maxHold else 0),
 		point = point,
 		color = Domains.byId[technique.domain].color,
 		domain = technique.domain,
 		technique = technique.id,
 	})
 
-	castCounter += 1
-	local cast = {
-		id = castCounter,
-		player = player,
-		technique = technique,
-		domain = technique.domain,
-		status = resolveStatus(technique),
-		coef = frame.magnitude,
-		options = technique.options,
-		origin = root.Position,
-		reactions = 0,
-		reacted = {},
-		marked = {},
-		kind = "Direct" :: "Direct",
-	}
-	task.delay(windup, function()
-		if player.Character == character and Core.alive(character) and Core.canAct(character) then
-			cast.origin = (Core.root(character) or root).Position
-			FrameRunner.run(cast, character, point)
-		elseif player.Character == character and Core.alive(character) then
+	local cast = newCast(player, technique, root.Position)
+	local pending = { cancelled = false, technique = technique.id }
+	Core.pendingCasts[character] = pending
+	local function interrupted(): boolean
+		if pending.cancelled then
+			return true
+		end
+		if canFire(player, character) then
+			return false
+		end
+		if player.Character == character and Core.alive(character) then
 			character:SetAttribute("Energy", math.min(ENERGY_MAX, numberAttribute(character, "Energy") + cost * 0.5))
 			Core.notice(player, "Interrupted")
 		end
+		return true
+	end
+
+	task.delay(windup, function()
+		if interrupted() then
+			return
+		end
+		cast.origin = (Core.root(character) or root).Position
+		if not isHold then
+			if Core.pendingCasts[character] == pending then
+				Core.pendingCasts[character] = nil
+			end
+			FrameRunner.run(cast, character, point, newContext(player, technique))
+			return
+		end
+		-- Hold: Start now, Release when the key comes up (Combat.Release) or at maxHold.
+		local started = os.clock()
+		local startContext = newContext(player, technique)
+		startContext.phase = "Start"
+		FrameRunner.run(cast, character, point, startContext)
+		local hold = { slot = slot, released = false, aim = point }
+		state.holding = hold
+		while not hold.released and os.clock() - started < maxHold and not pending.cancelled do
+			task.wait()
+		end
+		if state.holding == hold then
+			state.holding = nil
+		end
+		if Core.pendingCasts[character] == pending then
+			Core.pendingCasts[character] = nil
+		end
+		if interrupted() then
+			return
+		end
+		local held = math.clamp((os.clock() - started) / maxHold, 0, 1)
+		state.castLock = os.clock() + mechanic.recovery
+		local releaseContext = newContext(player, technique)
+		releaseContext.phase = "Release"
+		releaseContext.hold = held
+		local releasePoint = if technique.frame == "Bolt"
+			then hold.aim
+			else resolveAim(character, Core.root(character) or root, hold.aim, range)
+		FrameRunner.run(cast, character, releasePoint, releaseContext)
 	end)
+end
+
+local function onRelease(player: Player, slot: number, aim: Vector3)
+	local hold = runtime(player).holding
+	if hold and hold.slot == slot then
+		hold.released = true
+		hold.aim = aim
+	end
 end
 
 local function onBasic(player: Player, aim: Vector3)
@@ -239,11 +360,21 @@ end
 
 local function onSetSlot(player: Player, slot: number, techniqueId: string)
 	local state = runtime(player)
+	local moves = 0
 	for other, id in state.loadout do
 		if other ~= slot and id == techniqueId and id ~= "" then
 			Core.notice(player, "That technique is already in another slot")
 			return
 		end
+		local equipped = Techniques.byId[id]
+		if other ~= slot and equipped and equipped.move then
+			moves += 1
+		end
+	end
+	local incoming = Techniques.byId[techniqueId]
+	if incoming and incoming.move and moves >= Mechanics.MAX_MOVE then
+		Core.notice(player, `At most {Mechanics.MAX_MOVE} movement techniques in a loadout`)
+		return
 	end
 	state.loadout[slot] = techniqueId
 	local remaining = (state.cooldowns[techniqueId] or 0) - os.clock()
@@ -324,7 +455,10 @@ local function setupCharacter(player: Player, character: Model)
 	if defaultRegen and defaultRegen:IsA("Script") then
 		defaultRegen:Destroy()
 	end
-	runtime(player).castLock = 0
+	local playerState = runtime(player)
+	playerState.castLock = 0
+	playerState.recasts = {}
+	playerState.holding = nil
 	humanoid.Died:Once(function()
 		Entities.clearOwner(player)
 		FrameRunner.clear(character)
@@ -344,9 +478,17 @@ local function onPlayerAdded(player: Player)
 	if data == nil then
 		return
 	end
+	local moves = 0
 	for slot = 1, SLOTS do
 		local id = data.Abilities.Loadout[slot]
-		state.loadout[slot] = if type(id) == "string" and Techniques.byId[id] then id else ""
+		local technique = if type(id) == "string" then Techniques.byId[id] else nil
+		if technique and technique.move then
+			moves += 1
+			if moves > Mechanics.MAX_MOVE then
+				technique = nil -- saved before the movement limit existed
+			end
+		end
+		state.loadout[slot] = if technique then technique.id else ""
 	end
 	publishLoadout(player)
 end
@@ -394,6 +536,12 @@ function Combat.start()
 		end,
 		perSecond = 15,
 	}, onCast)
+	Net.on("Combat.Release", {
+		check = function(_player, slot, aim)
+			return isSlot(slot) and isFiniteVector(aim)
+		end,
+		perSecond = 15,
+	}, onRelease)
 	Net.on("Combat.Basic", {
 		check = function(_player, aim)
 			return isFiniteVector(aim)

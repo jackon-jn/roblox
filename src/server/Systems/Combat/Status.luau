@@ -67,6 +67,9 @@ end
 --[[
 	Applies a domain status. A new application refreshes the timer (8 s maximum) and adds a stack where allowed.
 ]]
+-- hard controls are shorter on players (GDD PvP rule)
+local PVP_DURATION: { [string]: number } = { Silenced = 0.6, Sealed = 1.5, Blinded = 0.4 }
+
 function Status.apply(target: Model, id: string, owner: Player?, durationBonus: number?, noReact: boolean?)
 	local data = StatusData.byId[id]
 	if data == nil or not Core.alive(target) then
@@ -75,6 +78,10 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 	local state = Core.state(target)
 	local now = os.clock()
 	local duration = math.min(data.duration * (1 + (durationBonus or 0)), StatusData.MAX_DURATION)
+	local pvp = PVP_DURATION[id]
+	if pvp and Players:GetPlayerFromCharacter(target) then
+		duration = math.min(duration, pvp)
+	end
 	local record = state.statuses[id]
 	if record and record.expiry > now then
 		record.expiry = math.min(math.max(record.expiry, now + duration), now + StatusData.MAX_DURATION)
@@ -188,7 +195,13 @@ end
 function Status.shove(target: Model, displacement: Vector3)
 	local root = Core.root(target)
 	local magnitude = displacement.Magnitude
-	if root == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) or not (magnitude >= 0.1) then
+	if
+		root == nil
+		or Core.isBoss(target)
+		or Core.armored(target)
+		or Players:GetPlayerFromCharacter(target)
+		or not (magnitude >= 0.1)
+	then
 		return
 	end
 	local duration = 0.2
@@ -231,6 +244,8 @@ local function walkSpeed(target: Model, state: Core.ModelState, now: number): nu
 	local boost = if now < state.speedBoostUntil then math.min(state.speedBoost, MAX_SPEED_BONUS) else 0
 	return baseSpeed(target) * (1 - math.min(slow, cap)) * (1 + boost)
 end
+
+local DEFAULT_JUMP_HEIGHT = 7.2
 
 local function tickModel(target: Model, state: Core.ModelState, now: number)
 	local changed = false
@@ -275,6 +290,11 @@ local function tickModel(target: Model, state: Core.ModelState, now: number)
 		local speed = walkSpeed(target, state, now)
 		if math.abs(humanoid.WalkSpeed - speed) > 0.05 then
 			humanoid.WalkSpeed = speed
+		end
+		-- Weighted: cannot jump (Mass Bolt)
+		local jump = if state.statuses.Weighted then 0 else DEFAULT_JUMP_HEIGHT
+		if humanoid.JumpHeight ~= jump then
+			humanoid.JumpHeight = jump
 		end
 	end
 end

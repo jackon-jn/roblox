@@ -1,6 +1,7 @@
 --!strict
--- Executes a validated cast by its frame (Bolt, Strike, Burst, Field, Dash, Guard, Aid, Wall, Summon, Trap),
--- applying the technique's options on top of the frame's baseline behaviour.
+-- Executes a validated cast. A technique's mechanic (Shared.Abilities.Mechanics) is run by its handler in
+-- Combat/Mechanics/*; a mechanic without a handler, or a handler that returns false, falls back to the frame's
+-- baseline behaviour below (Bolt, Strike, Burst, Field, Dash, Guard, Aid, Wall, Summon, Trap).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,11 +19,38 @@ local Status = require(script.Parent.Status)
 
 local FrameRunner = {}
 
+--[[
+	Passed to every mechanic handler. phase: "Fire" (normal), "Start" / "Release" (Hold mechanics: Start after the
+	windup, Release when the key comes up or at maxHold, with hold = 0..1), "Recast" (second press of a Recast
+	mechanic, recast = the open window). openRecast(data) opens the technique's recast window; closeRecast() ends it.
+]]
+export type Context = {
+	phase: "Fire" | "Start" | "Release" | "Recast",
+	hold: number,
+	recast: { expires: number, step: number, data: { [string]: any } }?,
+	openRecast: (data: { [string]: any }?) -> (),
+	closeRecast: () -> (),
+	kit: { [string]: any }?,
+}
+
+export type Handler = (cast: Hit.Cast, character: Model, root: BasePart, aim: Vector3, context: Context) -> boolean
+
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
 overlap.FilterDescendantsInstances = { Core.enemyFolder }
 
 local guards: { [Model]: { expiry: number, cast: Hit.Cast } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- mechanic id -> handler, from every module in Combat/Mechanics
+local handlers: { [string]: Handler } = {}
+for _, module in script.Parent.Mechanics:GetChildren() do
+	if module:IsA("ModuleScript") then
+		for id, handler in (require :: any)(module) do
+			assert(handlers[id] == nil, `mechanic {id} has two handlers`)
+			handlers[id] = handler
+		end
+	end
+end
 
 local function colorOf(cast: Hit.Cast): Color3
 	return Domains.byId[cast.domain].color
@@ -329,12 +357,22 @@ end
 --[[
 	Runs a cast after the server accepted it and its windup has passed.
 ]]
-function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3)
+function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3, context: Context?)
 	local root = Core.root(character)
 	if root == nil then
 		return
 	end
 	local technique = cast.technique
+	local handler = handlers[technique.mechanic]
+	if handler and context then
+		context.kit = FrameRunner.kit
+		if handler(cast, character, root, aim, context) then
+			return
+		end
+	end
+	if context and context.phase ~= "Fire" and context.phase ~= "Release" then
+		return -- Start and Recast phases do nothing without a handler
+	end
 	local frame = Frames.byId[technique.frame]
 	local options = cast.options
 	local point = aim
@@ -474,5 +512,24 @@ end
 function FrameRunner.clear(character: Model)
 	guards[character] = nil
 end
+
+-- Helpers the mechanic handlers reuse (passed in context.kit to avoid a require cycle).
+FrameRunner.kit = {
+	colorOf = colorOf,
+	enemiesInParts = enemiesInParts,
+	areaHit = areaHit,
+	chain = chain,
+	allies = allies,
+	conceal = conceal,
+	bolt = bolt,
+	burst = burst,
+	dash = dash,
+	guard = guard,
+	aid = aid,
+	strike = FrameRunner.strike,
+	groundBelow = groundBelow,
+	flatLook = flatLook,
+	overlap = overlap,
+}
 
 return FrameRunner
