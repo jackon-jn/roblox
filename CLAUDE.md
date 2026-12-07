@@ -2,7 +2,36 @@
 
 The game: **not chosen yet** (fresh start, 2026-12-07). Its scope goes in `docs/ONE-PAGER.md` and its server/client contract in `docs/MVP-SPEC.md`, written before the first gameplay code.
 
-Architecture rules: the server owns every number; the client sends intent only. Content lives in code-free data tables checked by a `.spec`. `src/` is an empty skeleton (only the vendored `src/server/Packages/ProfileStore.luau`); `luau-lsp analyze` fails with "no files provided" until the first script lands (CI skips that step until then).
+Architecture rules: the server owns every number; the client sends intent only. Content lives in code-free data tables checked by a `.spec`. `src/` holds the code layout below (two entry scripts, `Loader`, `Net`, `RateLimiter`) and the vendored `src/server/Packages/ProfileStore.luau`; no game features yet.
+
+## Code layout
+
+The game will have many separate parts (hub, PvP worlds, dungeon raids, homes with pets), built by two people at once. Keep every feature in its own box so the two of you never edit the same file.
+
+```
+src/shared/   -> ReplicatedStorage.Shared   pure modules both sides use (Loader, Net, RateLimiter, data tables)
+src/server/Main.server.luau                 the ONLY server Script
+src/server/Systems/<Feature>/init.luau      one folder per server feature (Pets, Combat, Dungeons...)
+src/client/Main.client.luau                 the ONLY client LocalScript
+src/client/Systems/<Feature>/init.luau      one folder per client feature, same name as its server half
+src/server/Packages/                        vendored libraries; never edit
+```
+
+- A system returns a table with an optional `start()`. `Loader` requires every system, then runs each `start()` in its own thread, so one broken system never stops the others. Systems use each other with a normal `require`.
+- No other Scripts or LocalScripts. No scripts inside Workspace or models: tag instances with CollectionService and let the system find them.
+- A system's private helpers live inside its folder. Code two systems need goes to `src/shared/` (pure) in its own small PR.
+- Names: systems and modules `PascalCase`, functions and variables `camelCase`, constants `UPPER_SNAKE`. Every file starts with `--!strict` and a comment saying what it does.
+- Remotes: only through `src/shared/Net.luau`, named `Feature.Action` (`Pets.Equip`). `Net.on` refuses a listener without a `check` function (types, ranges, ownership) and rate-limits each player.
+- Saved data (when added): one top-level key per system, named after it, written only by that system.
+- Several places later (Hub, PvP, Dungeon, Homes in one game, sharing data): shared systems stay in `src/`; code for one place goes in `places/<Place>/` with its own project file. Set that up when the second place is built, not before.
+
+### Ownership
+
+Only the owner changes a system (the person its GitHub issue is assigned to); anyone else asks first or opens a PR the owner reviews. Add a row when you create a system.
+
+| System | Owner |
+|---|---|
+| `src/shared/` (Loader, Net, RateLimiter), entry scripts, project files | both: small PR, the other reviews |
 
 ## Team: two developers, each with Claude Code
 
@@ -53,7 +82,7 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 - Plan before code: for a new feature, first ask the user the open questions (AskUserQuestion): what the server validates, edge cases, how a cheater would abuse it. Write the answers into `docs/MVP-SPEC.md`, then build.
 - 3D assets: before generating, editing or exporting any model, read `docs/production/3D_MODELING_CONTEXT.md` (Roblox limits, budgets, method per asset, the 8 stages; its art direction and the docs it links are the old game's, so ask for the new look) and run `art/pipeline/asset_check.py` on the result.
 - UI: build from the tokens and helpers in one Theme module (`src/client/Theme.luau`, made with the first screen) and match an existing screen. Never fall back to default rounded "pill" buttons or the default font. Work one screen at a time from a reference (an existing screen, or a screenshot or mockup the user gives), and check it in the Device Simulator at phone size. AI-built UI from scratch is the most common failure (research 2026-11-23); it breaks on mobile.
-- Playtests: call `get_studio_state` before every `start_stop_play`; if the state is unexpected, stop and restart instead of retrying. Verify with `execute_luau` state reads and the console, not screenshots alone (a character can cover what you are checking). Multiplayer behaviour needs **Server & Clients** with 2+ clients; playing together is Team Test in `Test` after a release. The `playtester` agent (`.claude/agents/playtester.md`) plays one persona (new phone player, tryhard, AFK/leaver, rules lawyer) and returns a bug report; run personas one after another, since Studio has one client.
+- Playtests: call `get_studio_state` before every `start_stop_play`; if the state is unexpected, stop and restart instead of retrying. Verify with `execute_luau` state reads and the console, not screenshots alone (a character can cover what you are checking). `execute_luau` gets its own copy of every module (separate `require` cache), so it cannot see a running system's internal state; read what the game exposes instead (attributes, instances, console). Multiplayer behaviour needs **Server & Clients** with 2+ clients; playing together is Team Test in `Test` after a release. The `playtester` agent (`.claude/agents/playtester.md`) plays one persona (new phone player, tryhard, AFK/leaver, rules lawyer) and returns a bug report; run personas one after another, since Studio has one client.
 - Skills: `team-setup` (new machine) and `release-to-test` (after a merge). `roblox-best-practices` for any Luau code or review. `roblox-agent-studio` for connecting to Studio and the playtest loop. `roblox-game-design` for picking the genre, core loop and economy. `roblox-agent-workflow` for the plan-before-code one-pager and playtest checklist. `roblox-blender-modelling` for 3D models (needs Blender and the official Roblox Blender add-on).
 
 ## Commands
