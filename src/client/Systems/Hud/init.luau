@@ -20,13 +20,15 @@ local MOVE_FORCE = 1e6
 local ROOT_WIDTH = 340
 local TOUCH_GAP = 8 -- between the touch buttons, the jump button and the HUD
 local TOUCH = UserInputService.TouchEnabled
-local CONTROLS_HINT = "Click: attack   Q: dodge   1-4: abilities   T: test panel"
+local CONTROLS_HINT = "Click: attack   Q E R F: abilities   Shift: dodge   T: test panel"
+local KEY_NAMES = { "Q", "E", "R", "F" }
+local SHIFT_LOCK_KEYS = "LeftControl,RightControl" -- Shift is dodge, so Roblox Shift Lock moves to Ctrl
 local EMPTY_HINT = if TOUCH then "Open Test to pick abilities" else "Open Test (T) to pick abilities"
 local SLOT_KEYS: { [Enum.KeyCode]: number } = {
-	[Enum.KeyCode.One] = 1,
-	[Enum.KeyCode.Two] = 2,
-	[Enum.KeyCode.Three] = 3,
-	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Q] = 1,
+	[Enum.KeyCode.E] = 2,
+	[Enum.KeyCode.R] = 3,
+	[Enum.KeyCode.F] = 4,
 }
 
 type SlotView = {
@@ -162,7 +164,7 @@ local function slotButton(parent: Instance, slot: number): TextButton
 		FontFace = Theme.font.bold,
 	})
 	Theme.fitText(name, Theme.size.small)
-	Theme.label(button, tostring(slot), {
+	Theme.label(button, if TOUCH then "" else KEY_NAMES[slot], {
 		Position = UDim2.fromOffset(4, 1),
 		Size = UDim2.fromOffset(14, 14),
 		TextSize = Theme.size.small,
@@ -204,7 +206,19 @@ local function slotButton(parent: Instance, slot: number): TextButton
 	return button
 end
 
+-- The default PlayerModule reads its Shift Lock keys from a BoundKeys StringValue and follows changes to it.
+local function moveShiftLock()
+	local playerModule = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 30)
+	local camera = playerModule and playerModule:WaitForChild("CameraModule", 30)
+	local controller = camera and camera:WaitForChild("MouseLockController", 30)
+	local bound = controller and controller:WaitForChild("BoundKeys", 30)
+	if bound and bound:IsA("StringValue") then
+		bound.Value = SHIFT_LOCK_KEYS
+	end
+end
+
 function Hud.start()
+	task.spawn(moveShiftLock)
 	local gui = Theme.screen("Hud", 1)
 	gui.Enabled = false -- shown once there is a character
 
@@ -317,7 +331,7 @@ function Hud.start()
 		local slot = SLOT_KEYS[input.KeyCode]
 		if slot then
 			cast(slot, true)
-		elseif input.KeyCode == Enum.KeyCode.Q then
+		elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
 			dodge()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			basic(true)

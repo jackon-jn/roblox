@@ -122,7 +122,7 @@ function ReactionEngine.run(
 		cast.reactions += 1
 		cast.reacted[target] = true
 	end
-	Core.popup(position + Vector3.new(0, 3, 0), reaction.name, REACTION_COLOR)
+	Core.reaction(position, reaction.name, trigger, target)
 	local marker = if record then record.owner else nil
 	if marker and trigger and marker ~= trigger then
 		Core.notice(marker, `Assist: {reaction.name}`)
@@ -138,7 +138,13 @@ function ReactionEngine.run(
 	end
 	if reaction.splash then
 		local splash = reaction.splash
-		Core.fx({ kind = "Blast", position = position, radius = splash.radius, color = REACTION_COLOR })
+		Core.fx({
+			kind = "Blast",
+			position = position,
+			radius = splash.radius,
+			color = REACTION_COLOR,
+			reaction = reaction.id,
+		})
 		for index, model in enemiesNear(position, splash.radius, nil) do
 			if index > splash.max then
 				break
@@ -154,7 +160,13 @@ function ReactionEngine.run(
 			local other = targets[index]
 			local otherRoot = Core.root(other)
 			if otherRoot then
-				Core.fx({ kind = "Beam", from = position, to = otherRoot.Position, color = REACTION_COLOR })
+				Core.fx({
+					kind = "Beam",
+					from = position,
+					to = otherRoot.Position,
+					color = REACTION_COLOR,
+					reaction = reaction.id,
+				})
 			end
 			reactionHit(other, arc.coef / count)
 		end
@@ -203,7 +215,13 @@ function ReactionEngine.run(
 		local delayed = reaction.delayed
 		task.delay(delayed.delay, function()
 			if Core.alive(target) then
-				Core.fx({ kind = "Blast", position = position, radius = 3, color = REACTION_COLOR })
+				Core.fx({
+					kind = "Blast",
+					position = position,
+					radius = 3,
+					color = REACTION_COLOR,
+					reaction = reaction.id,
+				})
 				reactionHit(target, delayed.coef)
 			end
 		end)

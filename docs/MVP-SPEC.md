@@ -43,8 +43,9 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Combat.Fx` | `fx: table` (below) | transient visual effect, all clients |
 | `Combat.Popup` | `position: Vector3, text: string, color: Color3` | floating text: damage, heals, reaction names |
 | `Combat.Notice` | `text: string` | short message to one player ("Not enough energy") |
+| `Combat.Reaction` | `{name: string, position: Vector3, caster: number (UserId, 0 = none), target: Model?}` | a reaction (combo) fired: all clients draw its effect and label; the caster and the hit player also see the big banner. `name` matches `Abilities/Reactions` `byName` |
 
-`Combat.Fx` tables (`color: Color3` on all):
+`Combat.Fx` tables (`color: Color3` on all; optional tags `domain` (domain id, or "Basic"), `technique` (technique id) and `reaction` (reaction id) pick the effect style):
 `{kind="Bolt", id, origin, direction, speed, range, size}`, `{kind="BoltEnd", id}`, `{kind="Slash", origin, direction, range}`, `{kind="Telegraph", position, radius, duration}`, `{kind="Blast", position, radius}`, `{kind="Beam", from, to}`, `{kind="Ring", position, radius}`.
 Persistent things (fields, walls, traps, summons, decoys, gates) are real server parts in `workspace.CombatEntities`, so every client sees them without extra messages.
 
@@ -71,4 +72,4 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 
 ### Combat rules used by the server (from the GDD)
 
-Power 100, player max HP 600 (test value). Changing affinity re-dresses the living character in place (no respawn, no refill). An interrupted windup refunds 50% of the energy. The default Roblox health regen script is removed; regen comes only from affinity stats. Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.
+Controls (PC): Q E R F cast slots 1-4, Shift dodge, click basic attack, T Test panel; Roblox Shift Lock is rebound to Ctrl. Power 100, player max HP 600 (test value). Changing affinity re-dresses the living character in place (no respawn, no refill). An interrupted windup refunds 50% of the energy. The default Roblox health regen script is removed; regen comes only from affinity stats. Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.

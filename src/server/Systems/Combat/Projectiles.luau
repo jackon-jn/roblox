@@ -98,6 +98,7 @@ function Projectiles.fire(
 	radius: number,
 	pierce: number,
 	color: Color3,
+	style: { [string]: any }, -- domain / technique tags the client uses to pick the effect
 	onHit: (target: Model, position: Vector3, index: number) -> (),
 	onEnd: ((position: Vector3) -> ())?
 )
@@ -127,6 +128,8 @@ function Projectiles.fire(
 		range = range,
 		size = radius * 1.6,
 		color = color,
+		domain = style.domain,
+		technique = style.technique,
 	})
 end
 

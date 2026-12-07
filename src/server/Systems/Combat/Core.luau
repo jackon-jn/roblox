@@ -262,6 +262,16 @@ function Core.fx(fx: { [string]: any })
 	Net.fireAll("Combat.Fx", fx)
 end
 
+-- A reaction (combo) fired: every client draws it; the caster and the hit player also get the big banner.
+function Core.reaction(position: Vector3, name: string, caster: Player?, target: Model?)
+	Net.fireAll("Combat.Reaction", {
+		name = name,
+		position = position,
+		caster = if caster then caster.UserId else 0,
+		target = target,
+	})
+end
+
 local function markCombat(model: Model?)
 	if model == nil then
 		return

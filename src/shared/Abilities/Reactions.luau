@@ -251,13 +251,16 @@ local LIST: { Reaction } = {
 }
 
 local byId: { [string]: Reaction } = {}
+local byName: { [string]: Reaction } = {}
 for _, entry in LIST do
 	byId[entry.id] = entry
+	byName[entry.name] = entry
 end
 
 return {
 	list = LIST,
 	byId = byId,
+	byName = byName,
 	MAX_PER_CAST = 3,
 	DAMAGE_CAP = 0.6,
 	DAMAGE_CAP_WINDOW = 2,

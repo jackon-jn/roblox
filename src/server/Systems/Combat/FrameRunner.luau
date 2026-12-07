@@ -58,7 +58,14 @@ local function chain(cast: Hit.Cast, first: Model, count: number)
 		end
 		local otherRoot = Core.root(other)
 		if otherRoot then
-			Core.fx({ kind = "Beam", from = firstRoot.Position, to = otherRoot.Position, color = colorOf(cast) })
+			Core.fx({
+				kind = "Beam",
+				from = firstRoot.Position,
+				to = otherRoot.Position,
+				color = colorOf(cast),
+				domain = cast.domain,
+				technique = cast.technique.id,
+			})
 		end
 		Hit.apply(cast, other, 1 / (count + 1))
 	end
@@ -99,6 +106,7 @@ local function bolt(cast: Hit.Cast, root: BasePart, aim: Vector3)
 		frame.radius,
 		cast.options.pierce or 0,
 		colorOf(cast),
+		{ domain = cast.domain, technique = cast.technique.id },
 		function(target, _position, index)
 			Hit.apply(cast, target, if index > 1 then 0.65 else 1)
 			if index == 1 and cast.options.chain then
@@ -128,7 +136,15 @@ end
 function FrameRunner.strike(cast: Hit.Cast, root: BasePart, reach: number, width: number, aim: Vector3)
 	local look = flatLook(root, aim)
 	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -reach / 2 - 0.5)
-	Core.fx({ kind = "Slash", origin = root.Position, direction = look, range = reach, color = colorOf(cast) })
+	Core.fx({
+		kind = "Slash",
+		origin = root.Position,
+		direction = look,
+		range = reach,
+		color = colorOf(cast),
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
 	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(width, 7, reach + 1), overlap)
 	for _, enemy in enemiesInParts(parts) do
 		Hit.apply(cast, enemy)
@@ -138,7 +154,14 @@ end
 
 local function burst(cast: Hit.Cast, position: Vector3, radius: number)
 	local options = cast.options
-	Core.fx({ kind = "Blast", position = position, radius = radius, color = colorOf(cast) })
+	Core.fx({
+		kind = "Blast",
+		position = position,
+		radius = radius,
+		color = colorOf(cast),
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
 	if not options.nonDamaging then
 		areaHit(cast, position, radius)
 	end
@@ -169,8 +192,22 @@ local function dash(cast: Hit.Cast, character: Model, root: BasePart, aim: Vecto
 		local result = workspace:Raycast(start, direction * frame.range, params)
 		local distance = if result then math.max(0, (result.Position - start).Magnitude - 2) else frame.range
 		character:PivotTo(CFrame.new(start + direction * distance) * root.CFrame.Rotation)
-		Core.fx({ kind = "Ring", position = start, radius = 3, color = colorOf(cast) })
-		Core.fx({ kind = "Ring", position = start + direction * distance, radius = 3, color = colorOf(cast) })
+		Core.fx({
+			kind = "Ring",
+			position = start,
+			radius = 3,
+			color = colorOf(cast),
+			domain = cast.domain,
+			technique = cast.technique.id,
+		})
+		Core.fx({
+			kind = "Ring",
+			position = start + direction * distance,
+			radius = 3,
+			color = colorOf(cast),
+			domain = cast.domain,
+			technique = cast.technique.id,
+		})
 	else
 		local duration = 0.3
 		Net.fire("Combat.Move", cast.player, direction, frame.range, duration)
@@ -211,7 +248,14 @@ local function guard(cast: Hit.Cast, character: Model)
 	guards[character] = { expiry = os.clock() + frame.life, cast = cast }
 	local root = Core.root(character)
 	if root then
-		Core.fx({ kind = "Ring", position = root.Position, radius = 4, color = colorOf(cast) })
+		Core.fx({
+			kind = "Ring",
+			position = root.Position,
+			radius = 4,
+			color = colorOf(cast),
+			domain = cast.domain,
+			technique = cast.technique.id,
+		})
 		if options.decoy then
 			Entities.decoy(cast.player, root.Position + root.CFrame.RightVector * 4, frame.life)
 		end
@@ -229,7 +273,14 @@ local function aid(cast: Hit.Cast, position: Vector3, radius: number)
 	local options = cast.options
 	local power = Core.power(cast.player)
 	local healCoef = if options.heal ~= nil then options.heal else frame.magnitude
-	Core.fx({ kind = "Ring", position = position, radius = radius, color = colorOf(cast) })
+	Core.fx({
+		kind = "Ring",
+		position = position,
+		radius = radius,
+		color = colorOf(cast),
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
 	local reinforced = if options.reinforce then Entities.reinforce(position, radius + 4) else 0
 	for _, ally in allies(position, radius) do
 		if healCoef > 0 then
@@ -300,6 +351,8 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3)
 				position = root.Position + root.CFrame.LookVector * 4,
 				radius = 3,
 				color = colorOf(cast),
+				domain = cast.domain,
+				technique = cast.technique.id,
 			})
 			return
 		end
@@ -311,6 +364,8 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3)
 			radius = frame.radius,
 			duration = options.delayed or 0.2,
 			color = colorOf(cast),
+			domain = cast.domain,
+			technique = cast.technique.id,
 		})
 		if options.pull then
 			for _, enemy in ReactionEngine.enemiesNear(point, frame.radius + 4, nil) do
@@ -408,6 +463,7 @@ function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3)
 		direction = look,
 		range = 5,
 		color = Color3.fromRGB(235, 235, 235),
+		domain = "Basic",
 	})
 	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(5, 7, 6), overlap)
 	for _, enemy in enemiesInParts(parts) do

@@ -189,8 +189,8 @@ local function tickCast(cast: Hit.Cast, coef: number, kind: "Direct" | "Summon")
 	return copy
 end
 
-local function reactionPopup(position: Vector3, name: string)
-	Core.popup(position + Vector3.new(0, 3, 0), name, REACTION_COLOR)
+local function reactionPopup(position: Vector3, name: string, owner: Player?)
+	Core.reaction(position, name, owner, nil)
 end
 
 function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life: number, kind: Kind?)
@@ -356,7 +356,7 @@ function Entities.reinforce(position: Vector3, radius: number): number
 				entity.maxHealth = math.min(entity.maxHealth + entity.baseHealth * 0.2, entity.baseHealth * 1.2)
 				entity.health = math.min(entity.health + entity.baseHealth * 0.2, entity.maxHealth)
 				entity.part:SetAttribute("Health", math.floor(entity.health))
-				reactionPopup(entity.part.Position, "Reinforce")
+				reactionPopup(entity.part.Position, "Reinforce", entity.owner)
 				count += 1
 			end
 		end
@@ -379,7 +379,7 @@ function Entities.alloy(position: Vector3, radius: number)
 				entity.maxHealth = math.min(entity.maxHealth + entity.baseHealth * 0.1, entity.baseHealth * 1.2)
 				entity.health = math.min(entity.health + entity.baseHealth * 0.1, entity.maxHealth)
 				entity.part:SetAttribute("Health", math.floor(entity.health))
-				reactionPopup(entity.part.Position, "Alloy Fortification")
+				reactionPopup(entity.part.Position, "Alloy Fortification", entity.owner)
 			end
 		end
 	end
@@ -411,8 +411,8 @@ function Entities.constructReactions(domain: string, position: Vector3, radius: 
 		local at = entity.part.Position
 		if domain == "Force" and (entity.domain == "Frost" or entity.domain == "Undead") then
 			remove(entity)
-			reactionPopup(at, "Shard Burst")
-			Core.fx({ kind = "Blast", position = at, radius = 6, color = REACTION_COLOR })
+			reactionPopup(at, "Shard Burst", trigger)
+			Core.fx({ kind = "Blast", position = at, radius = 6, color = REACTION_COLOR, reaction = "R08" })
 			for count, enemy in enemiesIn(at, 6) do
 				if count > 4 then
 					break
@@ -421,7 +421,7 @@ function Entities.constructReactions(domain: string, position: Vector3, radius: 
 			end
 		elseif domain == "Fire" and entity.domain == "Frost" then
 			remove(entity)
-			reactionPopup(at, "Melt")
+			reactionPopup(at, "Melt", trigger)
 			Entities.cloud(at - Vector3.new(0, 3, 0), 5, 3, trigger, "Puddle")
 		end
 	end
@@ -434,7 +434,7 @@ function Entities.disperse(position: Vector3, radius: number)
 	for index = #list, 1, -1 do
 		local entity = list[index]
 		if entity.cloud and (entity.part.Position - position).Magnitude <= radius + entity.radius then
-			reactionPopup(entity.part.Position, "Disperse")
+			reactionPopup(entity.part.Position, "Disperse", entity.owner)
 			remove(entity)
 		end
 	end
@@ -461,12 +461,12 @@ local function fieldPairs(entity: Entity, now: number)
 		local middle = (entity.part.Position + other.part.Position) / 2
 		if a == "Water" and b == "Frost" then
 			entity.reacted[other] = true
-			reactionPopup(middle, "Ice Lane")
+			reactionPopup(middle, "Ice Lane", entity.owner)
 			local lane = disc(middle, 4, Color3.fromRGB(200, 240, 255), 0.3)
 			add(newEntity("Lane", entity.owner, lane, math.min(6, entity.expiry - now), "Frost", 4))
 		elseif a == "Earth" and b == "Water" then
 			entity.reacted[other] = true
-			reactionPopup(middle, "Mud")
+			reactionPopup(middle, "Mud", entity.owner)
 			local mud = disc(middle, 5, Color3.fromRGB(110, 80, 50), 0.2)
 			add(newEntity("Mud", entity.owner, mud, math.min(5, entity.expiry - now), "Earth", 5))
 		elseif a == "Nature" and b == "Water" and entity.living and not entity.grown then
@@ -474,13 +474,13 @@ local function fieldPairs(entity: Entity, now: number)
 			entity.reacted[other] = true
 			entity.radius *= 1.2
 			entity.part.Size = Vector3.new(entity.part.Size.X, entity.radius * 2, entity.radius * 2)
-			reactionPopup(entity.part.Position, "Overgrowth")
+			reactionPopup(entity.part.Position, "Overgrowth", entity.owner)
 		elseif a == "Poison" and entity.cloud and b == "Wind" and now - entity.lastDrift >= 3 then
 			entity.lastDrift = now
 			local away = (entity.part.Position - other.part.Position) * Vector3.new(1, 0, 1)
 			local direction = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
 			entity.part.CFrame += direction * 6
-			reactionPopup(entity.part.Position, "Toxic Drift")
+			reactionPopup(entity.part.Position, "Toxic Drift", entity.owner)
 		end
 	end
 end
@@ -521,7 +521,13 @@ local function summonAct(entity: Entity, now: number)
 		local target = nearestEnemy(position, reach)
 		local targetRoot = Core.root(target)
 		if target and targetRoot then
-			Core.fx({ kind = "Beam", from = position, to = targetRoot.Position, color = domainColor(entity.domain) })
+			Core.fx({
+				kind = "Beam",
+				from = position,
+				to = targetRoot.Position,
+				color = domainColor(entity.domain),
+				domain = entity.domain,
+			})
 			Hit.apply(tickCast(cast, magnitude, "Summon"), target)
 		end
 	elseif kind == "Shield" then
@@ -548,7 +554,7 @@ local function gateAct(entity: Entity, now: number)
 			if (root.Position - entity.part.Position).Magnitude <= entity.radius then
 				entity.gateLocks[player] = now + 2
 				character:PivotTo(CFrame.new(exit.Position + Vector3.new(0, 3, 0)) * root.CFrame.Rotation)
-				reactionPopup(exit.Position, "Gate Transit")
+				reactionPopup(exit.Position, "Gate Transit", player)
 			end
 		end
 	end
@@ -587,6 +593,7 @@ local function trapAct(entity: Entity, now: number)
 					from = entity.part.Position,
 					to = targetRoot.Position,
 					color = domainColor(entity.domain),
+					domain = entity.domain,
 				})
 				Hit.apply(tickCast(cast, cast.coef * 0.4, "Direct"), target)
 			end
@@ -600,6 +607,7 @@ local function trapAct(entity: Entity, now: number)
 			position = entity.part.Position,
 			radius = entity.radius,
 			color = domainColor(entity.domain),
+			domain = entity.domain,
 		})
 		Hit.apply(tickCast(cast, cast.coef, "Direct"), target)
 		remove(entity)

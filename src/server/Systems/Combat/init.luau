@@ -369,7 +369,7 @@ local function tickResources(dt: number)
 end
 
 function Combat.start()
-	for _, name in { "Combat.Cooldown", "Combat.Move", "Combat.Fx", "Combat.Popup", "Combat.Notice" } do
+	for _, name in { "Combat.Cooldown", "Combat.Move", "Combat.Fx", "Combat.Popup", "Combat.Notice", "Combat.Reaction" } do
 		Net.declare(name)
 	end
 	Status.start()
