@@ -1,5 +1,7 @@
 # Affinity character models
 
+**Stopped 2026-12-08:** the user did not want realistic ("humanised") AI avatars. Affinities now get toon looks on the blocky Roblox body (`src/shared/Affinity/ToonLooks.luau`, art from `tools/looks/`). These tools and the 36 recipes stay for reference.
+
 AI-generated character models for every affinity (65 affinities, a boy and a girl each = 130), plus accessory meshes (wings, halos, tails...). Nothing in this folder is synced into the game; these are the tools that made the models and that copy them between places.
 
 The models live in the local place `AbilityTest.rbxl`:

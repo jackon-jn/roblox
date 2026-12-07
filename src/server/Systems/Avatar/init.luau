@@ -3,7 +3,8 @@
 -- (saved). Every affinity has a full generated model per body in ServerStorage.AffinityModels ("<Id>_<Body>",
 -- built in the place, not in git: see tools/models/README.md); its 15 body parts replace the character's, plus
 -- the family's extra meshes (wings, halos...) from ServerStorage.AffinityExtras. An affinity without a model falls
--- back to the default body plus the welded-part look from Looks.luau.
+-- back to the default body plus the welded-part look from Looks.luau. An affinity with a toon look (ToonLooks.luau)
+-- wears that instead: the blocky Roblox body, classic head and face, classic clothing and mesh accessories.
 -- Changing affinity re-dresses the living character in place (no respawn, no free heal).
 
 local Players = game:GetService("Players")
@@ -12,6 +13,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Looks = require(ReplicatedStorage.Shared.Affinity.Looks)
+local ToonLooks = require(ReplicatedStorage.Shared.Affinity.ToonLooks)
 local Net = require(ReplicatedStorage.Shared.Net)
 local PlayerData = require(script.Parent.PlayerData)
 
@@ -30,6 +32,8 @@ local SHIRT_PARTS = { "UpperTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerA
 local PANTS_PARTS =
 	{ "LowerTorso", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot" }
 local SKIN_PARTS = { "Head", "LeftHand", "RightHand" }
+local STASHED = { Accessory = true, Shirt = true, Pants = true, ShirtGraphic = true } -- hidden under a toon look
+local TOON_HEAD_SIZE = Vector3.new(1.45, 1.2, 1.2) -- classic block head, with its mesh scaled 1.25
 
 local BODY_PARTS = {
 	"Head",
@@ -189,6 +193,172 @@ local function swapBody(character: Model, source: Instance): boolean
 	return swapped == #BODY_PARTS
 end
 
+-- The blocky Roblox body for toon looks: 15 parts from a default (all ids 0) description, with the head swapped for
+-- the classic block head (Part + head mesh), so a face decal shows as on old Roblox avatars. Built once.
+local toonBody: Folder? = nil
+local function toonBase(): Folder?
+	if toonBody then
+		return toonBody
+	end
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescriptionAsync(
+			Instance.new("HumanoidDescription"),
+			Enum.HumanoidRigType.R15
+		)
+	end)
+	if not ok or model == nil then
+		warn(`[Avatar] blocky body failed: {model}`)
+		return nil
+	end
+	local folder = Instance.new("Folder")
+	for _, name in BODY_PARTS do
+		local part = model:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			part:Clone().Parent = folder
+		end
+	end
+	local oldHead = folder:FindFirstChild("Head")
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = TOON_HEAD_SIZE
+	head.TopSurface = Enum.SurfaceType.Smooth
+	head.BottomSurface = Enum.SurfaceType.Smooth
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Head
+	mesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	mesh.Parent = head
+	if oldHead then
+		for _, child in oldHead:GetChildren() do
+			if child:IsA("Attachment") then
+				child:Clone().Parent = head
+			end
+		end
+		oldHead:Destroy()
+	end
+	head.Parent = folder
+	model:Destroy()
+	toonBody = folder
+	return folder
+end
+
+local function toonAccessory(spec: ToonLooks.Accessory): Accessory
+	local accessory = Instance.new("Accessory")
+	accessory.Name = `Toon{spec.name}`
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.2, 0.2, 0.2)
+	handle.Massless = true
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.CastShadow = false
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = spec.mesh
+	mesh.TextureId = spec.texture
+	mesh.Scale = spec.scale
+	if spec.tint then
+		mesh.VertexColor = spec.tint
+	end
+	mesh.Parent = handle
+	local attachment = Instance.new("Attachment")
+	attachment.Name = spec.attachment
+	attachment.CFrame = spec.offset:Inverse() -- the handle attachment meets the body attachment
+	attachment.Parent = handle
+	handle.Parent = accessory
+	return accessory
+end
+
+-- A toon look replaces the character's own clothes and accessories. Leaving it puts the default body's back
+-- (copied from baseBody, so nothing has to be kept on the character meanwhile).
+local function clearOutfit(character: Model)
+	for _, child: Instance in character:GetChildren() do
+		if STASHED[child.ClassName] then
+			child:Destroy()
+		end
+	end
+end
+
+local function restoreOutfit(character: Model, body: string)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local base = baseBody(body)
+	if humanoid == nil or base == nil then
+		return
+	end
+	for _, child: Instance in base:GetChildren() do
+		if child:IsA("Accessory") then
+			local copy = child:Clone()
+			for _, joint in copy:GetDescendants() do
+				if joint:IsA("JointInstance") or joint:IsA("RigidConstraint") then
+					joint:Destroy() -- still points at the base model; AddAccessory makes a new one
+				end
+			end
+			humanoid:AddAccessory(copy)
+		elseif STASHED[child.ClassName] then
+			child:Clone().Parent = character
+		end
+	end
+end
+
+local function clearToon(character: Model)
+	for _, child in character:GetDescendants() do
+		if child:GetAttribute("Toon") then
+			child:Destroy()
+		end
+	end
+end
+
+local function removeToon(character: Model, body: string)
+	clearToon(character)
+	restoreOutfit(character, body)
+	character:SetAttribute("ToonLook", nil)
+end
+
+-- Dresses the character in a complete toon look. Returns false if the blocky body could not be built.
+local function wearToon(character: Model, look: ToonLooks.ToonLook, name: string): boolean
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local base = toonBase()
+	if humanoid == nil or base == nil then
+		return false
+	end
+	clearToon(character)
+	clearOutfit(character)
+	swapBody(character, base)
+	paint(character, { "Head" }, look.head)
+	paint(character, SHIRT_PARTS, look.arms)
+	paint(character, { "UpperTorso", "LowerTorso" }, look.torso)
+	paint(character, { "LeftHand", "RightHand" }, look.arms)
+	paint(
+		character,
+		{ "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot" },
+		look.legs
+	)
+	local head = character:FindFirstChild("Head")
+	if head then
+		local face = Instance.new("Decal")
+		face.Name = "face"
+		face.Face = Enum.NormalId.Front
+		face.Texture = look.face
+		face:SetAttribute("Toon", true)
+		face.Parent = head
+	end
+	local shirt = Instance.new("Shirt")
+	shirt.ShirtTemplate = look.shirt
+	shirt:SetAttribute("Toon", true)
+	shirt.Parent = character
+	local pants = Instance.new("Pants")
+	pants.PantsTemplate = look.pants
+	pants:SetAttribute("Toon", true)
+	pants.Parent = character
+	for _, spec in look.accessories do
+		local accessory = toonAccessory(spec)
+		accessory:SetAttribute("Toon", true)
+		humanoid:AddAccessory(accessory)
+	end
+	character:SetAttribute("ToonLook", name)
+	return true
+end
+
 -- Extra meshes from ServerStorage.AffinityExtras: the model's "Extras" attribute ("Family.Piece,...") when set,
 -- otherwise every piece of the family marked Default.
 local function extrasFor(model: Instance, family: string): { BasePart }
@@ -258,6 +428,14 @@ local function dress(player: Player, character: Model)
 	local old = character:FindFirstChild("AffinityLook")
 	if old then
 		old:Destroy()
+	end
+	local toon = if affinity and type(body) == "string" then (ToonLooks[affinity.id] or {})[body] else nil
+	if affinity and toon and wearToon(character, toon, `{affinity.id}_{body}`) then
+		character:SetAttribute("AffinityModel", `toon:{affinity.id}_{body}`)
+		return
+	end
+	if character:GetAttribute("ToonLook") ~= nil and type(body) == "string" then
+		removeToon(character, body)
 	end
 	local model = if affinity and type(body) == "string" then modelFor(affinity.id, body) else nil
 	if affinity and model and swapBody(character, model) then
