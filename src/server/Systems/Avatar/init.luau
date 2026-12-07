@@ -170,6 +170,7 @@ local function swapBody(character: Model, source: Instance): boolean
 		local part = source:FindFirstChild(name)
 		if part and part:IsA("BasePart") then
 			local copy = part:Clone()
+			copy.Anchored = false -- stored models (tools/models/build.luau) are anchored; an anchored limb pins the character
 			for _, child in copy:GetDescendants() do
 				if table.find(JOINT_CLASSES, child.ClassName) then
 					child:Destroy()
