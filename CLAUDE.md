@@ -19,7 +19,7 @@ src/server/Packages/                        vendored libraries; never edit
 
 - A system returns a table with an optional `start()`. `Loader` requires every system, then runs each `start()` in its own thread, so one broken system never stops the others. Systems use each other with a normal `require`. The order the `start()` calls run in is not fixed: never rely on another system's `start()` having run.
 - No other Scripts or LocalScripts. No scripts inside Workspace or models: tag instances with CollectionService and let the system find them.
-- A system's private helpers live inside its folder. Code two systems need goes to `src/shared/` (pure) in its own small PR.
+- A system's private helpers live inside its folder. Code two systems need goes to `src/shared/` (pure) in its own small PR. Before changing `src/shared/`, project files or this file, have your user tell the other person: these change both people's work, and no approval step will catch it.
 - Names: systems and modules `PascalCase`, functions and variables `camelCase`, constants `UPPER_SNAKE`. Every file starts with `--!strict` and a comment saying what it does.
 - Remotes: only through `src/shared/Net.luau`, named `Feature.Action` (`Pets.Equip`). `Net.on` refuses a listener without a `check` function (types, ranges, ownership) and rate-limits each player.
 - Saved data (when added): one top-level key per system, named after it, written only by that system.
@@ -54,7 +54,7 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 - **Git (merges line by line):** every script, data table and remote (the server creates remotes at startup in `ReplicatedStorage.Remotes`), and all UI (built in code from `src/client/Theme.luau`, never made by hand in StarterGui).
 - **`Test` only (Team Create merges live edits):** the world: terrain, parts, models, lighting, atmosphere. Both people may build in `Test` at the same time.
 - **Code finds world objects by CollectionService tag or attribute, never by path or name** (`workspace.Map.Coins.Coin3` breaks the first time someone moves it). Each tag is listed in MVP-SPEC with the feature that reads it.
-- A feature that needs a world change says so in its PR (template section "Shared place changes"), and the change is made in `Test`. Edits in a dev place are lost at its next refresh.
+- A feature that needs a world change says so in its PR (template section "Shared place changes"), and the change is made in `Test`. Edits in a dev place are lost at its next refresh. To test code in a dev place without the real map, place a few throwaway parts with the same tags there (or refresh the dev place from `Test`).
 - **DataStores:** all three places share the game's DataStores. When saving is built, key the data so a dev place never reads or writes real player data (for example, a scope per `game.PlaceId`).
 
 ### Places and Rojo
@@ -67,7 +67,7 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 
 - Branch `<github-login>/<topic>` from `origin/main`. Keep PRs small and merge within a day or two. Fill in the PR template: the issue, shared place changes, how it was tested.
 - `main` is protected: changes land only by PR with green CI; force-push and deletion are blocked. No approval is needed (repo owner's decision, 2026-12-07): either person merges their own PR once CI is green. CODEOWNERS only asks the other person to look. Merge only when your user says so, then run `release-to-test`.
-- Before two people build halves of one feature, write its contract in `docs/MVP-SPEC.md` (remotes and payloads, what the server validates, tags it reads, owner of each half) and merge that first, so both halves build against it.
+- Before two people build halves of one feature, write its contract in `docs/MVP-SPEC.md` (remotes and payloads, what the server validates, tags it reads, owner of each half) and merge that first, so both halves build against it. The same goes when one person's system needs another's (a dungeon reward that gives a pet): agree the function in the contract (`Pets.give(player, petId)`), and the caller uses a stub until the owner's PR merges.
 - The repo is public: commits use the person's GitHub no-reply email, and secrets, API keys and `.ROBLOSECURITY` cookies never go in a file. Use `git revert`, not reset, for anything already pushed.
 
 ### Standards both follow
