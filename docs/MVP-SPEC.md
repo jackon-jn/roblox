@@ -26,12 +26,12 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 
 | Remote | Args | Server checks | Rate/s |
 |---|---|---|---|
-| `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; only while no body is saved | 1 |
+| `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; first choice any time; later changes only in the test build (`TEST_MODE` in Avatar) and out of combat | 1 |
 | `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
-| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot | 10 |
+| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot. Cooldowns belong to the technique, so re-slotting never resets one | 10 |
 | `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight | 15 |
 | `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; 0.65 s recovery | 5 |
-| `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; 20 stamina; 0.6 s lockout | 3 |
+| `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; can act (not frozen or staggered); 20 stamina; 0.6 s lockout | 3 |
 
 ### Server to client
 
@@ -71,4 +71,4 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 
 ### Combat rules used by the server (from the GDD)
 
-Power 100, player max HP 600 (test value). Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.
+Power 100, player max HP 600 (test value). Changing affinity re-dresses the living character in place (no respawn, no refill). An interrupted windup refunds 50% of the energy. The default Roblox health regen script is removed; regen comes only from affinity stats. Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.
