@@ -47,14 +47,16 @@ Steps marked **(by hand)** need a browser or your Roblox account.
 1. **Pick work:** `gh issue list`. One issue per feature, assigned to one person. If you split a feature in two halves, first write its contract in `docs/MVP-SPEC.md` (what the server and client send each other) and merge that.
 2. **Branch:** `git switch main && git pull`, then `git switch -c <github-login>/<topic>`.
 3. **Code:** open your dev place, run `rojo serve` and click **Connect** in the Rojo plugin. Rojo refuses any other place.
-4. **Build the map:** in `Test`, together. If your code needs a map change, make it in `Test` and mention it in the pull request.
+4. **Build the map:** in `Test`, together, each in your own **area**. An area is a folder `Workspace.Map.<Area>` whose `Owner` attribute is your GitHub login. Agree new areas first. Terrain and lighting are shared: tell the other person before changing them. If your code needs a map change, make it in `Test` and mention it in the pull request.
 5. **Need the newer map in your dev place?** Open `Test` → **File → Publish As** → the game → your dev place → **Overwrite**. Never pick `Test` in that window while a dev place is open.
 6. **Ship:** push and open a pull request (the template asks what you changed in `Test` and how you tested). Merge when CI is green.
 7. **Release:** whoever merged asks Claude to run `release-to-test`, which puts the new `main` into `Test`. Then play it together with Team Test.
 
 ## Rules that prevent lost work
 
-- Rojo never syncs into `Test` except through `release-to-test`, one person at a time.
+- Rojo never syncs into `Test` except through `release-to-test`. Its `ReleaseLock` in `Test` makes sure only one person releases at a time.
+- In `Test`, only change things in your own area. If two people (or two Claudes) edit the same object at once, one edit is lost without a warning.
+- New team rules reach both of you automatically: when Claude Code starts, it pulls the latest `main` and re-reads the rules if they changed.
 - Only one person works on a feature's files at a time. Issues show who.
 - `main` takes changes only through pull requests with green CI. Use `git revert` for anything already pushed.
 - Never commit API keys, passwords or `.ROBLOSECURITY` cookies. The repo is public.

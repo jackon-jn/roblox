@@ -44,15 +44,19 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 
 ### Start of every session
 
-1. Read the session-start note (`.claude/hooks/session-start.sh`). If it says this machine is not set up, run the `team-setup` skill before anything else.
-2. `git fetch`; start new work on a fresh branch from `origin/main`.
+1. Read the session-start note (`.claude/hooks/session-start.sh`). It fetches GitHub and, on a clean `main`, pulls. If it says the team rules changed, read the new version with `git show origin/main:CLAUDE.md` before any work. If it says this machine is not set up, run the `team-setup` skill before anything else.
+2. Start new work on a fresh branch from `origin/main`.
 3. `gh issue list` shows who is on what. Work only on an issue assigned to your user (create and assign one if none fits). Don't edit a feature assigned to the other person without asking.
 4. Before `rojo serve`, confirm through Studio MCP (`return game.PlaceId`) that Studio has your user's dev place open.
 
 ### Where things live
 
 - **Git (merges line by line):** every script, data table and remote (the server creates remotes at startup in `ReplicatedStorage.Remotes`), and all UI (built in code from `src/client/Theme.luau`, never made by hand in StarterGui).
-- **`Test` only (Team Create merges live edits):** the world: terrain, parts, models, lighting, atmosphere. Both people may build in `Test` at the same time.
+- **`Test` only (Team Create merges live edits):** the world: terrain, parts, models, lighting, atmosphere. Both people build in `Test` at the same time, each in their own **area**:
+  - Every built object lives in a folder `Workspace.Map.<Area>` whose attribute `Owner` is a GitHub login. Build, move or delete only inside areas whose `Owner` is your user. If two people (or two Claudes) change the same object at once, one edit is lost and Team Create gives no warning.
+  - New area: agree its name with the other person, then create `Workspace.Map.<Area>` and set `Owner` before building in it. Handing an area over means changing its `Owner`.
+  - Things that can't be split into folders (Terrain, Lighting, Atmosphere, Sky, SpawnLocation) are shared: change them only after telling the other person.
+  - Before any Studio MCP edit in `Test`, read the `Owner` of the area you are about to touch. If it isn't your user, stop and ask.
 - **Code finds world objects by CollectionService tag or attribute, never by path or name** (`workspace.Map.Coins.Coin3` breaks the first time someone moves it). Each tag is listed in MVP-SPEC with the feature that reads it.
 - A feature that needs a world change says so in its PR (template section "Shared place changes"), and the change is made in `Test`. Edits in a dev place are lost at its next refresh. To test code in a dev place without the real map, place a few throwaway parts with the same tags there (or refresh the dev place from `Test`).
 - **DataStores:** all three places share the game's DataStores. When saving is built, key the data so a dev place never reads or writes real player data (for example, a scope per `game.PlaceId`).
@@ -61,7 +65,7 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 
 - Rojo serves only into the two dev places (`servePlaceIds` in `default.project.json`). Code runs and is tested in your user's dev place, from your branch.
 - To get the newer map into a dev place: open `Test`, **File → Publish As** → the game → the dev place → **Overwrite**. Never select `Test` in that window while a dev place is open: that overwrites the shared map.
-- `main` reaches `Test` only through the `release-to-test` skill, run by whoever merged, right after the merge. Only one Rojo session in `Test` at a time.
+- `main` reaches `Test` only through the `release-to-test` skill, run by whoever merged, right after the merge. Only one release runs at a time: the skill first takes the `ReleaseLock` attribute on `workspace` in `Test`, and waits if the other person holds it.
 
 ### Git and GitHub
 
@@ -78,7 +82,7 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 ## Workflow
 
 - Files in `src/` are the source of truth for all scripts. Rojo syncs them into Studio. Never edit a synced script inside Studio or through MCP `multi_edit`; edit the file.
-- Studio MCP (`Roblox_Studio`, built into Studio) is for reading the DataModel, playtests, console output, screenshots, and building non-script instances (parts, terrain) in `Test`. Read back every MCP edit.
+- Studio MCP (`Roblox_Studio`, built into Studio) is for reading the DataModel, playtests, console output, screenshots, and building non-script instances (parts, terrain) in your user's area of `Test`. Read back every MCP edit.
 - Plan before code: for a new feature, first ask the user the open questions (AskUserQuestion): what the server validates, edge cases, how a cheater would abuse it. Write the answers into `docs/MVP-SPEC.md`, then build.
 - 3D assets: before generating, editing or exporting any model, read `docs/production/3D_MODELING_CONTEXT.md` (Roblox limits, budgets, method per asset, the 8 stages; its art direction and the docs it links are the old game's, so ask for the new look) and run `art/pipeline/asset_check.py` on the result.
 - UI: build from the tokens and helpers in one Theme module (`src/client/Theme.luau`, made with the first screen) and match an existing screen. Never fall back to default rounded "pill" buttons or the default font. Work one screen at a time from a reference (an existing screen, or a screenshot or mockup the user gives), and check it in the Device Simulator at phone size. AI-built UI from scratch is the most common failure (research 2026-11-23); it breaks on mobile.
