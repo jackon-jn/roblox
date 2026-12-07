@@ -128,6 +128,7 @@ return function(T)
 			if p:IsA("BasePart") then
 				p.Anchored = true
 				p.CanTouch = false
+				p.CastShadow = false -- tree shadows cost more triangles than the trees (measured 2026-12-07)
 				if p.CanCollide then
 					pcall(function()
 						p.CollisionFidelity = Enum.CollisionFidelity.Box
@@ -224,26 +225,26 @@ return function(T)
 						local mtn = T.mountain(z)
 						if mtn > 0.15 then
 							if y < 200 then
-								if roll < 0.16 * (1 - mtn * 0.6) then
+								if roll < 0.12 * (1 - mtn * 0.6) then
 									tree(PINES, forest, x, y, z, s)
 								elseif roll < 0.19 then
 									table.insert(boulders, { x, z, rng:NextNumber(3, 7) })
 								end
 							end
 						elseif f > 0.35 then
-							if roll < f * 0.4 then
-								tree(if rng:NextNumber() < 0.3 then PINES else OAKS, forest, x, y, z, s)
-							elseif roll < f * 0.4 + 0.14 then
+							if roll < f * 0.21 then
+								tree(if rng:NextNumber() < 0.5 then PINES else OAKS, forest, x, y, z, s)
+							elseif roll < f * 0.21 + 0.08 then
 								bush(nat, x, y, z, s)
-							elseif roll < f * 0.4 + 0.16 then
+							elseif roll < f * 0.21 + 0.1 then
 								table.insert(boulders, { x, z, rng:NextNumber(2.5, 5) })
 							end
 						else
-							if roll < 0.014 then
+							if roll < 0.01 then
 								tree(OAKS, forest, x, y, z, s * 1.15)
-							elseif roll < 0.03 then
+							elseif roll < 0.022 then
 								bush(nat, x, y, z, s)
-							elseif roll < 0.036 then
+							elseif roll < 0.028 then
 								table.insert(boulders, { x, z, rng:NextNumber(2, 4.5) })
 							end
 						end
