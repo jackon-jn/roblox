@@ -32,7 +32,9 @@ Markers have CanTouch and CanQuery off: gameplay uses position maths against `Ra
 ## Performance
 
 First build (2026-12-07, part trees): about 12,900 parts; from the spawn 92k triangles, 61 draw calls; QA's worst view (forest, looking north) 420k triangles. Rebuild with real trees (2026-12-07): about 9,000 parts plus 1,475 tree models and 604 leaf bushes, 1.8M terrain voxels (shell 24 studs deep, as Roblox advises against thin terrain). Budget we aim for (from a Roblox staff DevForum post, not an official limit): under 500k triangles and 500 draw calls in view. Real-phone numbers are not measured yet.
-- Workspace: StreamingEnabled, StreamOutBehavior Opportunistic, StreamingIntegrityMode PauseOutsideLoadedArea, target radius 1024.
+
+Performance pass (2026-12-07, Studio playtest, character inside Thornwood): the first real-tree build drew 1.5-3.0M triangles (1.7M of them tree shadows). Fixes: tree shadows off, forest density cut to 779 trees (half pines, lighter than the oaks) and 372 leaf bushes, StreamingTargetRadius 320 (the haze hides anything further), castle and town-wall models ModelStreamingMode Persistent so the skyline stays. After: densest forest view 442k triangles / 170 draw calls, towards town 357k / 154, towards the mountains 298k / 141. RenderFidelity Performance on the tree meshes made no measurable difference. Real-phone numbers are still not measured.
+- Workspace: StreamingEnabled, StreamOutBehavior Opportunistic, StreamingIntegrityMode PauseOutsideLoadedArea, target radius 320, min radius 64.
 - Decoration (leaves, bushes, trim, banners) has CanCollide, CanTouch, CanQuery and CastShadow off.
 
 ## Lighting and day cycle
