@@ -223,6 +223,39 @@ local function restoreOutfit(character: Model, body: string)
 	end
 end
 
+-- Marketplace hair for a model look (the model's "CatalogHair" attribute, a catalog asset id). Loaded once through a
+-- HumanoidDescription, which works for any catalog item without owning it, then cloned onto characters.
+local catalogHair: { [number]: Accessory } = {}
+local function hairFor(model: Instance): Accessory?
+	local id = tonumber(model:GetAttribute("CatalogHair"))
+	if id == nil then
+		return nil
+	end
+	local cached: Accessory? = catalogHair[id]
+	if cached == nil then
+		local ok, dummy = pcall(function()
+			local description = Instance.new("HumanoidDescription")
+			description.HairAccessory = tostring(id)
+			return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+		end)
+		local hair = if ok and dummy then dummy:FindFirstChildOfClass("Accessory") else nil
+		if hair == nil then
+			warn(`[Avatar] catalog hair {id} failed: {dummy}`)
+			return nil
+		end
+		hair.Parent = nil
+		dummy:Destroy()
+		for _, joint in hair:GetDescendants() do
+			if joint:IsA("JointInstance") or joint:IsA("RigidConstraint") then
+				joint:Destroy()
+			end
+		end
+		catalogHair[id] = hair
+		cached = hair
+	end
+	return if cached then cached:Clone() else nil
+end
+
 -- Extra meshes from ServerStorage.AffinityExtras: the model's "Extras" attribute ("Family.Piece,...") when set,
 -- otherwise every piece of the family marked Default.
 local function extrasFor(model: Instance, family: string): { BasePart }
@@ -296,6 +329,11 @@ local function dress(player: Player, character: Model)
 	local model = if affinity and type(body) == "string" then modelFor(affinity.id, body) else nil
 	if affinity and model and swapBody(character, model) then
 		clearOutfit(character)
+		local hair = hairFor(model)
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if hair and humanoid then
+			humanoid:AddAccessory(hair)
+		end
 		character:SetAttribute("AffinityModel", model.Name)
 		local folder = Instance.new("Model")
 		folder.Name = "AffinityLook"
@@ -311,6 +349,7 @@ local function dress(player: Player, character: Model)
 		if base then
 			swapBody(character, base)
 		end
+		clearOutfit(character) -- the model look's own hair, if any
 		restoreOutfit(character, body)
 	end
 	character:SetAttribute("AffinityModel", nil)

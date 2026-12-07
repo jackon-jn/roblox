@@ -95,6 +95,7 @@ for name, e in R.extras do
 end
 table.sort(listed)
 model:SetAttribute("Extras", table.concat(listed, ","))
+model:SetAttribute("CatalogHair", R.catalogHair) -- Marketplace hair the Avatar system puts on (nil = none)
 base:Destroy()
 
 local old = models:FindFirstChild(R.name)
