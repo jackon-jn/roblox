@@ -1,7 +1,8 @@
 --!nocheck
 -- Installs a Blender-built affinity look from a recipe (tools/looks/<name>.json) into the open place, in Edit mode.
 -- Run through tools/looks/install.py, which pastes the recipe between the [==[ ]==] markers below.
--- Makes ServerStorage.AffinityModels.<name>: 15 MeshParts with SurfaceAppearance maps and the blocky body's
+-- Makes ServerStorage.AffinityModels.<name>: 15 MeshParts (a painted TextureID per part, or shared SurfaceAppearance
+-- maps) with the blocky body's
 -- attachments (moved by the difference between the blocky part's centre and the mesh's centre), plus
 -- ServerStorage.AffinityExtras.<extrasFolder>: the extra meshes with Attach / Offset attributes (Avatar welds them).
 -- Replaces an existing model of the same name. Needs Studio's plugin rights (SurfaceAppearance maps, CreateMeshPartAsync).
@@ -69,7 +70,11 @@ for name, p in R.body do
 			a.Parent = part
 		end
 	end
-	maps(part, R.maps.body)
+	if p.texture then
+		part.TextureID = p.texture -- painted per-part texture (tools/looks/paint_parts.py)
+	else
+		maps(part, R.maps.body)
+	end
 	part.CFrame = CFrame.new(v3(p.centre))
 	part.Parent = model
 end
@@ -87,6 +92,8 @@ for name, e in R.extras do
 	if e.neon then
 		part.Material = Enum.Material.Neon
 		part.Color = Color3.fromRGB(255, 40, 55)
+	elseif R.extrasTexture then
+		part.TextureID = R.extrasTexture
 	else
 		maps(part, R.maps.extras)
 	end
