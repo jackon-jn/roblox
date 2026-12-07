@@ -69,8 +69,11 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?, extraBonus: nu
 	local options = cast.options
 	local player = cast.player
 	local damaging = not options.nonDamaging
-	local coef = cast.coef * (coefScale or 1)
-	local bonus = (cast.bonus or 0) + (extraBonus or 0)
+	-- A scale above 1 (charge, heavy variant) counts as outgoing bonus, so Core's +35% clamp covers it too:
+	-- the MVP rule is "coefficient at most 1.35x base before reactions".
+	local scale = coefScale or 1
+	local coef = cast.coef * math.min(scale, 1)
+	local bonus = (cast.bonus or 0) + (extraBonus or 0) + math.max(scale - 1, 0)
 	if options.bonusVs and Status.has(target, options.bonusVs.status) then
 		bonus += options.bonusVs.mult - 1
 	end

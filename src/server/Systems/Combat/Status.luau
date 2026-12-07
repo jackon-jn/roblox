@@ -101,8 +101,10 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 		if Core.isBoss(target) then
 			Core.addStagger(target, 15)
 		else
-			local rootTime = (if Players:GetPlayerFromCharacter(target) then 0.3 else data.root)
-				+ Core.mod(owner, "rootSeconds")
+			-- players keep the PvP 0.3 s root; class bonuses only lengthen roots on NPCs
+			local rootTime = if Players:GetPlayerFromCharacter(target)
+				then 0.3
+				else data.root + Core.mod(owner, "rootSeconds")
 			state.rootUntil = math.max(state.rootUntil, now + rootTime)
 		end
 	end

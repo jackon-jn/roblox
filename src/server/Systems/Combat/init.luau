@@ -59,6 +59,7 @@ local PATCH_LIFE = 4
 local PATCH_HEAL = 0.01 -- of max health per second
 local PATCH_COOLDOWN = 3
 
+local RECAST_WINDUP = 0.12 -- the tell before a recast's second half
 local CONSTRUCT_FRAMES = { Field = true, Wall = true, Trap = true, Summon = true } -- Arcane Pure cooldown bonus
 
 local runtimes: { [Player]: Runtime } = {}
@@ -174,7 +175,9 @@ local function newContext(player: Player, technique: Techniques.Technique): Fram
 	local context: FrameRunner.Context = { phase = "Fire", hold = 0, recast = nil } :: any
 	function context.openRecast(data: { [string]: any }?)
 		state.recasts[technique.id] = {
-			expires = os.clock() + (mechanic.recastWindow or 0) + Core.mod(player, "recastSeconds"),
+			expires = os.clock() + (mechanic.recastWindow or 0) + (if technique.mechanic == "Swap"
+				then Core.mod(player, "recastSeconds")
+				else 0), -- Space Devoted
 			step = 1,
 			data = data or {},
 		}
@@ -222,13 +225,34 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		return -- pressed too early: keep the window open for the next press
 	end
 	if recast and recast.expires > now then
+		-- the second half of a Recast technique: free, but it still shows a short tell and has its recovery
 		recast.step += 1
 		local context = newContext(player, technique)
 		context.phase = "Recast"
 		context.recast = recast
 		local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
-		state.castLock = now + 0.15
-		FrameRunner.run(newCast(player, technique, root.Position), character, point, context)
+		state.castLock = now + RECAST_WINDUP + mechanic.recovery
+		Core.fx({
+			kind = "Cast",
+			caster = character,
+			frame = technique.frame,
+			mechanic = technique.mechanic,
+			windup = RECAST_WINDUP,
+			point = point,
+			color = Domains.byId[technique.domain].color,
+			domain = technique.domain,
+			technique = technique.id,
+		})
+		task.delay(RECAST_WINDUP, function()
+			if canFire(player, character) then
+				FrameRunner.run(
+					newCast(player, technique, (Core.root(character) or root).Position),
+					character,
+					point,
+					context
+				)
+			end
+		end)
 		return
 	end
 	state.recasts[technique.id] = nil
@@ -281,15 +305,27 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	local cast = newCast(player, technique, root.Position)
 	local pending = { cancelled = false, technique = technique.id }
 	Core.pendingCasts[character] = pending
+	-- a Hold records its key-up from the start, so a tap released during the windup is not lost
+	local hold = if isHold then { slot = slot, released = false, aim = point } else nil
+	state.holding = hold
 	local function interrupted(): boolean
-		if pending.cancelled then
-			state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
-			return true
-		end
-		if canFire(player, character) then
+		local stopped = pending.cancelled or not canFire(player, character)
+		if not stopped then
 			return false
 		end
+		if Core.pendingCasts[character] == pending then
+			Core.pendingCasts[character] = nil
+		end
+		if hold and state.holding == hold then
+			state.holding = nil
+		end
 		state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
+		if isHold then
+			Core.fx({ kind = "CastEnd", caster = character, technique = technique.id })
+		end
+		if pending.cancelled then
+			return true
+		end
 		if player.Character == character and Core.alive(character) then
 			character:SetAttribute("Energy", math.min(ENERGY_MAX, numberAttribute(character, "Energy") + cost * 0.5))
 			Core.notice(player, "Interrupted")
@@ -310,23 +346,27 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 			return
 		end
 		-- Hold: Start now, Release when the key comes up (Combat.Release) or at maxHold.
+		local holding = hold :: { slot: number, released: boolean, aim: Vector3 }
 		local started = os.clock()
 		local startContext = newContext(player, technique)
 		startContext.phase = "Start"
 		FrameRunner.run(cast, character, point, startContext)
-		local hold = { slot = slot, released = false, aim = point }
-		state.holding = hold
-		while not hold.released and os.clock() - started < maxHold and not pending.cancelled do
+		while
+			not holding.released
+			and os.clock() - started < maxHold
+			and not pending.cancelled
+			and canFire(player, character)
+		do
 			task.wait()
 		end
-		if state.holding == hold then
+		if interrupted() then
+			return
+		end
+		if state.holding == holding then
 			state.holding = nil
 		end
 		if Core.pendingCasts[character] == pending then
 			Core.pendingCasts[character] = nil
-		end
-		if interrupted() then
-			return
 		end
 		local held = math.clamp((os.clock() - started) / maxHold, 0, 1)
 		state.castLock = os.clock() + mechanic.recovery
@@ -334,8 +374,8 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		releaseContext.phase = "Release"
 		releaseContext.hold = held
 		local releasePoint = if technique.frame == "Bolt"
-			then hold.aim
-			else resolveAim(character, Core.root(character) or root, hold.aim, range)
+			then holding.aim
+			else resolveAim(character, Core.root(character) or root, holding.aim, range)
 		FrameRunner.run(cast, character, releasePoint, releaseContext)
 		-- tells every client this caster's charge is over (two players may hold the same technique)
 		Core.fx({ kind = "CastEnd", caster = character, technique = technique.id })
@@ -578,7 +618,9 @@ local function tickPerks(player: Player, character: Model, dt: number)
 	if Core.perk(player, "WetRegen") then
 		for _, ally in FrameRunner.kit.allies(root.Position, PERK_RANGE) do
 			local humanoid = Core.humanoid(ally)
-			if humanoid and Status.has(ally, "Wet") and humanoid.Health < humanoid.MaxHealth then
+			local allyState = Core.state(ally)
+			local cut = os.clock() < allyState.healCutUntil -- heal-cut reactions block regen too
+			if humanoid and not cut and Status.has(ally, "Wet") and humanoid.Health < humanoid.MaxHealth then
 				humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * 0.01 * dt)
 			end
 		end
