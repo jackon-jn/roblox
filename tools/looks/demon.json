@@ -224,16 +224,6 @@
    ],
    "neon": false
   },
-  "Hair": {
-   "mesh": "rbxassetid://129627410488516",
-   "attach": "Head",
-   "offset": [
-    -0.0001,
-    0.5255,
-    0.1659
-   ],
-   "neon": false
-  },
   "Cape": {
    "mesh": "rbxassetid://76982916821685",
    "attach": "UpperTorso",
@@ -264,5 +254,6 @@
    ],
    "neon": true
   }
- }
+ },
+ "catalogHair": 15518201811
 }
