@@ -1,5 +1,16 @@
 # Demon: design brief
 
+## Tier first (user, 2026-12-08)
+Demon is the **Tier 1 (Awakened, level 10)** node of the Infernal family: the basic, foundational stage. It must look like a demon that has just awakened, and leave room for the higher tiers to look grander. Grandeur grows with tier:
+
+| Tier | Nodes | Look |
+|---|---|---|
+| 1 Awakened | Demon | Basic: the body is starting to change. Small horns, glowing eyes and grin, darkened skin at face and hands, a thin tail. Plain medieval clothes (tunic or jerkin, belt, boots) with one crimson accent. **No** armour, cape, wings or big spikes. |
+| 2 Ascended | Archdemon, Incubus | Bigger horns, one armoured shoulder, a cape or coat (image 10 lives here). |
+| 3 Transcendent | Abyssal, Hellborn, Nightmare, Maleficar | Wings, full armour, flames or crowns, signature silhouettes. |
+
+The concepts A-C below were made before this rule and are Tier 2-3 ideas, kept for those nodes. Tier 1 concepts: D, E, F.
+
 Reference: image 10 "Cartoony / Toon" in `references/ideas/characters-and-outfits/character designs.png`. Roblox blocky body; detail comes from a few bold 3D shapes, not many small ones.
 
 ## Who it is
@@ -32,3 +43,8 @@ Matte cloth (coat), satin crimson (cape, pauldron), glossy horn with a gradient 
 - **A. Faithful:** image 10 as it is: crescent horns, white X straps, one spiked pauldron, torn cape, tail.
 - **B. Demon lord:** tall swept-back horns, high collar, long coat to the shins with split tails, no cape.
 - **C. Winged:** compact bat wings instead of the cape, horns curving forward, two pauldron spikes.
+
+## Tier 1 concepts (concepts.py, second run)
+- **D. Awakened commoner:** simple dark tunic with a crimson sash belt, rolled sleeves showing darkened forearms, small curved horns, thin tail.
+- **E. Hooded:** a short dark hood and mantle with the small horns poking through, glowing eyes in the hood's shadow, thin tail.
+- **F. Scrapper:** sleeveless leather jerkin, bandage-wrapped forearms, small horns, one chipped horn, thin tail.
