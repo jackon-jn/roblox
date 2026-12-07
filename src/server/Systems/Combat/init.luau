@@ -208,7 +208,10 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 
 	-- The second half of a Recast technique: free, no windup tell beyond its own effect.
 	local recast = state.recasts[technique.id]
-	if recast and recast.expires > now and state.castLock <= now then
+	if recast and recast.expires > now and state.castLock > now then
+		return -- pressed too early: keep the window open for the next press
+	end
+	if recast and recast.expires > now then
 		recast.step += 1
 		local context = newContext(player, technique)
 		context.phase = "Recast"
@@ -220,13 +223,6 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	end
 	state.recasts[technique.id] = nil
 
-	if technique.options.anchor then
-		local anchor = Entities.takeAnchor(player)
-		if anchor then
-			character:PivotTo(CFrame.new(anchor + Vector3.new(0, 3, 0)) * root.CFrame.Rotation)
-			return
-		end
-	end
 	if (state.cooldowns[technique.id] or 0) > now or state.castLock > now then
 		return
 	end
@@ -277,11 +273,13 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	Core.pendingCasts[character] = pending
 	local function interrupted(): boolean
 		if pending.cancelled then
+			state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
 			return true
 		end
 		if canFire(player, character) then
 			return false
 		end
+		state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
 		if player.Character == character and Core.alive(character) then
 			character:SetAttribute("Energy", math.min(ENERGY_MAX, numberAttribute(character, "Energy") + cost * 0.5))
 			Core.notice(player, "Interrupted")
