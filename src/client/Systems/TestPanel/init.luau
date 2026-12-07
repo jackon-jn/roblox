@@ -1,5 +1,5 @@
 --!strict
--- Test panel (button top-right or key T): equip any affinity and put any technique in the 4 ability slots.
+-- Test panel (button on the left edge or key T): equip any affinity and put any technique in the 4 ability slots.
 -- It only sends requests (Affinity.Equip, Combat.SetSlot); the server decides and replicates the result.
 
 local Players = game:GetService("Players")
@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
+local Attributes = require(ReplicatedStorage.Shared.Affinity.Attributes)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
@@ -22,6 +23,9 @@ local GROUPS = { "Elemental", "Mystic", "Arcane" }
 local HYBRIDS, UNBOUND = "Convergent", "None" -- family values in Affinities
 local ROW = Theme.size.row
 local TOP = ROW + 10 -- where the area under a top row starts
+local CLOSE = 44 -- close button: a full thumb target
+local FAMILIES = 65 -- family grid: 2 rows of 30 and a gap of 5
+local HINT = 16 -- height of the hint line on the Abilities tab
 
 local player = Players.LocalPlayer
 
@@ -54,6 +58,27 @@ local function sorted(map: { [string]: any }): { string }
 	return keys
 end
 
+-- The node and its ancestors, nearest first (the same lineage the server sums). A hybrid stands alone.
+local function lineage(entry: Affinity): { Affinity }
+	local chain = { entry }
+	local parent = if entry.tier == 4 then nil else Affinities.byId[entry.parents[1] or ""]
+	while parent do
+		table.insert(chain, parent)
+		parent = Affinities.byId[parent.parents[1] or ""]
+	end
+	return chain
+end
+
+local function effectText(effect: Affinities.Effect): string
+	local params = {}
+	for _, key in sorted(effect) do
+		if key ~= "p" then
+			table.insert(params, `{key} {effect[key]}`)
+		end
+	end
+	return `{words(effect.p)}: {table.concat(params, ", ")}`
+end
+
 -- Marks a button as the chosen one: thick gold border.
 local function mark(stroke: UIStroke, on: boolean)
 	stroke.Color = if on then Theme.color.gold else Theme.color.stroke
@@ -62,11 +87,13 @@ end
 
 function TestPanel.start()
 	local gui = Theme.screen("TestPanel", 10)
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
+	-- Left edge, below the chat window: the top-right corner is under the Roblox player list.
 	local toggle = Theme.button(gui, "Test", {
 		Name = "Toggle",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 8),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 8, 0.45, 0),
 		Size = UDim2.fromOffset(64, ROW),
 	})
 	Theme.stroke(toggle, Theme.color.gold)
@@ -85,7 +112,12 @@ function TestPanel.start()
 	Theme.pad(panel, 8)
 
 	local function setOpen(open: boolean)
+		local body = player:GetAttribute("Body")
+		if open and body ~= "Boy" and body ~= "Girl" then
+			return -- the first-join body picker is still up
+		end
 		panel.Visible = open
+		toggle.Visible = not open
 	end
 	toggle.Activated:Connect(function()
 		setOpen(not panel.Visible)
@@ -96,7 +128,7 @@ function TestPanel.start()
 		end
 	end)
 
-	-- Header: tabs and close ----------------------------------------------------------------------------------
+	-- Header: tabs, body switch and close ----------------------------------------------------------------------------------
 	local pages: { [string]: Frame } = {}
 	local tabStrokes: { [string]: UIStroke } = {}
 	local function showTab(name: string)
@@ -122,10 +154,32 @@ function TestPanel.start()
 			showTab(name)
 		end)
 	end
+	-- Body switch (test build): the server allows a change out of combat.
+	local bodyStrokes: { [string]: UIStroke } = {}
+	local function renderBody()
+		for body, stroke in bodyStrokes do
+			mark(stroke, player:GetAttribute("Body") == body)
+		end
+	end
+	for index, body in { "Boy", "Girl" } do
+		local button = Theme.button(panel, body, {
+			Name = body,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -(CLOSE + 6) - (2 - index) * 62, 0, 0),
+			Size = UDim2.fromOffset(56, ROW),
+		})
+		bodyStrokes[body] = Theme.stroke(button)
+		button.Activated:Connect(function()
+			Net.fireServer("Avatar.ChooseBody", body)
+		end)
+	end
+	player:GetAttributeChangedSignal("Body"):Connect(renderBody)
+	renderBody()
+
 	local close = Theme.button(panel, "X", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(ROW, ROW),
+		Size = UDim2.fromOffset(CLOSE, CLOSE),
 	})
 	Theme.stroke(close)
 	close.Activated:Connect(function()
@@ -134,23 +188,23 @@ function TestPanel.start()
 
 	-- Affinity tab --------------------------------------------------------------------------------------------
 	local affinityPage = pages.Affinity
-	local familyRow = Theme.scroll(affinityPage, {
-		Name = "Families",
-		Size = UDim2.new(1, 0, 0, ROW + 6),
-		AutomaticCanvasSize = Enum.AutomaticSize.X,
-		ScrollingDirection = Enum.ScrollingDirection.X,
-	})
-	Theme.list(familyRow, Enum.FillDirection.Horizontal)
+	-- all ten families visible at once: 5 x 2
+	local familyRow = Theme.box(affinityPage, { Name = "Families", Size = UDim2.new(1, 0, 0, FAMILIES) })
+	local familyGrid = Instance.new("UIGridLayout")
+	familyGrid.CellSize = UDim2.new(0.2, -5, 0, 30)
+	familyGrid.CellPadding = UDim2.fromOffset(5, 5)
+	familyGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	familyGrid.Parent = familyRow
 	local tree = Theme.panel(affinityPage, {
 		Name = "Tree",
-		Position = UDim2.fromOffset(0, TOP + 6),
-		Size = UDim2.new(0.6, -4, 1, -(TOP + 6)),
+		Position = UDim2.fromOffset(0, FAMILIES + 6),
+		Size = UDim2.new(0.6, -4, 1, -(FAMILIES + 6)),
 		BackgroundColor3 = Theme.color.ink,
 	})
 	local details = Theme.scroll(affinityPage, {
 		Name = "Details",
-		Position = UDim2.new(0.6, 4, 0, TOP + 6),
-		Size = UDim2.new(0.4, -4, 1, -(TOP + 6) - (ROW + 6)),
+		Position = UDim2.new(0.6, 4, 0, FAMILIES + 6),
+		Size = UDim2.new(0.4, -4, 1, -(FAMILIES + 6) - (ROW + 6)),
 	})
 	Theme.list(details, Enum.FillDirection.Vertical)
 	Theme.pad(details, 4)
@@ -188,22 +242,49 @@ function TestPanel.start()
 		if entry.objective ~= "" then
 			line("Objective: " .. entry.objective)
 		end
+		local function heading(text: string)
+			line(text, { FontFace = Theme.font.bold, TextColor3 = Theme.color.gold })
+		end
+		local function attributeLines(attributes: { [string]: number })
+			for _, key in sorted(attributes) do
+				line(`+{math.round(attributes[key] * 1000) / 10}% {words(key)}`)
+			end
+		end
+		local chain = lineage(entry)
 		if next(entry.attributes) then
-			line("Attributes", { FontFace = Theme.font.bold, TextColor3 = Theme.color.gold })
-			for _, key in sorted(entry.attributes) do
-				line(`+{math.round(entry.attributes[key] * 1000) / 10}% {words(key)}`)
+			heading("Attributes")
+			attributeLines(entry.attributes)
+		end
+		if #chain > 1 then
+			-- summed and capped the way the server does it
+			local totals: { [string]: number } = {}
+			for _, node in chain do
+				for key, value in node.attributes do
+					local cap = (Attributes :: any)[key]
+					if cap then
+						totals[key] = math.min((totals[key] or 0) + value, cap)
+					end
+				end
+			end
+			if next(totals) then
+				heading("Total with lineage")
+				attributeLines(totals)
 			end
 		end
 		if #entry.effects > 0 then
-			line("Effects", { FontFace = Theme.font.bold, TextColor3 = Theme.color.gold })
+			heading("Effects")
 			for _, effect in entry.effects do
-				local params = {}
-				for _, key in sorted(effect) do
-					if key ~= "p" then
-						table.insert(params, `{key} {effect[key]}`)
-					end
+				line(effectText(effect))
+			end
+		end
+		local inherited = false
+		for index = 2, #chain do
+			for _, effect in chain[index].effects do
+				if not inherited then
+					inherited = true
+					heading("Inherited effects")
 				end
-				line(`{words(effect.p)}: {table.concat(params, ", ")}`)
+				line(`{effectText(effect)}  ({chain[index].name})`)
 			end
 		end
 		local isEquipped = equipped() == entry.id
@@ -287,27 +368,31 @@ function TestPanel.start()
 
 	local familyStrokes: { [string]: UIStroke } = {}
 	local function familyButton(text: string, family: string, order: number)
-		local button = Theme.button(familyRow, text, {
-			Size = UDim2.fromOffset(0, ROW),
-			AutomaticSize = Enum.AutomaticSize.X,
-			TextWrapped = false,
-			LayoutOrder = order,
-		})
-		Theme.pad(button, 10)
+		local button = Theme.button(familyRow, text, { LayoutOrder = order })
+		Theme.fitText(button, Theme.size.body)
+		Theme.pad(button, 3)
 		familyStrokes[family] = Theme.stroke(button)
 		button.Activated:Connect(function()
 			selectedFamily = family
 			for name, stroke in familyStrokes do
 				mark(stroke, name == family)
 			end
+			-- select the family's root (tier 1, or the first of a flat family) so the details pane is never stale
+			for _, entry in Affinities.list do
+				if entry.family == family and (entry.tier == 1 or family == HYBRIDS or family == UNBOUND) then
+					selectedAffinity = entry.id
+					break
+				end
+			end
 			renderTree()
+			renderDetails()
 		end)
 	end
+	familyButton("Unbound", UNBOUND, 0)
 	for index, family in Affinities.families do
 		familyButton(family, family, index)
 	end
 	familyButton("Hybrids", HYBRIDS, 100)
-	familyButton("Unbound", UNBOUND, 101)
 	mark(familyStrokes[selectedFamily], true)
 
 	-- Abilities tab -------------------------------------------------------------------------------------------
@@ -315,15 +400,15 @@ function TestPanel.start()
 	local slotViews: { { button: TextButton, stroke: UIStroke, stripe: Frame } } = {}
 	local domainList = Theme.scroll(abilitiesPage, {
 		Name = "Domains",
-		Position = UDim2.fromOffset(0, TOP),
-		Size = UDim2.new(0.42, -4, 1, -TOP),
+		Position = UDim2.fromOffset(0, TOP + HINT),
+		Size = UDim2.new(0.42, -4, 1, -(TOP + HINT)),
 	})
 	Theme.list(domainList, Enum.FillDirection.Vertical)
 	Theme.pad(domainList, 3)
 	local techniqueList = Theme.scroll(abilitiesPage, {
 		Name = "Techniques",
-		Position = UDim2.new(0.42, 4, 0, TOP),
-		Size = UDim2.new(0.58, -4, 1, -TOP),
+		Position = UDim2.new(0.42, 4, 0, TOP + HINT),
+		Size = UDim2.new(0.58, -4, 1, -(TOP + HINT)),
 	})
 	Theme.list(techniqueList, Enum.FillDirection.Vertical)
 	Theme.pad(techniqueList, 3)
@@ -374,6 +459,8 @@ function TestPanel.start()
 			end
 			card.Activated:Connect(function()
 				Net.fireServer("Combat.SetSlot", selectedSlot, technique.id)
+				selectedSlot = selectedSlot % 4 + 1 -- the next tap fills the next slot
+				renderSlots()
 			end)
 		end
 	end
@@ -398,6 +485,14 @@ function TestPanel.start()
 			renderSlots()
 		end)
 	end
+	Theme.label(abilitiesPage, "Pick a slot, then tap a technique.", {
+		Name = "Hint",
+		Position = UDim2.fromOffset(0, ROW + 5),
+		Size = UDim2.new(1, 0, 0, HINT),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 	local clear = Theme.button(abilitiesPage, "Clear slot", {
 		Name = "Clear",
 		Position = UDim2.fromScale(0.86, 0),

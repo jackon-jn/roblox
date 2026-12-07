@@ -17,6 +17,11 @@ local Hud = {}
 local AIM_RANGE = 300
 local NOTICE_SECONDS = 2.5
 local MOVE_FORCE = 1e6
+local ROOT_WIDTH = 340
+local TOUCH_GAP = 8 -- between the touch buttons, the jump button and the HUD
+local TOUCH = UserInputService.TouchEnabled
+local CONTROLS_HINT = "Click: attack   Q: dodge   1-4: abilities   T: test panel"
+local EMPTY_HINT = if TOUCH then "Open Test to pick abilities" else "Open Test (T) to pick abilities"
 local SLOT_KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.One] = 1,
 	[Enum.KeyCode.Two] = 2,
@@ -36,6 +41,7 @@ type SlotView = {
 
 local player = Players.LocalPlayer
 local slots: { SlotView } = {}
+local hint: TextLabel? = nil
 
 local function numberAttribute(instance: Instance, name: string): number
 	local value = instance:GetAttribute(name)
@@ -107,15 +113,40 @@ end
 local function refreshLoadout()
 	local loadout = player:GetAttribute("Loadout")
 	local ids = string.split(if type(loadout) == "string" then loadout else "", "|")
+	local empty = true
 	for slot, view in slots do
 		local technique = Techniques.byId[ids[slot] or ""]
 		local domain = technique and Domains.byId[technique.domain]
 		local color = if domain then domain.color else Theme.color.stroke
+		empty = empty and technique == nil
 		view.name.Text = if technique then technique.name else "Empty"
 		view.name.TextColor3 = if technique then Theme.color.text else Theme.color.muted
 		view.stroke.Color = color
 		view.stripe.BackgroundColor3 = color
 	end
+	if hint then
+		hint.Text = if empty then EMPTY_HINT elseif TOUCH then "" else CONTROLS_HINT
+	end
+end
+
+-- The Roblox touch jump button, once the default controls have made it.
+local function jumpButton(playerGui: Instance): GuiObject?
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	local frame = touchGui and touchGui:FindFirstChild("TouchControlFrame")
+	local jump = frame and frame:FindFirstChild("JumpButton")
+	return if jump and jump:IsA("GuiObject") and jump.AbsoluteSize.X > 0 then jump else nil
+end
+
+-- Touch layout: Attack just above the jump button, Dodge to its left, and the HUD moved left when it would
+-- reach under Dodge (phones narrower than about 700 px). Without a jump button: the phone default, 70 px.
+local function layoutTouch(gui: ScreenGui, root: Frame, attack: GuiObject, dodgeButton: GuiObject, jump: GuiObject?)
+	local size = gui.AbsoluteSize
+	local jumpSize = if jump then jump.AbsoluteSize else Vector2.new(70, 70)
+	local jumpPosition = if jump then jump.AbsolutePosition - gui.AbsolutePosition else size - Vector2.new(95, 90)
+	attack.Position = UDim2.fromOffset(jumpPosition.X + jumpSize.X / 2, jumpPosition.Y - TOUCH_GAP)
+	dodgeButton.Position = UDim2.fromOffset(jumpPosition.X - TOUCH_GAP, jumpPosition.Y + jumpSize.Y / 2)
+	local dodgeLeft = jumpPosition.X - TOUCH_GAP - dodgeButton.AbsoluteSize.X
+	root.Position = UDim2.new(0, math.min(size.X / 2 + ROOT_WIDTH / 2, dodgeLeft - TOUCH_GAP), 1, -8)
 end
 
 local function slotButton(parent: Instance, slot: number): TextButton
@@ -179,16 +210,29 @@ function Hud.start()
 
 	local root = Theme.box(gui, {
 		Name = "Root",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -8),
-		Size = UDim2.fromOffset(340, 122),
+		AnchorPoint = Vector2.new(1, 1), -- by its right edge, so touch can keep it clear of the Dodge button
+		Position = UDim2.new(0.5, ROOT_WIDTH / 2, 1, -8),
+		Size = UDim2.fromOffset(ROOT_WIDTH, 122),
 	})
 
-	local notice = Theme.label(root, "", {
+	-- Controls, or what to do when no ability is equipped: one line above the slots.
+	hint = Theme.label(root, "", {
+		Name = "Hint",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, -4),
+		Size = UDim2.fromOffset(440, 16),
+		TextSize = Theme.size.small,
+		TextWrapped = false,
+		TextStrokeTransparency = 0.4,
+		TextStrokeColor3 = Theme.color.ink,
+	})
+
+	-- Notices get their own gui above the Test panel (10), so a refusal shows while the panel is open.
+	local notice = Theme.label(Theme.screen("Notice", 20), "", {
 		Name = "Notice",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, -6),
-		Size = UDim2.fromOffset(340, 24),
+		Position = UDim2.new(0.5, 0, 1, -156), -- above the HUD and its hint line
+		Size = UDim2.fromOffset(ROOT_WIDTH, 24),
 		FontFace = Theme.font.bold,
 		TextColor3 = Theme.color.gold,
 		TextStrokeTransparency = 0.3,
@@ -238,15 +282,16 @@ function Hud.start()
 			Position = UDim2.new((index - 1) * 0.5, (index - 1) * 3, 0, 106),
 			Size = UDim2.new(0.5, -3, 0, 14),
 			TextSize = Theme.size.small,
-			TextColor3 = Theme.color.muted,
+			TextStrokeTransparency = 0.4,
+			TextStrokeColor3 = Theme.color.ink,
 		})
 	end
 
-	-- Touch buttons sit left of the Roblox jump button, in reach of the right thumb.
-	if UserInputService.TouchEnabled then
+	-- Touch buttons sit around the Roblox jump button, in reach of the right thumb (placed by layoutTouch).
+	local placeTouch: (() -> ())? = nil
+	if TOUCH then
 		local attack = Theme.button(gui, "Attack", {
-			AnchorPoint = Vector2.new(1, 1),
-			Position = UDim2.new(1, -185, 1, -40),
+			AnchorPoint = Vector2.new(0.5, 1),
 			Size = UDim2.fromOffset(70, 70),
 		})
 		Theme.stroke(attack, Theme.color.gold, 2)
@@ -254,12 +299,15 @@ function Hud.start()
 			basic(false)
 		end)
 		local dodgeButton = Theme.button(gui, "Dodge", {
-			AnchorPoint = Vector2.new(1, 1),
-			Position = UDim2.new(1, -185, 1, -120),
+			AnchorPoint = Vector2.new(1, 0.5),
 			Size = UDim2.fromOffset(70, 56),
 		})
 		Theme.stroke(dodgeButton, Theme.color.gold, 2)
 		dodgeButton.Activated:Connect(dodge)
+		local playerGui = player:WaitForChild("PlayerGui")
+		placeTouch = function()
+			layoutTouch(gui, root, attack, dodgeButton, jumpButton(playerGui))
+		end
 	end
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -285,6 +333,9 @@ function Hud.start()
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		gui.Enabled = humanoid ~= nil
+		if placeTouch then
+			placeTouch() -- every frame: the jump button appears late and moves with the screen size
+		end
 		if not character or not humanoid then
 			return
 		end
@@ -304,6 +355,7 @@ function Hud.start()
 			local left = view.finish - now
 			view.sweep.Size = UDim2.fromScale(1, math.clamp(left / view.total, 0, 1))
 			view.seconds.Text = if left > 0 then string.format("%.1f", left) else ""
+			view.name.TextTransparency = if left > 0 then 0.8 else 0
 		end
 	end)
 

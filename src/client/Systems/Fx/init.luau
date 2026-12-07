@@ -28,6 +28,7 @@ type Tracked = {
 
 local folder: Folder? = nil
 local free: { [string]: { BasePart } } = {} -- pooled parts by kind
+local live: { [BasePart]: boolean } = {} -- parts handed out by acquire and not yet released
 local liveParts = 0
 local bolts: { [any]: Bolt } = {}
 local tracked: { [Model]: Tracked } = {}
@@ -98,17 +99,22 @@ local function acquire(kind: string, color: Color3, transparency: number): BaseP
 	liveParts += 1
 	local pool = free[kind]
 	local part = (pool and table.remove(pool)) or newPart(kind)
+	live[part] = true
 	part.Color = color
 	part.Transparency = transparency
 	return part
 end
 
 local function release(part: BasePart)
-	if part.Parent == nil then
+	if not live[part] then
 		return -- already released
 	end
-	part.Parent = nil
+	live[part] = nil
 	liveParts -= 1
+	if part.Parent == nil then
+		return -- its folder went away with the old camera, so the part is destroyed: count it back, do not pool it
+	end
+	part.Parent = nil
 	free[part.Name] = free[part.Name] or {}
 	table.insert(free[part.Name], part)
 end
@@ -286,7 +292,7 @@ local function refresh(model: Model, entry: Tracked)
 			BackgroundTransparency = 0,
 			BackgroundColor3 = color,
 			TextColor3 = Theme.onColor(color),
-			TextSize = 11,
+			TextSize = 13,
 			FontFace = Theme.font.bold,
 			TextWrapped = false,
 			LayoutOrder = count,

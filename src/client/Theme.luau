@@ -191,9 +191,13 @@ function Theme.scroll(parent: Instance?, props: Props?): ScrollingFrame
 end
 
 -- Readable text colour on top of a coloured fill (dark ink on light colours, parchment on dark ones).
+-- WCAG relative luminance (linearised sRGB); 0.18 is about where ink and parchment contrast equally.
 function Theme.onColor(color: Color3): Color3
-	local luminance = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B
-	return if luminance > 0.55 then Theme.color.ink else Theme.color.text
+	local function linear(channel: number): number
+		return if channel <= 0.04045 then channel / 12.92 else ((channel + 0.055) / 1.055) ^ 2.4
+	end
+	local luminance = 0.2126 * linear(color.R) + 0.7152 * linear(color.G) + 0.0722 * linear(color.B)
+	return if luminance > 0.18 then Theme.color.ink else Theme.color.text
 end
 
 -- Destroys the GuiObject children of a container and keeps its layout and padding.

@@ -27,7 +27,7 @@ local function show()
 
 	local backdrop = Theme.box(screen, {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 0.1,
+		BackgroundTransparency = 0,
 		BackgroundColor3 = Theme.color.ink,
 		Active = true, -- clicks do not reach the world behind
 	})
@@ -61,6 +61,13 @@ local function show()
 			Net.fireServer("Avatar.ChooseBody", body)
 		end)
 	end
+
+	Theme.label(backdrop, "You can switch later in the Test panel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.92),
+		Size = UDim2.new(0.9, 0, 0, 20),
+		TextColor3 = Theme.color.muted,
+	})
 end
 
 function Avatar.start()
