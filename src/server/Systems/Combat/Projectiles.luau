@@ -50,6 +50,7 @@ export type Spec = {
 	returnTo: BasePart?, -- boomerang: returns to this part and can hit again on the way back
 	ignore: { [Model]: boolean }?, -- enemies this bolt never hits (split shards skip the first target)
 	fake: boolean?, -- drawn like a real bolt but never hits (onHit is not called)
+	owner: Player?, -- the caster: their class bonus (Lightning Attuned) makes the bolt fly faster
 }
 
 local Projectiles = {}
@@ -265,7 +266,7 @@ function Projectiles.launch(spec: Spec): number?
 	local bolt: Bolt = {
 		id = nextId,
 		position = spec.origin,
-		velocity = unit * spec.speed,
+		velocity = unit * spec.speed * (1 + Core.mod(spec.owner, "boltSpeed")),
 		radius = spec.radius,
 		remaining = spec.range,
 		pierce = spec.pierce or 0,
@@ -307,9 +308,11 @@ function Projectiles.fire(
 	color: Color3,
 	style: { [string]: any }, -- domain / technique tags the client uses to pick the effect
 	onHit: (target: Model, position: Vector3, index: number) -> (),
-	onEnd: ((position: Vector3) -> ())?
+	onEnd: ((position: Vector3) -> ())?,
+	owner: Player?
 )
 	Projectiles.launch({
+		owner = owner,
 		origin = origin,
 		direction = direction,
 		speed = speed,

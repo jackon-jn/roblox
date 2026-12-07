@@ -232,6 +232,7 @@ function handlers.Hook(cast, character, root, aim, context)
 	local look = kit.flatLook(root, aim)
 	local origin = root.Position - Vector3.new(0, 1, 0) -- low enough to catch short enemies
 	Projectiles.launch({
+		owner = cast.player,
 		origin = origin,
 		direction = look,
 		speed = HOOK_SPEED,

@@ -216,6 +216,8 @@ function handlers.Dash(cast, character, root, aim, context)
 	end
 	if options.decoy then
 		Entities.decoy(cast.player, start, p.decoyLife)
+		local state = Core.state(character)
+		state.ambushUntil = math.max(state.ambushUntil, os.clock() + 1) -- Illusion Devoted: hit out of a decoy swap
 	end
 	local hidden = options.conceal or p.conceal
 	if hidden then
@@ -290,9 +292,10 @@ function handlers.Grapple(cast, character, root, aim, context)
 			local distance = clearDistance(character, root.Position, offset.Unit, offset.Magnitude - 2)
 			Net.fire("Combat.Move", cast.player, offset.Unit, distance, math.max(0.15, distance / p.pullSpeed), false)
 		end
+		local drag = p.drag * (1 + Core.mod(cast.player, "displacement"))
 		for _, enemy in ReactionEngine.enemiesNear(position + Vector3.new(0, 2, 0), p.dragRadius, nil) do
 			local toAnchor = (position - (Core.root(enemy) :: BasePart).Position) * FLAT
-			Status.shove(enemy, toAnchor.Unit * math.min(toAnchor.Magnitude, p.drag))
+			Status.shove(enemy, toAnchor.Unit * math.min(toAnchor.Magnitude, drag))
 		end
 		return true
 	end
@@ -399,7 +402,7 @@ function handlers.PhaseStep(cast, character, root, aim, context)
 	end
 	local direction = context.kit.flatLook(root, aim)
 	local distance = clearDistance(character, root.Position, direction, p.distance)
-	local window = p.time + LAG
+	local window = p.time + LAG + Core.mod(cast.player, "phaseSeconds") -- Spirit Devoted
 	setGroup(character, PHASING, window)
 	for _, enemy in ReactionEngine.enemiesNear(root.Position, distance + 6, nil) do
 		setGroup(enemy, PHASED, window)
@@ -426,6 +429,10 @@ function handlers.Recall(cast, character, root, _aim, context)
 		local anchor = Entities.takeAnchor(cast.player)
 		if anchor then
 			teleport(cast, context.kit, character, root, anchor)
+			local energy = character:GetAttribute("Energy")
+			if Core.perk(cast.player, "RecallEnergy") and type(energy) == "number" then
+				character:SetAttribute("Energy", math.min(100, energy + 10)) -- Time Devoted
+			end
 		end
 		return true
 	end

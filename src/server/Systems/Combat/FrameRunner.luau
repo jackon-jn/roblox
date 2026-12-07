@@ -95,7 +95,7 @@ local function chain(cast: Hit.Cast, first: Model, count: number)
 				technique = cast.technique.id,
 			})
 		end
-		Hit.apply(cast, other, 1 / (count + 1))
+		Hit.apply(cast, other, 1 / (count + 1), Hit.chainBonus(cast, other))
 	end
 end
 
@@ -113,7 +113,8 @@ end
 
 local function conceal(character: Model, duration: number)
 	local state = Core.state(character)
-	state.concealUntil = os.clock() + duration
+	state.concealUntil = math.max(state.concealUntil, os.clock() + duration)
+	state.ambushUntil = math.max(state.ambushUntil, state.concealUntil) -- Illusion Devoted: first hit from stealth
 	character:SetAttribute("Concealed", true)
 	task.delay(duration, function()
 		if os.clock() >= state.concealUntil then
@@ -140,7 +141,9 @@ local function bolt(cast: Hit.Cast, root: BasePart, aim: Vector3)
 			if index == 1 and cast.options.chain then
 				chain(cast, target, cast.options.chain)
 			end
-		end
+		end,
+		nil,
+		cast.player
 	)
 end
 
@@ -406,14 +409,15 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3, context
 				local enemyRoot = Core.root(enemy)
 				if enemyRoot then
 					local offset = point - enemyRoot.Position
-					Status.shove(enemy, offset.Unit * math.min(options.pull, offset.Magnitude))
+					local pull = options.pull * (1 + Core.mod(cast.player, "displacement"))
+					Status.shove(enemy, offset.Unit * math.min(pull, offset.Magnitude))
 				end
 			end
 		end
 		if options.delayed then
 			task.delay(options.delayed, function()
 				if cast.player.Parent and Core.alive(character) then
-					burst(cast, point, frame.radius)
+					burst(Hit.delayed(cast), point, frame.radius)
 				end
 			end)
 		else
@@ -435,7 +439,8 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3, context
 					if Core.isBoss(enemy) then
 						Status.slowFor(enemy, 0.2, frame.life)
 					else
-						Status.shove(enemy, offset.Unit * math.min(options.pull, offset.Magnitude))
+						local pull = options.pull * (1 + Core.mod(cast.player, "displacement"))
+						Status.shove(enemy, offset.Unit * math.min(pull, offset.Magnitude))
 					end
 				end
 			end
@@ -481,7 +486,7 @@ function FrameRunner.onGuardedHit(character: Model, attacker: Model)
 		guards[character] = nil
 	end
 	if cast.options.revealOnHit then
-		attacker:SetAttribute("Revealed", os.clock())
+		Core.reveal(attacker, cast.player)
 	end
 end
 

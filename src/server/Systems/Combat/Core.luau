@@ -41,6 +41,7 @@ export type ModelState = {
 	castTaxUntil: number,
 	selfSlow: number, -- the caster's own slow while channelling or blocking (not capped like enemy slows)
 	selfSlowUntil: number,
+	ambushUntil: number, -- Illusion Devoted: the next hit before this time is an ambush (stealth or decoy swap)
 }
 
 export type Hit = {
@@ -199,6 +200,7 @@ function Core.state(model: Model): ModelState
 		castTaxUntil = 0,
 		selfSlow = 0,
 		selfSlowUntil = 0,
+		ambushUntil = 0,
 	}
 	Core.states[model] = created
 	model.Destroying:Once(function()
@@ -278,6 +280,29 @@ end
 function Core.mod(player: Player?, key: string): number
 	local value = Core.resonance(player)[key]
 	return if type(value) == "number" then value else 0
+end
+
+-- True if the player's class bonuses include this named perk (Resonance `perk`).
+function Core.perk(player: Player?, name: string): boolean
+	local perks = Core.resonance(player).perks
+	return perks ~= nil and perks[name] == true
+end
+
+-- Class-bonus perks that need other Combat modules register here (Combat/init): after a heal with a source,
+-- and after a takedown. They run deferred, so a heal or hit inside one never recurses into its caller.
+Core.healHooks = {} :: { (target: Model, gained: number, source: Player) -> () }
+Core.takedownHooks = {} :: { (source: Player, target: Model) -> () }
+
+local BASE_REVEAL = 3 -- seconds a reveal lasts when the technique gives no time of its own
+
+--[[
+	Reveals a target: `Revealed` is when, `RevealedUntil` (server time) is how long. Light Attuned adds time.
+]]
+function Core.reveal(target: Model, owner: Player?, seconds: number?)
+	target:SetAttribute("Revealed", os.clock())
+	local untilTime = workspace:GetServerTimeNow() + (seconds or BASE_REVEAL) + Core.mod(owner, "revealSeconds")
+	local current = target:GetAttribute("RevealedUntil")
+	target:SetAttribute("RevealedUntil", if type(current) == "number" then math.max(current, untilTime) else untilTime)
 end
 
 Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?) -> number }
@@ -405,6 +430,11 @@ function Core.heal(target: Model, amount: number, source: Player?): number
 	if targetPlayer then
 		Core.provider.onHealed(targetPlayer, gained)
 	end
+	if source then
+		for _, hook in Core.healHooks do
+			task.defer(hook, target, gained, source)
+		end
+	end
 	return gained
 end
 
@@ -465,8 +495,15 @@ function Core.damage(target: Model, hit: Hit): number
 	local amount = hit.flat or (hit.coef or 0) * Core.power(source)
 
 	if source and (hit.kind == "Direct" or hit.kind == "Basic" or hit.kind == "Summon") then
-		local bonus =
-			math.clamp((hit.bonus or 0) + Core.provider.outgoing(source, target, hit), -0.5, Core.MAX_OUTGOING_BONUS)
+		local raw = (hit.bonus or 0) + Core.provider.outgoing(source, target, hit)
+		local airborne = Core.mod(source, "airborne") -- Wind Devoted: direct hits while off the ground
+		if airborne > 0 and hit.kind == "Direct" then
+			local own = Core.humanoid(source.Character)
+			if own and own.FloorMaterial == Enum.Material.Air then
+				raw += airborne
+			end
+		end
+		local bonus = math.clamp(raw, -0.5, Core.MAX_OUTGOING_BONUS)
 		amount *= 1 + bonus
 		if hit.kind ~= "Summon" and math.random() < Core.BASE_CRIT + Core.statsOf(source).crit then
 			amount *= Core.CRIT_MULT
@@ -553,6 +590,9 @@ function Core.damage(target: Model, hit: Hit): number
 	end
 	if wasAlive and humanoid.Health <= 0 and source then
 		Core.provider.onTakedown(source, target)
+		for _, hook in Core.takedownHooks do
+			task.defer(hook, source, target)
+		end
 	end
 	return amount
 end

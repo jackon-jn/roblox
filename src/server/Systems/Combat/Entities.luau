@@ -71,6 +71,9 @@ local CAPS: { [string]: number } =
 	{ Field = 2, Cloud = 2, Trap = 3, Wall = 2, Summon = 2, Decoy = 2, Gate = 1, Anchor = 1 }
 local REACTION_COLOR = Color3.fromRGB(255, 205, 70)
 local TICK = 0.1
+-- kinds the Arcane group bonus (entityLife) keeps alive longer: fields, walls, traps and summons
+local LONG_LIFE: { [string]: boolean } =
+	{ Field = true, Trail = true, Cloud = true, Trap = true, Wall = true, Segment = true, Summon = true, Gate = true }
 
 local list: { Entity } = {}
 
@@ -126,6 +129,11 @@ local function newEntity(
 	radius: number
 ): Entity
 	local now = os.clock()
+	if LONG_LIFE[kind] then
+		life *= 1 + Core.mod(owner, "entityLife")
+	elseif kind == "Decoy" then
+		life += Core.mod(owner, "decoySeconds") -- Illusion Attuned
+	end
 	local entity: Entity = {
 		kind = kind,
 		owner = owner,
@@ -168,6 +176,9 @@ end
 ]]
 local function add(entity: Entity)
 	local cap = CAPS[entity.kind]
+	if cap and entity.kind == "Summon" then
+		cap += Core.mod(entity.owner, "summonSlots") -- Undead Devoted
+	end
 	if cap and entity.owner then
 		local used = entity.slots
 		local owned = {}
@@ -275,11 +286,12 @@ function Entities.wall(cast: Hit.Cast, position: Vector3, facing: Vector3, healt
 	part.Material = Enum.Material.SmoothPlastic
 	part.CanCollide = true
 	local entity = newEntity("Wall", cast.player, part, life, cast.domain, 6)
+	health *= 1 + Core.mod(cast.player, "entityHealth") -- Earth Devoted, Construct Attuned
 	entity.cast = cast
 	entity.health = health
 	entity.maxHealth = health
 	entity.baseHealth = health
-	part:SetAttribute("Health", health)
+	part:SetAttribute("Health", math.floor(health))
 	if cast.options.absorb then
 		entity.projectiles = "Absorb"
 		entity.absorbLeft = cast.options.absorb
@@ -304,11 +316,16 @@ function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots:
 		if kind == "Decoy" then 0.5 else 0
 	)
 	part.Material = if kind == "Decoy" then Enum.Material.ForceField else Enum.Material.SmoothPlastic
+	if kind == "Decoy" then
+		life *= 1 + Core.mod(cast.player, "entityLife") -- a summoned decoy is a summon too
+	end
 	local entity = newEntity(if kind == "Decoy" then "Decoy" else "Summon", cast.player, part, life, cast.domain, 0)
 	entity.cast = cast
 	entity.slots = slots
 	entity.summon = kind
-	entity.health = Frames.byId.Summon.magnitude * Core.power(cast.player)
+	entity.health = Frames.byId.Summon.magnitude
+		* Core.power(cast.player)
+		* (1 + Core.mod(cast.player, "entityHealth") + Core.mod(cast.player, "minionHealth"))
 	entity.maxHealth = entity.health
 	entity.baseHealth = entity.health
 	part:SetAttribute("Health", math.floor(entity.health))
@@ -345,6 +362,7 @@ function Entities.spawn(
 ): Entity
 	local entity = newEntity(kind, owner, part, life, domain, radius)
 	if health then
+		health *= 1 + Core.mod(owner, "entityHealth") -- cage segments, nodes
 		entity.health, entity.maxHealth, entity.baseHealth = health, health, health
 		part:SetAttribute("Health", math.floor(health))
 	end
@@ -687,7 +705,9 @@ local function summonAct(entity: Entity, now: number)
 	if now < entity.nextAttack then
 		return
 	end
-	entity.nextAttack = now + Frames.SUMMON_PERIOD
+	-- Construct Devoted: turrets fire faster
+	local rate = if kind == "Turret" then 1 + Core.mod(cast.player, "turretRate") else 1
+	entity.nextAttack = now + Frames.SUMMON_PERIOD / rate
 	local power = Core.power(cast.player)
 	local magnitude = Frames.SUMMON_HIT
 		* (if entity.slots > 1 then 1.6 else 1)

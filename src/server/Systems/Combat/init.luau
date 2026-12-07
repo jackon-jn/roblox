@@ -51,6 +51,13 @@ local COOLDOWN_FLOOR = 0.65
 local HASTE = 0.2
 local MAX_COORD = 1e5
 local RESOURCE_TICK = 0.25
+local SPREAD_RADIUS = 12 -- Fire / Poison Devoted: how far a takedown spreads the status
+local SPREAD_PERKS: { [string]: string } = { ScorchSpread = "Scorch", ToxinSpread = "Toxin" }
+local PERK_RANGE = 30 -- Water Devoted (Wet allies), Beast Devoted (Hunted enemy)
+local PATCH_RADIUS = 4 -- Nature Devoted regrowth patch
+local PATCH_LIFE = 4
+local PATCH_HEAL = 0.01 -- of max health per second
+local PATCH_COOLDOWN = 3
 
 local CONSTRUCT_FRAMES = { Field = true, Wall = true, Trap = true, Summon = true } -- Arcane Pure cooldown bonus
 
@@ -205,6 +212,9 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	local mechanic = Mechanics.byId[technique.mechanic]
 	local frame = Frames.byId[technique.frame]
 	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
+	if technique.options.teleport then
+		range *= 1 + Core.mod(player, "moveRange") -- Space Attuned: teleports reach further
+	end
 
 	-- The second half of a Recast technique: free, no windup tell beyond its own effect.
 	local recast = state.recasts[technique.id]
@@ -505,11 +515,94 @@ local function onPlayerAdded(player: Player)
 	publishLoadout(player)
 end
 
+-- Class-bonus perks that fire on a takedown: Fire / Poison Devoted spread the victim's status, Shadow hides.
+local function onTakedown(player: Player, target: Model)
+	local state = Core.states[target]
+	local root = Core.root(target)
+	for perk, status in SPREAD_PERKS do
+		local record = if state then state.statuses[status] else nil
+		if root and record and record.owner == player and Core.perk(player, perk) then
+			for index, other in Entities.enemiesIn(root.Position, SPREAD_RADIUS) do
+				if index > 2 then
+					break
+				end
+				Status.apply(other, status, player, nil, true)
+			end
+		end
+	end
+	local character = player.Character
+	if character and Core.alive(character) and Core.perk(player, "TakedownStealth") then
+		FrameRunner.kit.conceal(character, 0.5)
+	end
+end
+
+local lastPatch: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Class-bonus perks that fire on the player's heals: Light Devoted adds a shield, Nature Devoted a regrowth patch.
+local function onHeal(target: Model, gained: number, source: Player)
+	if Core.perk(source, "HealShield") and gained * 0.2 >= 1 then
+		Core.addShield(target, gained * 0.2, 4)
+	end
+	local root = Core.root(target)
+	local now = os.clock()
+	if root and Core.perk(source, "Regrowth") and now - (lastPatch[source] or 0) >= PATCH_COOLDOWN then
+		lastPatch[source] = now
+		local at = FrameRunner.kit.groundBelow(root.Position - Vector3.new(0, 2, 0), target)
+		local part = Entities.disc(at + Vector3.new(0, 0.2, 0), PATCH_RADIUS, Domains.byId.Nature.color, 0.6)
+		local patch = Entities.spawn("Image", source, part, PATCH_LIFE, "Nature", PATCH_RADIUS)
+		part:SetAttribute("EntityKind", "Regrowth")
+		local nextAt = now + 1
+		patch.act = function(_, time)
+			if time < nextAt then
+				return
+			end
+			nextAt = time + 1
+			for _, ally in FrameRunner.kit.allies(at, PATCH_RADIUS + 3) do
+				local humanoid = Core.humanoid(ally)
+				if humanoid then
+					Core.heal(ally, humanoid.MaxHealth * PATCH_HEAL, nil) -- no source: a patch never plants a patch
+				end
+			end
+		end
+	end
+end
+
+-- Water Devoted: Wet allies near the player regenerate. Beast Devoted: faster while closing on a Hunted enemy.
+local function tickPerks(player: Player, character: Model, dt: number)
+	local root = Core.root(character)
+	if root == nil then
+		return
+	end
+	if Core.perk(player, "WetRegen") then
+		for _, ally in FrameRunner.kit.allies(root.Position, PERK_RANGE) do
+			local humanoid = Core.humanoid(ally)
+			if humanoid and Status.has(ally, "Wet") and humanoid.Health < humanoid.MaxHealth then
+				humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * 0.01 * dt)
+			end
+		end
+	end
+	local state = Core.state(character)
+	local velocity = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+	-- never cut a longer speed boost short: only refresh when none (or this one) is about to run out
+	if Core.perk(player, "HuntSpeed") and velocity.Magnitude > 2 and os.clock() + 0.5 >= state.speedBoostUntil then
+		for _, enemy in Entities.enemiesIn(root.Position, PERK_RANGE) do
+			local offset = ((Core.root(enemy) :: BasePart).Position - root.Position) * Vector3.new(1, 0, 1)
+			if Status.has(enemy, "Hunted") and offset.Magnitude > 0.1 and offset.Unit:Dot(velocity.Unit) > 0.5 then
+				Status.boostFor(character, 0.1, 0.5)
+				break
+			end
+		end
+	end
+end
+
 local function tickResources(dt: number)
 	for player in runtimes do
 		local character = player.Character
 		if character == nil or not Core.alive(character) then
 			continue
+		end
+		if Core.resonance(player).perks then
+			tickPerks(player, character, dt)
 		end
 		local stats = Core.statsOf(player)
 		local fighting = Core.inCombat(player)
@@ -541,6 +634,8 @@ function Combat.start()
 	Status.start()
 	Projectiles.start()
 	Entities.start()
+	table.insert(Core.takedownHooks, onTakedown)
+	table.insert(Core.healHooks, onHeal)
 
 	Net.on("Combat.Cast", {
 		check = function(_player, slot, aim)

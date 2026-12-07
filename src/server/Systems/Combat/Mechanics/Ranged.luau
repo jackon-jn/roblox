@@ -112,9 +112,9 @@ local function worldFilter(character: Model)
 end
 
 -- Everything a technique's bolt does to the enemy it hits, besides the normal hit.
-local function onBoltHit(cast: Hit.Cast, target: Model, scale: number)
+local function onBoltHit(cast: Hit.Cast, target: Model, scale: number, bonus: number?)
 	local params = paramsOf(cast)
-	Hit.apply(cast, target, scale)
+	Hit.apply(cast, target, scale, bonus)
 	local state = Core.state(target)
 	local now = os.clock()
 	local record = if cast.status then state.statuses[cast.status] else nil
@@ -134,8 +134,7 @@ local function onBoltHit(cast: Hit.Cast, target: Model, scale: number)
 		record.expiry = math.min(record.expiry, now + params.statusFor)
 	end
 	if params.reveal then
-		target:SetAttribute("Revealed", now)
-		target:SetAttribute("RevealedUntil", workspace:GetServerTimeNow() + params.reveal)
+		Core.reveal(target, cast.player, params.reveal)
 	end
 	if params.interrupt then
 		Core.interrupt(target)
@@ -171,6 +170,7 @@ local function shoot(cast: Hit.Cast, root: BasePart, aim: Vector3, context: any,
 	local scale = with.scale or params.coef or 1
 	local direction = with.direction or (aim - origin)
 	Projectiles.launch({
+		owner = cast.player,
 		origin = origin,
 		direction = direction,
 		speed = with.speed or params.speed or Frames.BOLT_SPEED,
@@ -200,7 +200,8 @@ function handlers.Bolt(cast, character, root, aim, context)
 	if params.hpCost then
 		local humanoid = Core.humanoid(character)
 		if humanoid then
-			humanoid.Health = math.max(1, humanoid.Health - humanoid.MaxHealth * params.hpCost)
+			local cost = params.hpCost * (1 - Core.mod(cast.player, "hpCost")) -- Blood Devoted pays less
+			humanoid.Health = math.max(1, humanoid.Health - humanoid.MaxHealth * cost)
 		end
 	end
 	local split = params.split
@@ -334,7 +335,7 @@ local function chainOn(cast: Hit.Cast, from: Model, scale: number, jumps: number
 				domain = cast.domain,
 				technique = cast.technique.id,
 			})
-			onBoltHit(cast, other, scale)
+			onBoltHit(cast, other, scale, Hit.chainBonus(cast, other))
 			task.delay(CHAIN_DELAY, chainOn, cast, other, scale, jumps - 1, hit, kit)
 			return
 		end
@@ -441,7 +442,7 @@ function handlers.Swap(cast, character, root, aim, context)
 			Core.notice(cast.player, "The rift mark is gone")
 			return true
 		end
-		local range = paramsOf(cast).range or 60
+		local range = (paramsOf(cast).range or 60) * (1 + Core.mod(cast.player, "moveRange")) -- Space Attuned
 		if Core.isBoss(target) or (targetRoot.Position - root.Position).Magnitude > range then
 			Core.notice(cast.player, "Cannot swap with that target")
 			return true

@@ -162,7 +162,7 @@ local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker
 				if inside and (attackerRoot.Position - dome.position).Magnitude > dome.radius then
 					amount *= 1 - dome.reduce
 					if dome.cast.options.revealOnHit and attacker then
-						attacker:SetAttribute("Revealed", now)
+						Core.reveal(attacker, dome.cast.player)
 					end
 					break
 				end
@@ -198,7 +198,7 @@ function handlers.Parry(cast, character, root, _aim, context)
 	if p == nil then
 		return false
 	end
-	parries[character] = { cast = cast, expires = os.clock() + p.window }
+	parries[character] = { cast = cast, expires = os.clock() + p.window + Core.mod(cast.player, "parryWindow") }
 	fx(cast, context.kit, { kind = "Ring", position = root.Position, radius = 3 })
 	return true
 end

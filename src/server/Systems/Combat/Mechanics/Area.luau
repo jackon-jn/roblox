@@ -187,7 +187,7 @@ handlers.Pillar = function(cast, character, _root, aim, context)
 				Status.apply(enemy, "Lifted", cast.player, nil, true)
 			end
 			if p.reveal then
-				enemy:SetAttribute("Revealed", os.clock())
+				Core.reveal(enemy, cast.player)
 			end
 		end
 	end)
@@ -197,7 +197,7 @@ end
 handlers.Implode = function(cast, character, _root, aim, context)
 	local p = params(cast)
 	local radius = BURST.radius
-	local pull = cast.options.pull or p.pull or 4
+	local pull = (cast.options.pull or p.pull or 4) * (1 + Core.mod(cast.player, "displacement"))
 	fx(cast, "Telegraph", { position = aim, radius = radius, duration = IMPLODE_DELAY, pull = true })
 	for _, enemy in enemies(aim, radius + 4) do
 		local enemyRoot = Core.root(enemy)
@@ -315,7 +315,7 @@ handlers.Mark = function(cast, character, _root, aim, context)
 	if not p.target then
 		fx(cast, "Telegraph", { position = aim, radius = BURST.radius, duration = delay })
 		after(delay, cast, character, function()
-			context.kit.burst(variant(cast, nil, aim), aim, BURST.radius)
+			context.kit.burst(Hit.delayed(variant(cast, nil, aim)), aim, BURST.radius)
 		end)
 		return true
 	end
@@ -338,7 +338,7 @@ handlers.Mark = function(cast, character, _root, aim, context)
 		local facing = victimRoot.CFrame.LookVector
 		local behind = victimRoot.Position - facing * 3
 		fx(cast, "Slash", { origin = behind, direction = facing, range = 4 })
-		Hit.apply(variant(cast, nil, behind), target)
+		Hit.apply(Hit.delayed(variant(cast, nil, behind)), target)
 	end)
 	return true
 end
@@ -515,6 +515,7 @@ handlers.Storm = function(cast, character, root, aim, context)
 	storm.part:SetAttribute("EntityKind", "Storm")
 	storm.cast = nil -- it moves: it ticks itself twice a second so a target in its path is always hit
 	local last = os.clock()
+	local strength = 2 * (1 + Core.mod(cast.player, "displacement"))
 	local pull = every(0.5, true, function(entity)
 		local at = entity.part.Position
 		local tick = Entities.tickCast(variant(cast, nil, at, { push = false }), tickCoef, "Direct")
@@ -529,7 +530,7 @@ handlers.Storm = function(cast, character, root, aim, context)
 			end
 			if not Core.isBoss(enemy) then -- only light enemies are pulled
 				if offset.Magnitude > 0.1 then
-					displace(enemy, offset.Unit * math.min(2, offset.Magnitude))
+					displace(enemy, offset.Unit * math.min(strength, offset.Magnitude))
 				end
 			end
 		end
@@ -663,7 +664,7 @@ handlers.Clone = function(cast, character, root, aim, context)
 		fx(cast, "Telegraph", { position = aim, radius = BURST.radius, duration = 1 })
 		after(1, cast, character, function()
 			fx(cast, "Beam", { from = at, to = aim })
-			kit.burst(variant(cast, BURST.magnitude * 0.5, at), aim, BURST.radius)
+			kit.burst(Hit.delayed(variant(cast, BURST.magnitude * 0.5, at)), aim, BURST.radius)
 		end)
 		return true
 	end
@@ -686,7 +687,9 @@ handlers.Clone = function(cast, character, root, aim, context)
 				{ domain = cast.domain, technique = cast.technique.id },
 				function(target)
 					Hit.apply(Entities.tickCast(cast, CLONE_COEF, "Summon"), target)
-				end
+				end,
+				nil,
+				cast.player
 			)
 		end
 	end)

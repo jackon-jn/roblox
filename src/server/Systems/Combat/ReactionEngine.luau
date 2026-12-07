@@ -180,7 +180,9 @@ function ReactionEngine.run(
 		if Core.isBoss(target) then
 			Status.apply(target, "Frozen", trigger, nil, false)
 		else
-			state.frozenUntil = now + (if Players:GetPlayerFromCharacter(target) then 0.6 else reaction.freeze)
+			-- Frost Devoted: a longer freeze, never on players
+			local npcFreeze = reaction.freeze + (if Core.perk(trigger, "LongFreeze") then 0.3 else 0)
+			state.frozenUntil = now + (if Players:GetPlayerFromCharacter(target) then 0.6 else npcFreeze)
 			Status.apply(target, "Frozen", trigger, nil, false)
 		end
 	end
@@ -242,11 +244,12 @@ function ReactionEngine.run(
 		end
 	end
 	if reaction.pull then
+		local strength = reaction.pull.strength * (1 + Core.mod(trigger, "displacement"))
 		for _, model in enemiesNear(position, reaction.pull.radius, target) do
 			local otherRoot = Core.root(model)
 			if otherRoot then
 				local offset = position - otherRoot.Position
-				Status.shove(model, offset.Unit * math.min(reaction.pull.strength, offset.Magnitude))
+				Status.shove(model, offset.Unit * math.min(strength, offset.Magnitude))
 			end
 		end
 	end
