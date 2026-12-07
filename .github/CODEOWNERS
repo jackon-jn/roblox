@@ -1,0 +1,8 @@
+# Who must be asked to review a change. GitHub requests these reviewers on every PR automatically
+# (the PR author is skipped, so the other developer gets the request).
+# When you create a system, add a line for its folders with its owner, e.g.:
+#   /src/server/Systems/Pets/ @omivie
+#   /src/client/Systems/Pets/ @omivie
+# Later lines win over earlier ones.
+
+* @jackon-jn @omivie
