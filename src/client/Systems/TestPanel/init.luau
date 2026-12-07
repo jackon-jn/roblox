@@ -1,5 +1,6 @@
 --!strict
--- Test panel (button on the left edge or key T): equip any affinity and put any technique in the 4 ability slots.
+-- Test panel (button on the left edge or key T): equip any affinity, put any technique in the 4 ability slots,
+-- and read the Combos guide (all 36 reactions: recipe, effect, who sets up the status).
 -- It only sends requests (Affinity.Equip, Combat.SetSlot); the server decides and replicates the result.
 
 local Players = game:GetService("Players")
@@ -8,8 +9,12 @@ local UserInputService = game:GetService("UserInputService")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Attributes = require(ReplicatedStorage.Shared.Affinity.Attributes)
+local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Reactions = require(ReplicatedStorage.Shared.Abilities.Reactions)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
+local Resonance = require(ReplicatedStorage.Shared.Abilities.Resonance)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -21,11 +26,17 @@ local TIER_NAMES = { [0] = "Unbound", [1] = "Awakened", [2] = "Ascended", [3] = 
 local RANK_NAMES = { "I", "II", "III" }
 local GROUPS = { "Elemental", "Mystic", "Arcane" }
 local HYBRIDS, UNBOUND = "Convergent", "None" -- family values in Affinities
-local ROW = Theme.size.row
+local TOUCH = UserInputService.TouchEnabled
+local ROW = if TOUCH then 44 else Theme.size.row -- touch: every button is a full thumb target
 local TOP = ROW + 10 -- where the area under a top row starts
 local CLOSE = 44 -- close button: a full thumb target
 local FAMILIES = 65 -- family grid: 2 rows of 30 and a gap of 5
-local HINT = 16 -- height of the hint line on the Abilities tab
+local HINT = 16 -- height of one hint line on the Abilities tab (how-to, then the active bonuses)
+local TAB = if TOUCH then 72 else 100 -- width of a tab button
+local TAB_GAP = if TOUCH then 4 else 6
+local TABS = 3 * (TAB + TAB_GAP) -- width of the three tabs
+local KEY_NAMES = { "Q", "E", "R", "F" }
+local CHIP = 22 -- height of a recipe chip on the Combos tab
 
 local player = Players.LocalPlayer
 
@@ -33,6 +44,7 @@ local selectedFamily = Affinities.families[1]
 local selectedAffinity = "Unbound"
 local selectedSlot = 1
 local selectedDomain = Domains.list[1].id
+local loadoutOnly = false -- Combos tab: show only what the equipped techniques can do
 
 -- "maxHealth" -> "max health", "ShieldOnHit" -> "shield on hit"
 local function words(key: string): string
@@ -131,19 +143,25 @@ function TestPanel.start()
 	-- Header: tabs, body switch and close ----------------------------------------------------------------------------------
 	local pages: { [string]: Frame } = {}
 	local tabStrokes: { [string]: UIStroke } = {}
+	local onlyOn: { [GuiObject]: string } = {} -- touch: header controls shown on one tab only
 	local function showTab(name: string)
 		for tab, page in pages do
 			page.Visible = tab == name
 			mark(tabStrokes[tab], tab == name)
 		end
+		for control, tab in onlyOn do
+			control.Visible = tab == name
+		end
 	end
-	for index, name in { "Affinity", "Abilities" } do
+	for index, name in { "Affinity", "Abilities", "Combos" } do
 		local tab = Theme.button(panel, name, {
-			Position = UDim2.fromOffset((index - 1) * 116, 0),
-			Size = UDim2.fromOffset(110, ROW),
+			Name = name .. "Tab",
+			Position = UDim2.fromOffset((index - 1) * (TAB + TAB_GAP), 0),
+			Size = UDim2.fromOffset(TAB, ROW),
 			FontFace = Theme.font.title,
-			TextSize = Theme.size.heading,
 		})
+		Theme.fitText(tab, Theme.size.heading)
+		Theme.pad(tab, 3)
 		tabStrokes[name] = Theme.stroke(tab)
 		pages[name] = Theme.box(panel, {
 			Name = name,
@@ -169,6 +187,9 @@ function TestPanel.start()
 			Size = UDim2.fromOffset(56, ROW),
 		})
 		bodyStrokes[body] = Theme.stroke(button)
+		if TOUCH then
+			onlyOn[button] = "Affinity" -- the header row is the Abilities tab's slot row on a phone
+		end
 		button.Activated:Connect(function()
 			Net.fireServer("Avatar.ChooseBody", body)
 		end)
@@ -398,37 +419,62 @@ function TestPanel.start()
 	-- Abilities tab -------------------------------------------------------------------------------------------
 	local abilitiesPage = pages.Abilities
 	local slotViews: { { button: TextButton, stroke: UIStroke, stripe: Frame } } = {}
-	local domainList = Theme.scroll(abilitiesPage, {
-		Name = "Domains",
-		Position = UDim2.fromOffset(0, TOP + HINT),
-		Size = UDim2.new(0.42, -4, 1, -(TOP + HINT)),
+	local moveCount: TextLabel
+	-- PC: the slot row tops the page. Touch: it shares the header row with the tabs, so more cards fit.
+	local slotRow = Theme.box(if TOUCH then panel else abilitiesPage, {
+		Name = "Slots",
+		Position = if TOUCH then UDim2.fromOffset(TABS, 0) else UDim2.fromOffset(0, 0),
+		Size = if TOUCH then UDim2.new(1, -TABS - (CLOSE + 6), 0, ROW) else UDim2.new(1, 0, 0, ROW),
 	})
+	if TOUCH then
+		onlyOn[slotRow] = "Abilities"
+	end
+	local hintTop = if TOUCH then 0 else ROW + 5
+	local domainList = Theme.scroll(abilitiesPage, { Name = "Domains" })
 	Theme.list(domainList, Enum.FillDirection.Vertical)
 	Theme.pad(domainList, 3)
-	local techniqueList = Theme.scroll(abilitiesPage, {
-		Name = "Techniques",
-		Position = UDim2.new(0.42, 4, 0, TOP + HINT),
-		Size = UDim2.new(0.58, -4, 1, -(TOP + HINT)),
-	})
+	local techniqueList = Theme.scroll(abilitiesPage, { Name = "Techniques" })
+	-- The lists start under the hint lines (one, or two while bonuses are active).
+	local function placeLists(lines: number)
+		local top = hintTop + lines * HINT + 4
+		domainList.Position = UDim2.fromOffset(0, top)
+		domainList.Size = UDim2.new(0.42, -4, 1, -top)
+		techniqueList.Position = UDim2.new(0.42, 4, 0, top)
+		techniqueList.Size = UDim2.new(0.58, -4, 1, -top)
+	end
 	Theme.list(techniqueList, Enum.FillDirection.Vertical)
 	Theme.pad(techniqueList, 3)
 
 	local function renderSlots()
 		local ids = loadout()
+		local moves = 0
 		for slot, view in slotViews do
 			local technique = Techniques.byId[ids[slot] or ""]
 			local domain = technique and Domains.byId[technique.domain]
-			view.button.Text = `{slot}  {if technique then technique.name else "Empty"}`
+			moves += if technique and technique.move then 1 else 0
+			-- the key that casts it on PC; on touch the HUD buttons carry the names
+			view.button.Text = (if TOUCH then "" else KEY_NAMES[slot] .. "  ")
+				.. (if technique then technique.name else "Empty")
 			view.button.TextColor3 = if technique then Theme.color.text else Theme.color.muted
 			view.stripe.BackgroundColor3 = if domain then domain.color else Theme.color.stroke
 			mark(view.stroke, slot == selectedSlot)
 		end
+		moveCount.Text = `Move {moves}/{Mechanics.MAX_MOVE}`
+		moveCount.TextColor3 = if moves >= Mechanics.MAX_MOVE then Theme.color.gold else Theme.color.muted
 	end
 
 	local function renderTechniques()
 		Theme.clear(techniqueList)
 		local ids = loadout()
 		local domain = Domains.byId[selectedDomain]
+		local bonus = Resonance.domains[selectedDomain]
+		Theme.paragraph(
+			techniqueList,
+			`Class bonus  -  2 {selectedDomain}: {bonus.attuned.text}.  3+: also {string.lower(
+				string.sub(bonus.devoted.text, 1, 1)
+			)}{string.sub(bonus.devoted.text, 2)}.`,
+			{ TextSize = Theme.size.small, TextColor3 = Theme.color.gold, LayoutOrder = 0 }
+		)
 		for index, technique in Techniques.list do
 			if technique.domain ~= selectedDomain then
 				continue
@@ -442,17 +488,39 @@ function TestPanel.start()
 			mark(Theme.stroke(card), slot ~= nil)
 			Theme.pad(card, 6)
 			Theme.list(card, Enum.FillDirection.Vertical, 3)
-			Theme.paragraph(card, technique.name .. (if slot then `  (slot {slot})` else ""), {
-				FontFace = Theme.font.bold,
-				TextColor3 = if Theme.onColor(domain.color) == Theme.color.ink then domain.color else Theme.color.text,
-			})
-			Theme.paragraph(card, `Rank {RANK_NAMES[technique.rank] or technique.rank}  -  {technique.frame}`, {
-				TextSize = Theme.size.small,
-				TextColor3 = Theme.color.gold,
-			})
+			Theme.paragraph(
+				card,
+				technique.name .. (if slot then `  ({if TOUCH then `slot {slot}` else KEY_NAMES[slot]})` else ""),
+				{
+					FontFace = Theme.font.bold,
+					TextColor3 = if Theme.onColor(domain.color) == Theme.color.ink
+						then domain.color
+						else Theme.color.text,
+				}
+			)
+			local mechanic = Mechanics.byId[technique.mechanic]
+			local input = if mechanic.input == "Hold"
+				then (if TOUCH then "  -  hold the button" else "  -  hold the key")
+				elseif mechanic.input == "Recast" then (if TOUCH then "  -  tap again" else "  -  press again")
+				else ""
+			Theme.paragraph(
+				card,
+				`Rank {RANK_NAMES[technique.rank] or technique.rank}  -  {words(technique.mechanic)}`
+					.. (if technique.move then "  -  Move" else "")
+					.. input,
+				{
+					TextSize = Theme.size.small,
+					TextColor3 = Theme.color.gold,
+				}
+			)
 			Theme.paragraph(card, technique.text, { TextSize = Theme.size.small })
+			Theme.paragraph(card, "Counter: " .. mechanic.counter, {
+				TextSize = Theme.size.small,
+				TextColor3 = Theme.color.muted,
+			})
 			if technique.synergy ~= "" then
-				Theme.paragraph(card, "Synergy: " .. technique.synergy, {
+				-- "(R01)" is the reaction's internal id
+				Theme.paragraph(card, "Synergy: " .. string.gsub(technique.synergy, "%s*%(R%d+%)", ""), {
 					TextSize = Theme.size.small,
 					TextColor3 = Theme.color.muted,
 				})
@@ -466,13 +534,14 @@ function TestPanel.start()
 	end
 
 	for slot = 1, 4 do
-		local button = Theme.button(abilitiesPage, "", {
+		local button = Theme.button(slotRow, "", {
 			Name = `Slot{slot}`,
-			Position = UDim2.fromScale((slot - 1) * 0.215, 0),
-			Size = UDim2.new(0.215, -6, 0, ROW),
+			Position = UDim2.fromScale((slot - 1) * 0.195, 0),
+			Size = UDim2.new(0.195, -TAB_GAP, 1, 0),
 			ClipsDescendants = true,
 		})
 		Theme.fitText(button, Theme.size.body)
+		Theme.pad(button, 3)
 		local stripe = Theme.box(button, {
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.fromScale(0, 1),
@@ -485,18 +554,55 @@ function TestPanel.start()
 			renderSlots()
 		end)
 	end
-	Theme.label(abilitiesPage, "Pick a slot, then tap a technique.", {
-		Name = "Hint",
-		Position = UDim2.fromOffset(0, ROW + 5),
+	moveCount = Theme.label(slotRow, "", {
+		Name = "Moves",
+		Position = UDim2.fromScale(0.78, 0),
+		Size = UDim2.new(0.1, -TAB_GAP, 1, 0),
+		FontFace = Theme.font.bold,
+	})
+	Theme.fitText(moveCount, Theme.size.small)
+	local hintLabel = Theme.label(
+		abilitiesPage,
+		"Pick a slot, then tap a technique. 2+ from one domain or 3+ from one group earn bonuses.",
+		{
+			Name = "Hint",
+			Position = UDim2.fromOffset(0, hintTop),
+			Size = UDim2.new(1, 0, 0, HINT),
+			TextColor3 = Theme.color.muted,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}
+	)
+	Theme.fitText(hintLabel, Theme.size.small)
+	local bonusLabel = Theme.label(abilitiesPage, "", {
+		Name = "Bonuses",
+		Position = UDim2.fromOffset(0, hintTop + HINT),
 		Size = UDim2.new(1, 0, 0, HINT),
-		TextSize = Theme.size.small,
-		TextColor3 = Theme.color.muted,
+		TextColor3 = Theme.color.gold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
-	local clear = Theme.button(abilitiesPage, "Clear slot", {
+	Theme.fitText(bonusLabel, Theme.size.small)
+	-- The class bonuses the server granted (player attribute Resonance, names only), each with what it does.
+	local function renderBonuses()
+		local value = player:GetAttribute("Resonance")
+		local granted: { string } = if type(value) == "string" and value ~= "" then string.split(value, "|") else {}
+		local texts: { [string]: string } = {}
+		for _, entry in Resonance.active(loadout()).bonuses do
+			texts[`{entry.source} {entry.bonus.name}`] = entry.bonus.text
+		end
+		local lines: { string } = {}
+		for _, name in granted do
+			table.insert(lines, if texts[name] then `{name}: {texts[name]}` else name)
+		end
+		bonusLabel.Text = table.concat(lines, "  ·  ")
+		bonusLabel.Visible = #lines > 0
+		placeLists(if #lines > 0 then 2 else 1)
+	end
+	player:GetAttributeChangedSignal("Resonance"):Connect(renderBonuses)
+	renderBonuses()
+	local clear = Theme.button(slotRow, if TOUCH then "Clear" else "Clear slot", {
 		Name = "Clear",
-		Position = UDim2.fromScale(0.86, 0),
-		Size = UDim2.new(0.14, 0, 0, ROW),
+		Position = UDim2.fromScale(0.88, 0),
+		Size = UDim2.fromScale(0.12, 1),
 	})
 	Theme.fitText(clear, Theme.size.body)
 	Theme.stroke(clear)
@@ -548,6 +654,184 @@ function TestPanel.start()
 	domainStrokes[selectedDomain].Color = Theme.color.text
 	domainStrokes[selectedDomain].Thickness = 3
 
+	-- Combos tab ----------------------------------------------------------------------------------------------
+	local combosPage = pages.Combos
+	local filter = Theme.button(combosPage, "", {
+		Name = "Filter",
+		Size = UDim2.fromOffset(150, ROW),
+	})
+	local filterStroke = Theme.stroke(filter)
+	local combosHint = Theme.label(combosPage, "", {
+		Name = "Hint",
+		Position = UDim2.fromOffset(158, 0),
+		Size = UDim2.new(1, -158, 0, ROW),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	local comboList = Theme.scroll(combosPage, {
+		Name = "List",
+		Position = UDim2.fromOffset(0, TOP),
+		Size = UDim2.new(1, 0, 1, -TOP),
+	})
+	Theme.list(comboList, Enum.FillDirection.Vertical)
+	Theme.pad(comboList, 3)
+
+	-- A row of small labels that wraps: chips, "+" and "or".
+	local function chipRow(parent: Instance, order: number): Frame
+		local row = Theme.box(parent, {
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = order,
+		})
+		local layout = Theme.list(row, Enum.FillDirection.Horizontal, 5)
+		layout.Wraps = true
+		layout.VerticalAlignment = Enum.VerticalAlignment.Center
+		return row
+	end
+	local function word(row: Instance, text: string, order: number, props: { [string]: any }?): TextLabel
+		local label = Theme.label(row, text, {
+			Size = UDim2.fromOffset(0, CHIP),
+			AutomaticSize = Enum.AutomaticSize.X,
+			TextWrapped = false,
+			TextSize = Theme.size.small,
+			TextColor3 = Theme.color.muted,
+			LayoutOrder = order,
+		})
+		for key, value in (props or {}) :: { [string]: any } do
+			(label :: any)[key] = value
+		end
+		return label
+	end
+	-- A status or domain in its own colour; a gold border when an equipped technique supplies it.
+	local function chip(row: Instance, term: ComboLookup.Term, order: number, have: boolean)
+		local label = word(row, term.text, order, {
+			BackgroundTransparency = 0,
+			BackgroundColor3 = term.color,
+			TextColor3 = Theme.onColor(term.color),
+			FontFace = Theme.font.bold,
+		})
+		Theme.corner(label)
+		local padding = Instance.new("UIPadding")
+		padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 7), UDim.new(0, 7)
+		padding.Parent = label
+		Theme.stroke(label, if have then Theme.color.gold else Theme.color.ink, if have then 2 else 1)
+	end
+
+	-- "Wet from: Water" / "Oilcoat from: Poison (Tar Snare)" / "Frozen from: the Freeze combo"
+	local function sourceText(status: string): string
+		local names = {}
+		for _, setter in ComboLookup.setters(status) do
+			table.insert(names, if setter.technique then `{setter.domain} ({setter.technique})` else setter.domain)
+		end
+		for _, reaction in Reactions.list do
+			if reaction.applyStatus == status or (status == "Frozen" and reaction.freeze) then
+				table.insert(names, `the {reaction.name} combo`)
+			end
+		end
+		return `{status} from: {if #names > 0 then table.concat(names, ", ") else "nothing yet"}`
+	end
+
+	local function renderCombos()
+		Theme.clear(comboList)
+		-- on: a gold fill, like a pressed switch
+		mark(filterStroke, loadoutOnly)
+		filter.Text = if loadoutOnly then "My loadout: ON" else "My loadout: OFF"
+		filter.BackgroundColor3 = if loadoutOnly then Theme.color.gold else Theme.color.raised
+		filter.TextColor3 = if loadoutOnly then Theme.color.ink else Theme.color.text
+		local techniques = {}
+		for _, id in loadout() do
+			table.insert(techniques, Techniques.byId[id]) -- nil for an empty slot: nothing is added
+		end
+		local function have(term: ComboLookup.Term): boolean
+			for _, technique in techniques do
+				if ComboLookup.provides(technique, term) then
+					return true
+				end
+			end
+			return false
+		end
+		local doable = ComboLookup.loadoutCombos(loadout())
+		local shown, total = 0, 0
+		for index, reaction in Reactions.list do
+			total += if doable[reaction.id] then 1 else 0
+			if loadoutOnly and not doable[reaction.id] then
+				continue
+			end
+			shown += 1
+			local card = Theme.panel(comboList, {
+				Name = reaction.id,
+				Size = UDim2.fromScale(1, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundColor3 = Theme.color.raised,
+				LayoutOrder = index,
+			})
+			mark(card:FindFirstChildOfClass("UIStroke") :: UIStroke, doable[reaction.id] == true)
+			Theme.pad(card, 6)
+			Theme.list(card, Enum.FillDirection.Vertical, 4)
+			local color = ComboLookup.color(reaction)
+			Theme.paragraph(
+				card,
+				reaction.name .. (if doable[reaction.id] then "   (your loadout can do this)" else ""),
+				{
+					Name = "Title",
+					FontFace = Theme.font.title,
+					TextSize = Theme.size.heading,
+					TextColor3 = if Theme.onColor(color) == Theme.color.ink then color else Theme.color.text,
+					LayoutOrder = 1,
+				}
+			)
+			local row = chipRow(card, 2)
+			row.Name = "Recipe"
+			local sources, seen = {}, {}
+			local order = 0
+			for recipeIndex, terms in ComboLookup.recipes(reaction) do
+				if recipeIndex > 1 then
+					order += 1
+					word(row, "or", order)
+				end
+				for termIndex, term in terms do
+					if termIndex > 1 then
+						order += 1
+						word(row, "+", order, { FontFace = Theme.font.bold, TextColor3 = Theme.color.text })
+					end
+					order += 1
+					chip(row, term, order, have(term))
+					if term.status and not seen[term.status] then
+						seen[term.status] = true
+						table.insert(sources, sourceText(term.status))
+					end
+				end
+			end
+			Theme.paragraph(card, ComboLookup.summary(reaction), {
+				Name = "Effect",
+				TextSize = Theme.size.small,
+				LayoutOrder = 3,
+			})
+			if #sources > 0 then
+				Theme.paragraph(card, table.concat(sources, "\n"), {
+					Name = "Sources",
+					TextSize = Theme.size.small,
+					TextColor3 = Theme.color.muted,
+					LayoutOrder = 4,
+				})
+			end
+		end
+		if shown == 0 then
+			Theme.paragraph(
+				comboList,
+				"No combos with this loadout yet. Equip one technique that applies a status and another whose domain triggers it (Abilities tab).",
+				{ TextColor3 = Theme.color.muted }
+			)
+		end
+		combosHint.Text =
+			`Mark an enemy with the first, hit it with the second. Gold border = equipped. Your loadout can do {total} of {#Reactions.list}.`
+	end
+	filter.Activated:Connect(function()
+		loadoutOnly = not loadoutOnly
+		renderCombos()
+	end)
+
 	-- Replicated state -> UI -----------------------------------------------------------------------------------
 	player:GetAttributeChangedSignal("Affinity"):Connect(function()
 		renderTree()
@@ -556,6 +840,7 @@ function TestPanel.start()
 	player:GetAttributeChangedSignal("Loadout"):Connect(function()
 		renderSlots()
 		renderTechniques()
+		renderCombos()
 	end)
 
 	-- open on what is equipped now
@@ -573,6 +858,7 @@ function TestPanel.start()
 	renderDetails()
 	renderSlots()
 	renderTechniques()
+	renderCombos()
 end
 
 return TestPanel

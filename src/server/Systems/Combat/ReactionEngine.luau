@@ -58,18 +58,21 @@ function ReactionEngine.select(target: Model, domain: string, cast: CastContext?
 end
 
 local function enemiesNear(position: Vector3, radius: number, except: Model?): { Model }
-	local found = {}
+	local found: { Model } = {}
+	local distances: { [Model]: number } = {}
 	for _, model in Core.enemyFolder:GetChildren() do
 		if model ~= except and model:IsA("Model") and Core.alive(model) then
 			local root = Core.root(model)
-			if root and (root.Position - position).Magnitude <= radius then
+			local distance = if root then (root.Position - position).Magnitude else math.huge
+			if distance <= radius then
 				table.insert(found, model)
+				distances[model] = distance
 			end
 		end
 	end
+	-- sorted by the distances measured above: the comparator must not look anything up in the instance tree
 	table.sort(found, function(a, b)
-		local ra, rb = Core.root(a), Core.root(b)
-		return ((ra :: BasePart).Position - position).Magnitude < ((rb :: BasePart).Position - position).Magnitude
+		return distances[a] < distances[b]
 	end)
 	return found
 end
@@ -122,15 +125,20 @@ function ReactionEngine.run(
 		cast.reactions += 1
 		cast.reacted[target] = true
 	end
-	Core.popup(position + Vector3.new(0, 3, 0), reaction.name, REACTION_COLOR)
+	Core.reaction(position, reaction.name, trigger, target)
 	local marker = if record then record.owner else nil
 	if marker and trigger and marker ~= trigger then
 		Core.notice(marker, `Assist: {reaction.name}`)
 	end
 
 	local power = Core.power(trigger)
+	-- class bonuses: Elemental reactions, Convergence's first reaction of a cast, Rune detonations (R35)
+	local scale = 1
+		+ Core.mod(trigger, "reactionDamage")
+		+ (if cast and cast.reactions == 1 then Core.mod(trigger, "firstReaction") else 0)
+		+ (if reaction.id == "R35" then Core.mod(trigger, "detonation") else 0)
 	local function reactionHit(model: Model, coef: number)
-		Core.damage(model, { source = trigger, kind = "Reaction", coef = coef, domain = reaction.id })
+		Core.damage(model, { source = trigger, kind = "Reaction", coef = coef * scale, domain = reaction.id })
 	end
 
 	if reaction.damage then
@@ -138,7 +146,13 @@ function ReactionEngine.run(
 	end
 	if reaction.splash then
 		local splash = reaction.splash
-		Core.fx({ kind = "Blast", position = position, radius = splash.radius, color = REACTION_COLOR })
+		Core.fx({
+			kind = "Blast",
+			position = position,
+			radius = splash.radius,
+			color = REACTION_COLOR,
+			reaction = reaction.id,
+		})
 		for index, model in enemiesNear(position, splash.radius, nil) do
 			if index > splash.max then
 				break
@@ -154,7 +168,13 @@ function ReactionEngine.run(
 			local other = targets[index]
 			local otherRoot = Core.root(other)
 			if otherRoot then
-				Core.fx({ kind = "Beam", from = position, to = otherRoot.Position, color = REACTION_COLOR })
+				Core.fx({
+					kind = "Beam",
+					from = position,
+					to = otherRoot.Position,
+					color = REACTION_COLOR,
+					reaction = reaction.id,
+				})
 			end
 			reactionHit(other, arc.coef / count)
 		end
@@ -163,7 +183,9 @@ function ReactionEngine.run(
 		if Core.isBoss(target) then
 			Status.apply(target, "Frozen", trigger, nil, false)
 		else
-			state.frozenUntil = now + (if Players:GetPlayerFromCharacter(target) then 0.6 else reaction.freeze)
+			-- Frost Devoted: a longer freeze, never on players
+			local npcFreeze = reaction.freeze + (if Core.perk(trigger, "LongFreeze") then 0.3 else 0)
+			state.frozenUntil = now + (if Players:GetPlayerFromCharacter(target) then 0.6 else npcFreeze)
 			Status.apply(target, "Frozen", trigger, nil, false)
 		end
 	end
@@ -203,7 +225,13 @@ function ReactionEngine.run(
 		local delayed = reaction.delayed
 		task.delay(delayed.delay, function()
 			if Core.alive(target) then
-				Core.fx({ kind = "Blast", position = position, radius = 3, color = REACTION_COLOR })
+				Core.fx({
+					kind = "Blast",
+					position = position,
+					radius = 3,
+					color = REACTION_COLOR,
+					reaction = reaction.id,
+				})
 				reactionHit(target, delayed.coef)
 			end
 		end)
@@ -219,11 +247,12 @@ function ReactionEngine.run(
 		end
 	end
 	if reaction.pull then
+		local strength = reaction.pull.strength * (1 + Core.mod(trigger, "displacement"))
 		for _, model in enemiesNear(position, reaction.pull.radius, target) do
 			local otherRoot = Core.root(model)
 			if otherRoot then
 				local offset = position - otherRoot.Position
-				Status.shove(model, offset.Unit * math.min(reaction.pull.strength, offset.Magnitude))
+				Status.shove(model, offset.Unit * math.min(strength, offset.Magnitude))
 			end
 		end
 	end

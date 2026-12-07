@@ -1,0 +1,797 @@
+--!strict
+-- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
+-- (Zone, HazardLine, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
+-- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
+-- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Core = require(script.Parent.Parent.Core)
+local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Entities = require(script.Parent.Parent.Entities)
+local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local Hit = require(script.Parent.Parent.Hit)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Projectiles = require(script.Parent.Parent.Projectiles)
+local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
+local Status = require(script.Parent.Parent.Status)
+
+type Cast = Hit.Cast
+type Handler = (cast: Cast, character: Model, root: BasePart, aim: Vector3, context: any) -> boolean
+
+local BURST = Frames.byId.Burst
+local FIELD = Frames.byId.Field
+local WALL = Frames.byId.Wall
+local SUMMON = Frames.byId.Summon
+local TRAP = Frames.byId.Trap
+
+-- Per-technique numbers (studs, seconds, coefficients of Power). A missing key uses the mechanic's default.
+local PARAMS: { [string]: { [string]: any } } = {
+	-- Pillar: `delay` after the 0.8 s windup (0.9 s tell in total)
+	["Fire.InfernoPillar"] = { lift = true },
+	["Light.Dawnfall"] = { reveal = true },
+	-- Implode: pull for `delay`, then pop
+	["Poison.PlagueBloom"] = { pull = 3, spreadFrom = "Toxin" },
+	-- Line
+	["Earth.FaultLine"] = { length = 18, width = 5, travel = 0.5 },
+	["Metal.RailBurst"] = { length = 40, width = 3, delay = 0.6 },
+	["Wind.PressureBreak"] = { length = 20, width = 7, disperse = true },
+	-- Mark
+	["Shadow.MidnightEcho"] = { target = true },
+	-- Nova
+	["Mind.PsycheBreak"] = { staggerVs = "Disoriented", stagger = 40 },
+	["Beast.TerritorialHowl"] = { flee = 2 },
+	-- Zone
+	["Water.RainCircle"] = { regen = 0.03 },
+	["Blood.PulsePool"] = { drain = 0.03 },
+	["Undead.GraveRing"] = { empower = 0.25 },
+	["Time.StillField"] = { slowProjectiles = true },
+	["Rune.GrandInscription"] = { detonate = 0.6 },
+	-- Cloud
+	["Poison.Miasma"] = { from = 3, to = 7, over = 4 },
+	-- Wall
+	["Earth.Rampart"] = { rise = true },
+	["Undead.BoneBarricade"] = { spikes = 0.2 },
+	["Force.VectorWall"] = { reflect = true },
+	-- Summons
+	["Beast.PackCall"] = { prefer = "Hunted" },
+	["Nature.BloomingMend"] = { summon = "Heal", life = 6, heal = 0.8 / 6 },
+	-- Mine
+	["Rune.TriggerSigil"] = { hidden = true },
+	["Construct.Tripwire"] = { line = 10, root = 1 },
+}
+
+local PILLAR_DELAY = 0.1
+local IMPLODE_DELAY = 0.4
+local WAVE_REACH = 20
+local WAVE_TIME = 1
+local WAVE_BAND = 3
+local WAVE_STEP = 1 / 15 -- seconds between ring checks: the ring moves 1.3 studs per check, inside the band
+local NOVA_RADIUS = 9
+local LEAP_TIME = 0.6
+local CHARGE_RADIUS = { 5, 10 } -- no hold .. full hold
+local CHARGE_COEF = { 0.6, 1.3 }
+local CAGE_RADIUS = 7
+local CAGE_SEGMENTS = 10
+local CAGE_TIME = 1.5
+local STORM_SPEED = 16 -- walking pace
+local TETHER_RANGE = 10
+local TETHER_TIME = 2
+local CLONE_PERIOD = 1.5
+local CLONE_COEF = 0.3
+local PLAYER_ROOT = 0.3
+
+local function params(cast: Cast): { [string]: any }
+	return PARAMS[cast.technique.id] or {}
+end
+
+local function fx(cast: Cast, kind: string, fields: { [string]: any })
+	fields.kind = kind
+	fields.color = Domains.byId[cast.domain].color
+	fields.domain = cast.domain
+	fields.technique = cast.technique.id
+	Core.fx(fields)
+end
+
+local enemies = Entities.enemiesIn -- enemies standing in a circle on the ground, nearest first
+
+--[[
+	The same cast (same id, same reaction budget) with another coefficient, origin or options (false removes one).
+]]
+local function variant(cast: Cast, coef: number?, origin: Vector3?, optionChanges: { [string]: any }?): Cast
+	local copy = table.clone(cast)
+	copy.coef = coef or cast.coef
+	copy.origin = origin or cast.origin
+	if optionChanges then
+		local options = table.clone(cast.options)
+		for key, value in optionChanges do
+			options[key] = if value == false then nil else value
+		end
+		copy.options = options
+	end
+	return copy
+end
+
+-- Runs later only if the caster is still there and alive (a dead caster's delayed hits never land).
+local function after(delay: number, cast: Cast, character: Model, callback: () -> ())
+	task.delay(delay, function()
+		if cast.player.Parent and Core.alive(character) then
+			callback()
+		end
+	end)
+end
+
+-- An entity `act` that runs `callback` every `period` seconds (first run now, or after one period).
+local function every(period: number, immediate: boolean, callback: (entity: Entities.Entity, now: number) -> ())
+	local nextAt = if immediate then 0 else os.clock() + period
+	return function(entity: Entities.Entity, now: number)
+		if now >= nextAt then
+			nextAt = now + period
+			callback(entity, now)
+		end
+	end
+end
+
+local function flat(vector: Vector3): Vector3
+	return vector * Vector3.new(1, 0, 1)
+end
+
+-- Moves a hostile model a short way: NPCs are shoved, players get a Combat.Move, bosses do not move.
+local function displace(target: Model, displacement: Vector3)
+	if displacement.Magnitude < 0.1 then
+		return
+	end
+	local player = Players:GetPlayerFromCharacter(target)
+	if player then
+		if not Core.armored(target) then
+			Net.fire("Combat.Move", player, displacement.Unit, displacement.Magnitude, 0.2)
+		end
+	else
+		Status.shove(target, displacement)
+	end
+end
+
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+
+--[[
+	True if a model stands on the ground. A jumping target is not grounded, so a Wave misses it.
+]]
+local function grounded(model: Model): boolean
+	local humanoid = Core.humanoid(model)
+	local root = Core.root(model)
+	if humanoid == nil or root == nil or humanoid.FloorMaterial ~= Enum.Material.Air then
+		return true
+	end
+	-- anchored models (training dummies) always report Air: look for ground right under the feet instead
+	groundParams.FilterDescendantsInstances = { model, Core.entityFolder }
+	local reach = root.Size.Y / 2 + humanoid.HipHeight + 1.5
+	return workspace:Raycast(root.Position, Vector3.new(0, -reach, 0), groundParams) ~= nil
+end
+
+local handlers: { [string]: Handler } = {}
+
+-- Bursts ------------------------------------------------------------------------------------------------------
+
+handlers.Pillar = function(cast, character, _root, aim, context)
+	local p = params(cast)
+	local radius = p.radius or BURST.radius
+	fx(cast, "Telegraph", { position = aim, radius = radius, duration = PILLAR_DELAY })
+	after(PILLAR_DELAY, cast, character, function()
+		local inside = enemies(aim, radius)
+		context.kit.burst(cast, aim, radius)
+		for _, enemy in inside do
+			if p.lift then
+				Status.apply(enemy, "Lifted", cast.player, nil, true)
+			end
+			if p.reveal then
+				Core.reveal(enemy, cast.player)
+			end
+		end
+	end)
+	return true
+end
+
+handlers.Implode = function(cast, character, _root, aim, context)
+	local p = params(cast)
+	local radius = BURST.radius
+	local pull = (cast.options.pull or p.pull or 4) * (1 + Core.mod(cast.player, "displacement"))
+	fx(cast, "Telegraph", { position = aim, radius = radius, duration = IMPLODE_DELAY, pull = true })
+	for _, enemy in enemies(aim, radius + 4) do
+		local enemyRoot = Core.root(enemy)
+		if enemyRoot then
+			local offset = flat(aim - enemyRoot.Position)
+			if Core.isBoss(enemy) then
+				Status.slowFor(enemy, 0.2, 1)
+			elseif offset.Magnitude > 0.1 then
+				displace(enemy, offset.Unit * math.min(pull, offset.Magnitude))
+			end
+		end
+	end
+	after(IMPLODE_DELAY, cast, character, function()
+		local carriers = {}
+		if p.spreadFrom then
+			for _, enemy in enemies(aim, radius) do
+				if Status.has(enemy, p.spreadFrom) then
+					table.insert(carriers, enemy)
+				end
+			end
+		end
+		context.kit.burst(variant(cast, nil, aim, { pull = false, spread = false }), aim, radius)
+		for _, carrier in carriers do
+			local carrierRoot = Core.root(carrier)
+			if carrierRoot and cast.status then
+				for index, other in ReactionEngine.enemiesNear(carrierRoot.Position, 10, carrier) do
+					if index > (cast.options.spread or 2) then
+						break
+					end
+					Status.apply(other, cast.status, cast.player, nil, true)
+				end
+			end
+		end
+	end)
+	return true
+end
+
+handlers.Wave = function(cast, character, root, _aim, context)
+	local center = context.kit.groundBelow(root.Position, character)
+	local wave = variant(cast, nil, center)
+	fx(cast, "Ring", { position = center, radius = WAVE_REACH, duration = WAVE_TIME, grow = true })
+	local passed: { [Model]: boolean } = {}
+	local started = os.clock()
+	task.spawn(function()
+		repeat
+			local progress = math.min((os.clock() - started) / WAVE_TIME, 1)
+			local reach = WAVE_REACH * progress
+			for _, enemy in enemies(center, reach) do
+				if not passed[enemy] then
+					passed[enemy] = true
+					local enemyRoot = Core.root(enemy) :: BasePart
+					-- only the ring's front hits, and only targets standing on the ground when it passes
+					if flat(enemyRoot.Position - center).Magnitude >= reach - WAVE_BAND and grounded(enemy) then
+						Hit.apply(wave, enemy)
+					end
+				end
+			end
+			task.wait(WAVE_STEP)
+		until progress >= 1 or not Core.alive(character)
+	end)
+	Entities.constructReactions(cast.domain, center, WAVE_REACH, cast.player)
+	return true
+end
+
+handlers.Line = function(cast, character, root, aim, context)
+	local p = params(cast)
+	local kit = context.kit
+	local length, width = p.length or 18, p.width or 5
+	local look: Vector3 = kit.flatLook(root, aim)
+	local start = root.Position
+	local finish = start + look * length
+	local steps = if p.travel then math.ceil(length / 3) else 1
+	local segment = length / steps
+	local struck: { [Model]: boolean } = {}
+
+	local function fire()
+		if not p.travel then
+			fx(cast, "Beam", { from = start, to = finish, width = width })
+		end
+		for step = 1, steps do
+			local center = CFrame.lookAt(start, finish) * CFrame.new(0, 0, -segment * (step - 0.5))
+			local parts = workspace:GetPartBoundsInBox(center, Vector3.new(width, 8, segment), kit.overlap)
+			for _, enemy in kit.enemiesInParts(parts) do
+				if not struck[enemy] then
+					struck[enemy] = true
+					Hit.apply(cast, enemy)
+				end
+			end
+			if p.disperse then
+				Entities.disperse(center.Position, width / 2)
+			end
+			Entities.constructReactions(cast.domain, center.Position, segment / 2, cast.player)
+			if p.travel then
+				local ground = kit.groundBelow(center.Position, character)
+				fx(cast, "Blast", { position = ground, radius = width / 2 })
+				task.wait(p.travel / steps)
+			end
+		end
+	end
+
+	if p.delay then
+		-- the aim line: direction is locked now, the rail fires after the delay
+		fx(cast, "Beam", { from = start, to = finish, width = 0.3, duration = p.delay, telegraph = true })
+		after(p.delay, cast, character, fire)
+	else
+		task.spawn(fire)
+	end
+	return true
+end
+
+handlers.Mark = function(cast, character, _root, aim, context)
+	local p = params(cast)
+	local delay = cast.options.delayed or 0.8
+	if not p.target then
+		fx(cast, "Telegraph", { position = aim, radius = BURST.radius, duration = delay })
+		after(delay, cast, character, function()
+			context.kit.burst(Hit.delayed(variant(cast, nil, aim)), aim, BURST.radius)
+		end)
+		return true
+	end
+	local target: Model? = enemies(aim, 8)[1]
+	local targetRoot = Core.root(target)
+	if target == nil or targetRoot == nil then
+		fx(cast, "Ring", { position = aim, radius = 2 }) -- whiff: nothing to mark
+		return true
+	end
+	if cast.status then
+		cast.marked[target] = true
+		Status.apply(target, cast.status, cast.player, Core.debuffBonus[cast.player], false)
+	end
+	fx(cast, "Telegraph", { position = targetRoot.Position, radius = 3, duration = delay, target = target })
+	after(delay, cast, character, function()
+		local victimRoot = Core.root(target)
+		if victimRoot == nil or not Core.alive(target) then
+			return
+		end
+		local facing = victimRoot.CFrame.LookVector
+		local behind = victimRoot.Position - facing * 3
+		fx(cast, "Slash", { origin = behind, direction = facing, range = 4 })
+		Hit.apply(Hit.delayed(variant(cast, nil, behind)), target)
+	end)
+	return true
+end
+
+handlers.Nova = function(cast, character, root, _aim, context)
+	local p = params(cast)
+	local kit = context.kit
+	local center = kit.groundBelow(root.Position, character)
+	local radius = p.radius or NOVA_RADIUS
+	local inside = enemies(center, radius)
+	local bonusStagger = {}
+	for _, enemy in inside do
+		if p.staggerVs and Status.has(enemy, p.staggerVs) then
+			table.insert(bonusStagger, enemy)
+		end
+	end
+	kit.burst(cast, center, radius)
+	for _, enemy in bonusStagger do
+		Core.addStagger(enemy, p.stagger)
+	end
+	if p.flee then
+		for _, enemy in inside do
+			if Players:GetPlayerFromCharacter(enemy) then
+				Status.slowFor(enemy, 0.2, p.flee)
+			else
+				Core.state(enemy).disruptUntil = os.clock() + p.flee -- NPCs lose their target
+			end
+		end
+	end
+	local stamina = cast.options.allyStamina
+	if stamina then
+		for _, ally in kit.allies(center, radius) do
+			local current = ally:GetAttribute("Stamina")
+			if type(current) == "number" then
+				ally:SetAttribute("Stamina", math.min(100, current + stamina))
+			end
+		end
+	end
+	return true
+end
+
+handlers.Silence = function(cast, character, _root, aim, context)
+	local radius = BURST.radius
+	fx(cast, "Telegraph", { position = aim, radius = radius, duration = PILLAR_DELAY })
+	after(PILLAR_DELAY, cast, character, function()
+		local inside = enemies(aim, radius)
+		context.kit.burst(variant(cast, nil, aim), aim, radius)
+		for _, enemy in inside do
+			Core.interrupt(enemy)
+			Status.apply(enemy, "Silenced", cast.player, nil, true)
+		end
+	end)
+	return true
+end
+
+handlers.ChargeBurst = function(cast, character, root, _aim, context)
+	local kit = context.kit
+	if context.phase == "Start" then
+		fx(cast, "Telegraph", {
+			position = kit.groundBelow(root.Position, character),
+			radius = CHARGE_RADIUS[2],
+			duration = 1.5,
+			caster = character,
+			grow = true,
+		})
+	elseif context.phase == "Release" then
+		local hold = context.hold
+		local radius = CHARGE_RADIUS[1] + (CHARGE_RADIUS[2] - CHARGE_RADIUS[1]) * hold
+		local scale = CHARGE_COEF[1] + (CHARGE_COEF[2] - CHARGE_COEF[1]) * hold
+		local center = kit.groundBelow(root.Position, character)
+		-- a full charge is 1.3x the base: the part above 1 goes through the clamped hit bonus
+		kit.burst(Hit.scaled(variant(cast, nil, center), scale), center, radius)
+	end
+	return true
+end
+
+handlers.Leap = function(cast, character, root, aim, context)
+	local kit = context.kit
+	local radius = BURST.radius - 1
+	local offset = flat(aim - root.Position)
+	fx(cast, "Telegraph", { position = aim, radius = radius, duration = LEAP_TIME })
+	if offset.Magnitude > 1 then
+		Net.fire("Combat.Move", cast.player, offset.Unit, offset.Magnitude, LEAP_TIME)
+	end
+	-- The burst lands on the telegraphed point, not where the server sees the caster: the caster's client does
+	-- the leap; the burst lands at the aim point.
+	after(LEAP_TIME + 0.1, cast, character, function() -- at the aim, just after the caster lands on screen
+		kit.burst(variant(cast, nil, aim), aim, radius)
+	end)
+	return true
+end
+
+-- Fields ------------------------------------------------------------------------------------------------------
+
+handlers.Zone = function(cast, character, _root, aim, _context)
+	local p = params(cast)
+	local options = cast.options
+	local radius, life = FIELD.radius, FIELD.life
+	local power = Core.power(cast.player)
+	-- origin = the centre, so a pull option pulls toward the middle of the zone on every tick
+	local zone = variant(cast, nil, aim, { decoy = false, slowProjectiles = p.slowProjectiles or false })
+	local field = Entities.field(zone, aim, radius, life)
+	field.empower = p.empower
+	if options.decoy then
+		Entities.decoy(cast.player, aim + Vector3.new(2, 2.5, 0), life)
+		Entities.decoy(cast.player, aim + Vector3.new(-2, 2.5, 0), life)
+	end
+	if p.regen then
+		field.act = every(1, true, function(entity)
+			local at = entity.part.Position
+			Entities.douse(at, radius)
+			for _, enemy in enemies(at, radius) do
+				Status.consume(enemy, "Scorch")
+			end
+			for _, player in Players:GetPlayers() do
+				local ally = player.Character
+				local allyRoot = Core.root(ally)
+				if ally and allyRoot and (allyRoot.Position - at).Magnitude <= radius then
+					Status.consume(ally, "Scorch")
+					Core.heal(ally, p.regen * power, cast.player)
+				end
+			end
+		end)
+	elseif p.drain then
+		field.act = every(1, true, function(entity)
+			local count = math.min(#enemies(entity.part.Position, radius), 3)
+			if count > 0 and Core.alive(character) then
+				Core.heal(character, p.drain * power * count, cast.player)
+			end
+		end)
+	end
+	if p.detonate then
+		field.onExpire = function(entity)
+			for _, enemy in enemies(entity.part.Position, radius) do
+				local enemyRoot = Core.root(enemy)
+				if enemyRoot and Status.consume(enemy, "Inscribed") then
+					fx(cast, "Blast", { position = enemyRoot.Position, radius = 3 })
+					-- a Reaction hit, so it counts against the reaction damage cap per target
+					Core.damage(
+						enemy,
+						{ source = cast.player, kind = "Reaction", coef = p.detonate, domain = cast.domain }
+					)
+				end
+			end
+		end
+	end
+	return true
+end
+
+handlers.HazardLine = function(cast, _character, root, aim, context)
+	local kit = context.kit
+	local life = FIELD.life
+	local look: Vector3 = kit.flatLook(root, aim)
+	local size = Vector3.new(14, 1, 3) -- across the aim direction
+	local cframe = CFrame.lookAt(aim + Vector3.new(0, 0.5, 0), aim + Vector3.new(0, 0.5, 0) + look)
+	local color = Domains.byId[cast.domain].color
+	local part = Entities.makePart(Enum.PartType.Block, size, cframe, color, 0.4)
+	local line = Entities.spawn("Field", cast.player, part, life, cast.domain, size.X / 2)
+	part:SetAttribute("EntityKind", "HazardLine")
+	local period = 0.5
+	line.act = every(period, true, function()
+		local parts = workspace:GetPartBoundsInBox(cframe, Vector3.new(size.X, 7, size.Z), kit.overlap)
+		local tick = Entities.tickCast(cast, cast.coef / life * period, "Direct")
+		for _, enemy in kit.enemiesInParts(parts) do
+			Hit.apply(tick, enemy)
+		end
+	end)
+	return true
+end
+
+handlers.Storm = function(cast, character, root, aim, context)
+	local kit = context.kit
+	local radius = FIELD.radius - 1
+	local start = kit.groundBelow(root.Position + kit.flatLook(root, aim) * 4, character)
+	local storm = Entities.field(variant(cast, nil, start, { push = false }), start, radius, FIELD.life)
+	local tickCoef = cast.coef / FIELD.life * 0.5
+	storm.part:SetAttribute("EntityKind", "Storm")
+	storm.cast = nil -- it moves: it ticks itself twice a second so a target in its path is always hit
+	local last = os.clock()
+	local strength = 2 * (1 + Core.mod(cast.player, "displacement"))
+	local pull = every(0.5, true, function(entity)
+		local at = entity.part.Position
+		local tick = Entities.tickCast(variant(cast, nil, at, { push = false }), tickCoef, "Direct")
+		for _, enemy in enemies(at, radius + 3) do
+			local enemyRoot = Core.root(enemy)
+			if enemyRoot == nil then
+				continue
+			end
+			local offset = flat(at - enemyRoot.Position)
+			if offset.Magnitude <= radius then
+				Hit.apply(tick, enemy)
+			end
+			if not Core.isBoss(enemy) then -- only light enemies are pulled
+				if offset.Magnitude > 0.1 then
+					displace(enemy, offset.Unit * math.min(strength, offset.Magnitude))
+				end
+			end
+		end
+	end)
+	storm.act = function(entity, now)
+		local offset = flat(aim - entity.part.Position)
+		local travel = math.min(STORM_SPEED * (now - last), offset.Magnitude)
+		last = now
+		if travel > 0.01 then
+			entity.part.CFrame += offset.Unit * travel
+		end
+		pull(entity, now)
+	end
+	return true
+end
+
+handlers.Aura = function(cast, character, root, _aim, context)
+	local kit = context.kit
+	local start = kit.groundBelow(root.Position, character)
+	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, 4)
+	aura.part:SetAttribute("EntityKind", "Aura")
+	aura.act = function(entity)
+		local current = Core.root(character)
+		if current then
+			entity.part.CFrame = entity.part.CFrame.Rotation + kit.groundBelow(current.Position, character)
+		end
+	end
+	return true
+end
+
+handlers.Cloud = function(cast, _character, _root, aim, _context)
+	local p = params(cast)
+	local cloud = Entities.field(cast, aim, p.from or FIELD.radius, FIELD.life)
+	if p.from then
+		cloud.act = function(entity, now)
+			local grown = math.min((now - entity.created) / p.over, 1)
+			local radius = p.from + (p.to - p.from) * grown
+			entity.radius = radius
+			entity.part.Size = Vector3.new(radius * 2, radius * 1.2, radius * 2)
+		end
+	end
+	return true
+end
+
+handlers.Cage = function(cast, _character, _root, aim, _context)
+	-- the floor chills (and freezes Wet enemies through the normal Frost hit); the ring keeps them in
+	local floor = Entities.field(variant(cast, nil, aim), aim, CAGE_RADIUS - 0.5, CAGE_TIME)
+	local color = Domains.byId[cast.domain].color
+	local health = 0.3 * Core.power(cast.player)
+	local width = 2 * CAGE_RADIUS * math.tan(math.pi / CAGE_SEGMENTS) + 0.4
+	for index = 1, CAGE_SEGMENTS do
+		local angle = index / CAGE_SEGMENTS * math.pi * 2
+		local at = aim + Vector3.new(math.cos(angle) * CAGE_RADIUS, 3.5, math.sin(angle) * CAGE_RADIUS)
+		local cframe = CFrame.lookAt(at, Vector3.new(aim.X, at.Y, aim.Z))
+		local part = Entities.makePart(Enum.PartType.Block, Vector3.new(width, 7, 1), cframe, color, 0.3)
+		part.Material = Enum.Material.Glass
+		part.CanCollide = true
+		Entities.spawn("Segment", cast.player, part, CAGE_TIME, cast.domain, 0, health)
+	end
+	floor.part:SetAttribute("EntityKind", "Cage")
+	fx(cast, "Ring", { position = aim, radius = CAGE_RADIUS, duration = CAGE_TIME })
+	return true
+end
+
+-- Constructs --------------------------------------------------------------------------------------------------
+
+handlers.Wall = function(cast, character, root, aim, context)
+	local p = params(cast)
+	local kit = context.kit
+	local look: Vector3 = kit.flatLook(root, aim)
+	local tooClose = flat(aim - root.Position).Magnitude < 4
+	local position = if cast.options.follow or tooClose
+		then kit.groundBelow(root.Position + look * 6, character)
+		else aim
+	local wall =
+		Entities.wall(cast, position, flat(root.Position - aim), WALL.magnitude * Core.power(cast.player), WALL.life)
+	if p.rise then
+		-- rises out of the ground and launches whoever stands there
+		local final = wall.part.CFrame
+		wall.part.CFrame = final - Vector3.new(0, wall.part.Size.Y, 0)
+		TweenService:Create(wall.part, TweenInfo.new(0.25), { CFrame = final }):Play()
+		for _, enemy in enemies(position, 5) do
+			Status.apply(enemy, "Lifted", cast.player, nil, true)
+		end
+		fx(cast, "Blast", { position = position, radius = 5 })
+	end
+	if p.spikes then
+		wall.onTouch = function(_, enemy)
+			Hit.apply(Entities.tickCast(cast, p.spikes, "Direct"), enemy)
+		end
+	end
+	if p.reflect then
+		wall.projectiles = "Reflect"
+	end
+	return true
+end
+
+local function summon(cast: Cast, _character: Model, _root: BasePart, aim: Vector3, context: any): boolean
+	local p = params(cast)
+	local options = cast.options
+	local kind = p.summon or options.summon or "Melee"
+	local entity = Entities.summon(cast, aim, kind, options.slots or 1, p.life or SUMMON.life)
+	entity.prefer = p.prefer
+	entity.living = options.living == true
+	if p.heal then
+		local power = Core.power(cast.player)
+		entity.act = every(1, true, function(self)
+			for _, ally in context.kit.allies(self.part.Position, 10) do
+				Core.heal(ally, p.heal * power, cast.player)
+			end
+		end)
+	end
+	return true
+end
+
+handlers.Minion = summon
+handlers.Turret = summon
+handlers.Healer = summon
+handlers.Decoy = summon
+
+handlers.Clone = function(cast, character, root, aim, context)
+	local kit = context.kit
+	local color = Domains.byId[cast.domain].color
+	if cast.domain == "Time" then
+		-- Afterimage: an image stays where the caster stood and strikes the aim point 1 s later at half power
+		-- ponytail: fixed half-power burst, not a copy of the next technique (needs a cast hook in Combat/init)
+		local at = root.Position
+		local part = Entities.makePart(Enum.PartType.Block, Vector3.new(2, 5, 1), root.CFrame, color, 0.5)
+		part.Material = Enum.Material.ForceField
+		Entities.spawn("Image", cast.player, part, 1.2, cast.domain, 0)
+		fx(cast, "Telegraph", { position = aim, radius = BURST.radius, duration = 1 })
+		after(1, cast, character, function()
+			fx(cast, "Beam", { from = at, to = aim })
+			kit.burst(Hit.delayed(variant(cast, BURST.magnitude * 0.5, at)), aim, BURST.radius)
+		end)
+		return true
+	end
+	-- False Horizon: a clone beside the caster that enemies target; it shoots the nearest enemy
+	-- ponytail: fires its own 0.3 bolts instead of copying the owner's casts (needs a cast hook in Combat/init)
+	local side = kit.groundBelow(root.Position + root.CFrame.RightVector * 4, character)
+	local clone = Entities.decoy(cast.player, side + Vector3.new(0, 2.5, 0), 4)
+	clone.act = every(CLONE_PERIOD, false, function(entity)
+		local from = entity.part.Position
+		local targetRoot = Core.root(enemies(from, 35)[1])
+		if targetRoot then
+			Projectiles.fire(
+				from,
+				targetRoot.Position - from,
+				Frames.BOLT_SPEED,
+				35,
+				1,
+				0,
+				color,
+				{ domain = cast.domain, technique = cast.technique.id },
+				function(target)
+					Hit.apply(Entities.tickCast(cast, CLONE_COEF, "Summon"), target)
+				end,
+				nil,
+				cast.player
+			)
+		end
+	end)
+	return true
+end
+
+handlers.Mine = function(cast, _character, root, aim, context)
+	local p = params(cast)
+	if not p.line then
+		local mine = Entities.trap(cast, aim, TRAP.radius, TRAP.life)
+		if p.hidden then
+			-- small and dark: hard to spot from a distance (per-client hiding is a client job)
+			mine.part.Size = Vector3.new(0.2, 2.4, 2.4)
+			mine.part.Color = Color3.fromRGB(35, 40, 55)
+			mine.part.Material = Enum.Material.SmoothPlastic
+			mine.part.Transparency = 0.7
+		end
+		return true
+	end
+	-- Tripwire: a line across the aim direction; the first enemy to cross is hit and rooted
+	local kit = context.kit
+	local look: Vector3 = kit.flatLook(root, aim)
+	local cframe = CFrame.lookAt(aim + Vector3.new(0, 0.4, 0), aim + Vector3.new(0, 0.4, 0) + look)
+	local color = Domains.byId[cast.domain].color
+	local part = Entities.makePart(Enum.PartType.Block, Vector3.new(p.line, 0.2, 0.3), cframe, color, 0.3)
+	local wire = Entities.spawn("Trap", cast.player, part, TRAP.life, cast.domain, p.line / 2)
+	part:SetAttribute("EntityKind", "Tripwire")
+	wire.act = function(entity, now)
+		local parts = workspace:GetPartBoundsInBox(cframe, Vector3.new(p.line, 6, 3), kit.overlap)
+		local victim: Model? = kit.enemiesInParts(parts)[1]
+		if victim == nil then
+			return
+		end
+		local victimRoot = Core.root(victim) :: BasePart
+		fx(cast, "Blast", { position = victimRoot.Position, radius = 3 })
+		Hit.apply(Entities.tickCast(cast, cast.coef, "Direct"), victim)
+		if Core.isBoss(victim) then
+			Core.addStagger(victim, 15)
+		else
+			local state = Core.state(victim)
+			local rootTime = if Players:GetPlayerFromCharacter(victim) then PLAYER_ROOT else p.root
+			state.rootUntil = math.max(state.rootUntil, now + rootTime)
+		end
+		Entities.remove(entity)
+	end
+	return true
+end
+
+handlers.TetherTrap = function(cast, _character, _root, aim, _context)
+	local color = Domains.byId[cast.domain].color
+	local part = Entities.disc(aim + Vector3.new(0, 0.2, 0), TRAP.radius, color, 0.3)
+	local snare = Entities.spawn("Trap", cast.player, part, TRAP.life, cast.domain, TRAP.radius)
+	part:SetAttribute("EntityKind", "Snare")
+	local victim: Model? = nil
+	local nextPull = 0
+	snare.act = function(entity, now)
+		local at = entity.part.Position
+		if victim == nil then
+			local caught = enemies(at, TRAP.radius)[1]
+			local caughtRoot = Core.root(caught)
+			if caught and caughtRoot then
+				victim = caught
+				entity.expiry = now + TETHER_TIME
+				fx(cast, "Beam", { from = at, to = caughtRoot.Position, duration = TETHER_TIME, target = caught })
+				Hit.apply(Entities.tickCast(cast, cast.coef, "Direct"), caught)
+			end
+			return
+		end
+		local victimRoot = Core.root(victim)
+		if victimRoot == nil or not Core.alive(victim) then
+			Entities.remove(entity)
+			return
+		end
+		local offset = flat(victimRoot.Position - at)
+		if offset.Magnitude > TETHER_RANGE and now >= nextPull then
+			nextPull = now + 0.25
+			displace(victim, -offset.Unit * (offset.Magnitude - TETHER_RANGE + 1))
+		end
+	end
+	return true
+end
+
+handlers.Node = function(cast, _character, _root, aim, context)
+	local color = Domains.byId[cast.domain].color
+	local at = aim + Vector3.new(0, 1.5, 0)
+	local part = Entities.makePart(Enum.PartType.Ball, Vector3.new(2, 2, 2), CFrame.new(at), color, 0)
+	local health = 0.5 * Core.power(cast.player)
+	local node = Entities.spawn("Trap", cast.player, part, TRAP.life, cast.domain, TETHER_RANGE, health)
+	part:SetAttribute("EntityKind", "Node")
+	node.act = every(1, false, function()
+		local target = enemies(at, TETHER_RANGE)[1]
+		local targetRoot = Core.root(target)
+		if target and targetRoot then
+			fx(cast, "Beam", { from = at, to = targetRoot.Position })
+			local zap = Entities.tickCast(cast, 0.2, "Direct")
+			Hit.apply(zap, target)
+			context.kit.chain(zap, target, cast.options.chain or 0)
+		end
+	end)
+	return true
+end
+
+return handlers

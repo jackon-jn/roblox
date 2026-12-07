@@ -171,9 +171,7 @@ local provider: Provider = {
 		local now = os.clock()
 		local bonus = 0
 		local character = player.Character
-		local humanoid = Core.humanoid(character)
-		local airborne = Status.has(target, "Lifted")
-			or (humanoid ~= nil and humanoid.FloorMaterial == Enum.Material.Air)
+		local airborne = Status.has(target, "Lifted") or (character ~= nil and Core.airborne(character))
 		local targetRoot = Core.root(target)
 		local behind = hit.position ~= nil
 			and targetRoot ~= nil

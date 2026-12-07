@@ -1,0 +1,339 @@
+{
+ "defaults": {
+  "None": [],
+  "Celestial": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Infernal": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Sylvan": [
+   "Sylvan.LeafCirclet"
+  ],
+  "Verdant": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Crimson": [
+   "Crimson.Cape"
+  ],
+  "Draconic": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail"
+  ],
+  "Spectral": [
+   "Spectral.Shroud"
+  ],
+  "Cosmic": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ]
+ },
+ "family": {
+  "Unbound": "None",
+  "Angel": "Celestial",
+  "Archangel": "Celestial",
+  "Cherubim": "Celestial",
+  "Seraphim": "Celestial",
+  "Valkyrie": "Celestial",
+  "Divine": "Celestial",
+  "Oracle": "Celestial",
+  "Demon": "Infernal",
+  "Archdemon": "Infernal",
+  "Incubus": "Infernal",
+  "Abyssal": "Infernal",
+  "Hellborn": "Infernal",
+  "Nightmare": "Infernal",
+  "Maleficar": "Infernal",
+  "Elf": "Sylvan",
+  "HighElf": "Sylvan",
+  "DarkElf": "Sylvan",
+  "AetherElf": "Sylvan",
+  "Fae": "Sylvan",
+  "Drow": "Sylvan",
+  "Moonborn": "Sylvan",
+  "Druid": "Verdant",
+  "Archdruid": "Verdant",
+  "Shaman": "Verdant",
+  "Dryad": "Verdant",
+  "Worldroot": "Verdant",
+  "Therian": "Verdant",
+  "Myconid": "Verdant",
+  "Vampire": "Crimson",
+  "Bloodlord": "Crimson",
+  "Nosferatu": "Crimson",
+  "Sanguinar": "Crimson",
+  "Immortal": "Crimson",
+  "Nightstalker": "Crimson",
+  "Hemophage": "Crimson",
+  "Dragonkin": "Draconic",
+  "Drake": "Draconic",
+  "Wyvern": "Draconic",
+  "Dragonlord": "Draconic",
+  "Leviathan": "Draconic",
+  "Phoenix": "Draconic",
+  "Stormwyrm": "Draconic",
+  "Wraith": "Spectral",
+  "Revenant": "Spectral",
+  "Eidolon": "Spectral",
+  "Lich": "Spectral",
+  "Reaper": "Spectral",
+  "Poltergeist": "Spectral",
+  "Soulweaver": "Spectral",
+  "Voidborn": "Cosmic",
+  "Astral": "Cosmic",
+  "Riftborn": "Cosmic",
+  "Aeon": "Cosmic",
+  "CelestialStar": "Cosmic",
+  "Eldritch": "Cosmic",
+  "Paradox": "Cosmic",
+  "FallenSeraphim": "Convergent",
+  "Blightweaver": "Convergent",
+  "CrimsonReaper": "Convergent",
+  "AstralPhoenix": "Convergent",
+  "EternalMonarch": "Convergent",
+  "VoidDragon": "Convergent",
+  "Eclipse": "Convergent",
+  "Chronowarden": "Convergent"
+ },
+ "extras": {
+  "Unbound": [],
+  "Angel": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Archangel": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Cherubim": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Seraphim": [
+   "Celestial.SeraphWings",
+   "Celestial.Halo"
+  ],
+  "Valkyrie": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Divine": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Oracle": [
+   "Celestial.Wings",
+   "Celestial.Halo"
+  ],
+  "Demon": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Archdemon": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Incubus": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Abyssal": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Hellborn": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Nightmare": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Maleficar": [
+   "Infernal.BatWings",
+   "Infernal.Tail"
+  ],
+  "Elf": [
+   "Sylvan.LeafCirclet"
+  ],
+  "HighElf": [
+   "Sylvan.LeafCirclet"
+  ],
+  "DarkElf": [
+   "Sylvan.LeafCirclet"
+  ],
+  "AetherElf": [
+   "Sylvan.LeafCirclet"
+  ],
+  "Fae": [
+   "Sylvan.LeafCirclet",
+   "Sylvan.FaeWings"
+  ],
+  "Drow": [
+   "Sylvan.LeafCirclet"
+  ],
+  "Moonborn": [
+   "Sylvan.LeafCirclet"
+  ],
+  "Druid": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Archdruid": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Shaman": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Dryad": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Worldroot": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Therian": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Myconid": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "Vampire": [
+   "Crimson.Cape"
+  ],
+  "Bloodlord": [
+   "Crimson.Cape"
+  ],
+  "Nosferatu": [
+   "Crimson.BatWings"
+  ],
+  "Sanguinar": [
+   "Crimson.BatWings"
+  ],
+  "Immortal": [
+   "Crimson.Cape"
+  ],
+  "Nightstalker": [
+   "Crimson.BatWings"
+  ],
+  "Hemophage": [
+   "Crimson.Cape"
+  ],
+  "Dragonkin": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail"
+  ],
+  "Drake": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail"
+  ],
+  "Wyvern": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail"
+  ],
+  "Dragonlord": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail"
+  ],
+  "Leviathan": [
+   "Draconic.DragonTail"
+  ],
+  "Phoenix": [
+   "Draconic.PhoenixWings"
+  ],
+  "Stormwyrm": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail"
+  ],
+  "Wraith": [
+   "Spectral.Shroud"
+  ],
+  "Revenant": [
+   "Spectral.Shroud"
+  ],
+  "Eidolon": [
+   "Spectral.Shroud"
+  ],
+  "Lich": [
+   "Spectral.LichCrown"
+  ],
+  "Reaper": [
+   "Spectral.Shroud"
+  ],
+  "Poltergeist": [
+   "Spectral.Shroud"
+  ],
+  "Soulweaver": [
+   "Spectral.Shroud"
+  ],
+  "Voidborn": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "Astral": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "Riftborn": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "Aeon": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "CelestialStar": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "Eldritch": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "Paradox": [
+   "Cosmic.StarShards",
+   "Cosmic.LightCrown"
+  ],
+  "FallenSeraphim": [
+   "Infernal.BatWings",
+   "Celestial.Halo"
+  ],
+  "Blightweaver": [
+   "Verdant.Antlers",
+   "Verdant.ShoulderVines"
+  ],
+  "CrimsonReaper": [
+   "Crimson.BatWings",
+   "Spectral.Shroud"
+  ],
+  "AstralPhoenix": [
+   "Draconic.PhoenixWings",
+   "Cosmic.LightCrown"
+  ],
+  "EternalMonarch": [
+   "Crimson.Cape",
+   "Spectral.LichCrown"
+  ],
+  "VoidDragon": [
+   "Draconic.DragonWings",
+   "Draconic.DragonTail",
+   "Cosmic.LightCrown"
+  ],
+  "Eclipse": [
+   "Sylvan.LeafCirclet",
+   "Infernal.BatWings"
+  ],
+  "Chronowarden": [
+   "Cosmic.StarShards",
+   "Verdant.Antlers"
+  ]
+ }
+}

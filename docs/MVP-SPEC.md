@@ -28,8 +28,9 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 |---|---|---|---|
 | `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; first choice any time; later changes only in the test build (`TEST_MODE` in Avatar) and out of combat | 1 |
 | `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
-| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot. Cooldowns belong to the technique, so re-slotting never resets one | 10 |
+| `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot; at most 2 movement techniques (`Mechanics.MAX_MOVE`); refused in combat, mid-cast, mid-hold or while the slot's recast window is open. Cooldowns belong to the technique, so re-slotting never resets one | 10 |
 | `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight | 15 |
+| `Combat.Release` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3. Ends a Hold technique's charge (key up); the server clamps the hold to the mechanic's `maxHold` and fires anyway at the limit | 15 |
 | `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; 0.65 s recovery | 5 |
 | `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; can act (not frozen or staggered); 20 stamina; 0.6 s lockout | 3 |
 
@@ -43,9 +44,11 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Combat.Fx` | `fx: table` (below) | transient visual effect, all clients |
 | `Combat.Popup` | `position: Vector3, text: string, color: Color3` | floating text: damage, heals, reaction names |
 | `Combat.Notice` | `text: string` | short message to one player ("Not enough energy") |
+| `Combat.Recast` | `slot: number, seconds: number` | a press-again window opened on that slot for `seconds` (0 = closed); the HUD shows it instead of the cooldown |
+| `Combat.Reaction` | `{name: string, position: Vector3, caster: number (UserId, 0 = none), target: Model?}` | a reaction (combo) fired: all clients draw its effect and label; the caster and the hit player also see the big banner. `name` matches `Abilities/Reactions` `byName` |
 
-`Combat.Fx` tables (`color: Color3` on all):
-`{kind="Bolt", id, origin, direction, speed, range, size}`, `{kind="BoltEnd", id}`, `{kind="Slash", origin, direction, range}`, `{kind="Telegraph", position, radius, duration}`, `{kind="Blast", position, radius}`, `{kind="Beam", from, to}`, `{kind="Ring", position, radius}`.
+`Combat.Fx` tables (`color: Color3` on all; optional tags `domain` (domain id, or "Basic"), `technique` (technique id) and `reaction` (reaction id) pick the effect style):
+`{kind="Bolt", id, origin, direction, speed, range, size}`, `{kind="BoltEnd", id}`, `{kind="Slash", origin, direction, range}`, `{kind="Telegraph", position, radius, duration}`, `{kind="Blast", position, radius}`, `{kind="Beam", from, to}`, `{kind="Ring", position, radius}`. `{kind="Cast", caster: Model, frame, windup, point}` (windup tell, sent when a cast starts). `{kind="Hit", target: Model, attacker: Model?, position, crit, heavy}` (impact feel, every non-DoT hit).
 Persistent things (fields, walls, traps, summons, decoys, gates) are real server parts in `workspace.CombatEntities`, so every client sees them without extra messages.
 
 ### Replicated state (attributes, read-only for clients)
@@ -53,6 +56,8 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 - Player: `Body`, `Affinity`, `Loadout` (`"id|id|id|id"`, empty slots are `""`), `InCombat` (bool).
 - Character and enemy models: `Energy`, `Stamina` (players), `Shield`, `Stagger` (0-100), `Statuses` (comma list of status ids, then affinity marks prefixed `~`, e.g. `"Wet,Scorch,~BloodMark"`), `Concealed` (bool).
 - Enemy models carry the CollectionService tag `Enemy`; bosses have attribute `IsBoss = true`.
+- Combat entity parts (`workspace.CombatEntities`): `Domain`, `EntityKind`, `OwnerId`; summons also `Summon` (Melee / Ranged / Shield / Repair / Decoy / Turret / Plant); Orbit Guard stones `OrbitIndex`, `OrbitCount` (welded to the caster, the client animates the orbit); the caster carries `OrbitStones` (stones left), `Blocking`, `Phasing`.
+- `Combat.Fx` Slash for Steel Rend carries `step` (1-3). Technique option `hpCost` (fraction of max HP) replaces the energy cost.
 
 ### World tags read by code
 
@@ -71,4 +76,4 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 
 ### Combat rules used by the server (from the GDD)
 
-Power 100, player max HP 600 (test value). Changing affinity re-dresses the living character in place (no respawn, no refill). An interrupted windup refunds 50% of the energy. The default Roblox health regen script is removed; regen comes only from affinity stats. Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.
+Techniques run by their mechanic (`Abilities/Mechanics`: windup, recovery, input Tap / Hold / Recast); a Recast press inside the window is free; Silenced blocks casting, Sealed blocks movement techniques. Controls (PC): Q E R F cast slots 1-4 (hold the key for Hold techniques), Shift dodge, click basic attack, T Test panel; Roblox Shift Lock is rebound to Ctrl. Power 100, player max HP 600 (test value). Changing affinity re-dresses the living character in place (no respawn, no refill). An interrupted windup refunds 50% of the energy. The default Roblox health regen script is removed; regen comes only from affinity stats. Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.

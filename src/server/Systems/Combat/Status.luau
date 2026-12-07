@@ -67,6 +67,9 @@ end
 --[[
 	Applies a domain status. A new application refreshes the timer (8 s maximum) and adds a stack where allowed.
 ]]
+-- hard controls are shorter on players (GDD PvP rule)
+local PVP_DURATION: { [string]: number } = { Silenced = 0.6, Sealed = 1.5, Blinded = 0.4 }
+
 function Status.apply(target: Model, id: string, owner: Player?, durationBonus: number?, noReact: boolean?)
 	local data = StatusData.byId[id]
 	if data == nil or not Core.alive(target) then
@@ -74,7 +77,15 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 	end
 	local state = Core.state(target)
 	local now = os.clock()
-	local duration = math.min(data.duration * (1 + (durationBonus or 0)), StatusData.MAX_DURATION)
+	local modifiers = Core.resonance(owner)
+	local extra = ((modifiers.statusSeconds or {})[id] or 0)
+		+ Core.mod(owner, "allStatusSeconds")
+		+ (if data.kind == "Mark" then Core.mod(owner, "markSeconds") else 0)
+	local duration = math.min(data.duration * (1 + (durationBonus or 0)) + extra, StatusData.MAX_DURATION)
+	local pvp = PVP_DURATION[id]
+	if pvp and Players:GetPlayerFromCharacter(target) then
+		duration = math.min(duration, pvp)
+	end
 	local record = state.statuses[id]
 	if record and record.expiry > now then
 		record.expiry = math.min(math.max(record.expiry, now + duration), now + StatusData.MAX_DURATION)
@@ -90,7 +101,10 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 		if Core.isBoss(target) then
 			Core.addStagger(target, 15)
 		else
-			local rootTime = if Players:GetPlayerFromCharacter(target) then 0.3 else data.root
+			-- players keep the PvP 0.3 s root; class bonuses only lengthen roots on NPCs
+			local rootTime = if Players:GetPlayerFromCharacter(target)
+				then 0.3
+				else data.root + Core.mod(owner, "rootSeconds")
 			state.rootUntil = math.max(state.rootUntil, now + rootTime)
 		end
 	end
@@ -167,6 +181,17 @@ function Status.cleanseOne(target: Model): boolean
 	return false
 end
 
+-- The caster slows itself (channel beam, hold block, armor): applied after the PvP slow cap. Each source has
+-- its own `key`; the strongest active one counts. Call with duration 0 to end that source's slow early.
+function Status.selfSlow(target: Model, amount: number, duration: number, key: string)
+	local slows = Core.state(target).selfSlows
+	if duration > 0 then
+		slows[key] = { amount = math.clamp(amount, 0, 0.9), expires = os.clock() + duration }
+	else
+		slows[key] = nil
+	end
+end
+
 function Status.slowFor(target: Model, amount: number, duration: number)
 	local state = Core.state(target)
 	local now = os.clock()
@@ -188,7 +213,13 @@ end
 function Status.shove(target: Model, displacement: Vector3)
 	local root = Core.root(target)
 	local magnitude = displacement.Magnitude
-	if root == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) or not (magnitude >= 0.1) then
+	if
+		root == nil
+		or Core.isBoss(target)
+		or Core.armored(target)
+		or Players:GetPlayerFromCharacter(target)
+		or not (magnitude >= 0.1)
+	then
 		return
 	end
 	local duration = 0.2
@@ -221,16 +252,27 @@ local function walkSpeed(target: Model, state: Core.ModelState, now: number): nu
 		return 0
 	end
 	local slow = if now < state.slowExtraUntil then state.slowExtra else 0
-	for id in state.statuses do
+	for id, record in state.statuses do
 		local data = StatusData.byId[id]
 		if data and data.slow then
-			slow = math.max(slow, data.slow)
+			local extra = (Core.resonance(record.owner).statusSlow or {})[id] or 0 -- class bonus of whoever applied it
+			slow = math.max(slow, data.slow + extra)
 		end
 	end
 	local cap = if Players:GetPlayerFromCharacter(target) then 0.2 else MAX_SLOW
 	local boost = if now < state.speedBoostUntil then math.min(state.speedBoost, MAX_SPEED_BONUS) else 0
-	return baseSpeed(target) * (1 - math.min(slow, cap)) * (1 + boost)
+	local own = 0
+	for key, record in state.selfSlows do
+		if now < record.expires then
+			own = math.max(own, record.amount)
+		else
+			state.selfSlows[key] = nil
+		end
+	end
+	return baseSpeed(target) * (1 - math.min(slow, cap)) * (1 + boost) * (1 - own)
 end
+
+local DEFAULT_JUMP_HEIGHT = 7.2
 
 local function tickModel(target: Model, state: Core.ModelState, now: number)
 	local changed = false
@@ -259,7 +301,10 @@ local function tickModel(target: Model, state: Core.ModelState, now: number)
 				Core.damage(target, {
 					source = record.owner,
 					kind = "Dot",
-					coef = data.dot * record.stacks / data.duration,
+					coef = data.dot
+						* record.stacks
+						/ data.duration
+						* (1 + ((Core.resonance(record.owner).dot or {})[id] or 0)),
 					domain = id,
 				})
 			end
@@ -275,6 +320,11 @@ local function tickModel(target: Model, state: Core.ModelState, now: number)
 		local speed = walkSpeed(target, state, now)
 		if math.abs(humanoid.WalkSpeed - speed) > 0.05 then
 			humanoid.WalkSpeed = speed
+		end
+		-- Weighted: cannot jump (Mass Bolt)
+		local jump = if state.statuses.Weighted then 0 else DEFAULT_JUMP_HEIGHT
+		if humanoid.JumpHeight ~= jump then
+			humanoid.JumpHeight = jump
 		end
 	end
 end

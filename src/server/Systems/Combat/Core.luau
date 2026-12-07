@@ -36,6 +36,12 @@ export type ModelState = {
 	dodgeUntil: number,
 	nextDot: number,
 	lastAttacker: Player?,
+	armors: { [string]: number }, -- super armor (no stagger, no knockback) per source: key -> end time
+	castTax: number, -- extra windup on this model's next casts (Stasis from Delay Dart)
+	castTaxUntil: number,
+	-- the caster's own slows while channelling, blocking or armored (not capped like enemy slows), per source
+	selfSlows: { [string]: { amount: number, expires: number } },
+	ambushUntil: number, -- Illusion Devoted: the next hit before this time is an ambush (stealth or decoy swap)
 }
 
 export type Hit = {
@@ -189,6 +195,11 @@ function Core.state(model: Model): ModelState
 		dodgeUntil = 0,
 		nextDot = 0,
 		lastAttacker = nil,
+		armors = {},
+		castTax = 0,
+		castTaxUntil = 0,
+		selfSlows = {},
+		ambushUntil = 0,
 	}
 	Core.states[model] = created
 	model.Destroying:Once(function()
@@ -250,6 +261,115 @@ function Core.modelFromPart(part: BasePart): Model?
 	return nil
 end
 
+--[[
+	Defensive mechanics (parry, block, absorb, death-defy...) register here. Each hook sees every damaging hit on a
+	target before shields and returns the amount that still goes through (0 = negated). `floor` is the least the
+	hit may be reduced to: defense, affinity mitigation and every hook reduction share the one MAX_MITIGATION
+	budget, so a hook that reduces must end with math.max(amount, floor). Hooks must be cheap and must not deal
+	damage themselves inline (use task.defer), so damage never recurses.
+]]
+-- Class bonus modifiers per player (Shared.Abilities.Resonance), set by Combat when the loadout changes.
+Core.resonances = {} :: { [Player]: { [string]: any } }
+
+local EMPTY_MODIFIERS = table.freeze({})
+
+function Core.resonance(player: Player?): { [string]: any }
+	return (if player then Core.resonances[player] else nil) or EMPTY_MODIFIERS
+end
+
+-- A numeric modifier, 0 when absent.
+function Core.mod(player: Player?, key: string): number
+	local value = Core.resonance(player)[key]
+	return if type(value) == "number" then value else 0
+end
+
+-- True if the player's class bonuses include this named perk (Resonance `perk`).
+function Core.perk(player: Player?, name: string): boolean
+	local perks = Core.resonance(player).perks
+	return perks ~= nil and perks[name] == true
+end
+
+-- Class-bonus perks that need other Combat modules register here (Combat/init): after a heal with a source,
+-- and after a takedown. They run deferred, so a heal or hit inside one never recurses into its caller.
+Core.healHooks = {} :: { (target: Model, gained: number, source: Player) -> () }
+Core.takedownHooks = {} :: { (source: Player, target: Model) -> () }
+
+local BASE_REVEAL = 3 -- seconds a reveal lasts when the technique gives no time of its own
+
+--[[
+	Reveals a target: `Revealed` is when, `RevealedUntil` (server time) is how long. Light Attuned adds time.
+]]
+function Core.reveal(target: Model, owner: Player?, seconds: number?)
+	target:SetAttribute("Revealed", os.clock())
+	local untilTime = workspace:GetServerTimeNow() + (seconds or BASE_REVEAL) + Core.mod(owner, "revealSeconds")
+	local current = target:GetAttribute("RevealedUntil")
+	target:SetAttribute("RevealedUntil", if type(current) == "number" then math.max(current, untilTime) else untilTime)
+end
+
+Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?, floor: number) -> number }
+
+-- Casts in their windup, by caster. Interrupting one cancels it (no refund) before it fires.
+Core.pendingCasts = {} :: { [Model]: { cancelled: boolean, technique: string } }
+
+function Core.interrupt(model: Model): boolean
+	local pending = Core.pendingCasts[model]
+	if pending == nil or pending.cancelled then
+		return false
+	end
+	pending.cancelled = true
+	Core.pendingCasts[model] = nil
+	local player = Players:GetPlayerFromCharacter(model)
+	if player then
+		Core.notice(player, "Interrupted")
+	end
+	local root = Core.root(model)
+	if root then
+		Core.popup(root.Position + Vector3.new(0, 2, 0), "Interrupted", Color3.fromRGB(240, 120, 220))
+	end
+	return true
+end
+
+function Core.armored(model: Model): boolean
+	local state = Core.states[model]
+	if state then
+		local now = os.clock()
+		for _, expires in state.armors do
+			if now < expires then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Super armor from one source (`key`) until `expires` (os.clock time); 0 ends that source's armor only.
+function Core.setArmor(model: Model, key: string, expires: number)
+	local armors = Core.state(model).armors
+	if expires > os.clock() then
+		armors[key] = expires
+	else
+		armors[key] = nil
+	end
+end
+
+local airParams = RaycastParams.new()
+airParams.FilterType = Enum.RaycastFilterType.Exclude
+local AIR_GAP = 3.5 -- studs of empty space under the feet that count as off the ground
+
+--[[
+	True if a model is off the ground, by a server raycast under its feet. Humanoid.FloorMaterial is not used: for
+	a player's character it is simulated on that player's client and is not reliable on the server.
+]]
+function Core.airborne(model: Model): boolean
+	local humanoid, root = Core.humanoid(model), Core.root(model)
+	if humanoid == nil or root == nil then
+		return false
+	end
+	airParams.FilterDescendantsInstances = { model, Core.entityFolder, Core.enemyFolder }
+	local reach = root.Size.Y / 2 + humanoid.HipHeight + AIR_GAP
+	return workspace:Raycast(root.Position, Vector3.new(0, -reach, 0), airParams) == nil
+end
+
 function Core.popup(position: Vector3, text: string, color: Color3)
 	Net.fireAll("Combat.Popup", position, text, color)
 end
@@ -260,6 +380,16 @@ end
 
 function Core.fx(fx: { [string]: any })
 	Net.fireAll("Combat.Fx", fx)
+end
+
+-- A reaction (combo) fired: every client draws it; the caster and the hit player also get the big banner.
+function Core.reaction(position: Vector3, name: string, caster: Player?, target: Model?)
+	Net.fireAll("Combat.Reaction", {
+		name = name,
+		position = position,
+		caster = if caster then caster.UserId else 0,
+		target = target,
+	})
 end
 
 local function markCombat(model: Model?)
@@ -314,14 +444,14 @@ end
 --[[
 	Heals a model, applying healing bonuses and healing reduction. Returns the health actually restored.
 ]]
-function Core.heal(target: Model, amount: number, _source: Player?): number
+function Core.heal(target: Model, amount: number, source: Player?): number
 	local humanoid = Core.humanoid(target)
 	if humanoid == nil or humanoid.Health <= 0 or amount <= 0 then
 		return 0
 	end
 	local state = Core.state(target)
 	local targetPlayer = Players:GetPlayerFromCharacter(target)
-	local scaled = amount * (1 + Core.statsOf(targetPlayer).healing)
+	local scaled = amount * (1 + Core.statsOf(targetPlayer).healing + Core.mod(source, "healing"))
 	if os.clock() < state.healCutUntil then
 		scaled *= 1 - state.healCut
 	end
@@ -336,6 +466,11 @@ function Core.heal(target: Model, amount: number, _source: Player?): number
 	end
 	if targetPlayer then
 		Core.provider.onHealed(targetPlayer, gained)
+	end
+	if source then
+		for _, hook in Core.healHooks do
+			task.defer(hook, target, gained, source)
+		end
 	end
 	return gained
 end
@@ -397,8 +532,12 @@ function Core.damage(target: Model, hit: Hit): number
 	local amount = hit.flat or (hit.coef or 0) * Core.power(source)
 
 	if source and (hit.kind == "Direct" or hit.kind == "Basic" or hit.kind == "Summon") then
-		local bonus =
-			math.clamp((hit.bonus or 0) + Core.provider.outgoing(source, target, hit), -0.5, Core.MAX_OUTGOING_BONUS)
+		local raw = (hit.bonus or 0) + Core.provider.outgoing(source, target, hit)
+		local airborne = Core.mod(source, "airborne") -- Wind Devoted: direct hits while off the ground
+		if airborne > 0 and hit.kind == "Direct" and source.Character and Core.airborne(source.Character) then
+			raw += airborne
+		end
+		local bonus = math.clamp(raw, -0.5, Core.MAX_OUTGOING_BONUS)
 		amount *= 1 + bonus
 		if hit.kind ~= "Summon" and math.random() < Core.BASE_CRIT + Core.statsOf(source).crit then
 			amount *= Core.CRIT_MULT
@@ -412,6 +551,8 @@ function Core.damage(target: Model, hit: Hit): number
 		amount = reactionAllowance(state, source, amount)
 	end
 
+	-- one mitigation budget: defense, affinity mitigation and the defensive hooks together take off at most 60%
+	local floor = amount * (1 - Core.MAX_MITIGATION)
 	local targetPlayer = Players:GetPlayerFromCharacter(target)
 	if targetPlayer then
 		local mitigation, evaded = Core.provider.incoming(targetPlayer, hit)
@@ -430,6 +571,15 @@ function Core.damage(target: Model, hit: Hit): number
 		end
 		local total = math.clamp(Core.statsOf(targetPlayer).defense + mitigation, 0, Core.MAX_MITIGATION)
 		amount *= 1 - total
+	end
+
+	for _, hook in Core.incomingHooks do
+		amount = hook(target, hit, amount, attacker, floor)
+		if amount <= 0 then
+			markCombat(target)
+			markCombat(attacker)
+			return 0
+		end
 	end
 
 	amount = absorbWithShield(target, state, amount)
@@ -453,6 +603,19 @@ function Core.damage(target: Model, hit: Hit): number
 	if root and amount >= 1 then
 		local text = if hit.crit then `{math.floor(amount)}!` else tostring(math.floor(amount))
 		Core.popup(root.Position, text, DAMAGE_COLORS[hit.kind] or DAMAGE_COLORS.Direct)
+		if hit.kind ~= "Dot" and hit.kind ~= "Affinity" then
+			-- hit feel: impact flash on the target; the attacker's and the victim's clients add shake
+			Core.fx({
+				kind = "Hit",
+				target = target,
+				attacker = attacker,
+				position = root.Position,
+				crit = hit.crit == true,
+				heavy = amount >= 0.6 * Core.power(source),
+				color = DAMAGE_COLORS[hit.kind] or DAMAGE_COLORS.Direct,
+				domain = hit.domain,
+			})
+		end
 	end
 
 	if source and (hit.kind == "Direct" or hit.kind == "Summon") and amount > 0 then
@@ -463,6 +626,9 @@ function Core.damage(target: Model, hit: Hit): number
 	end
 	if wasAlive and humanoid.Health <= 0 and source then
 		Core.provider.onTakedown(source, target)
+		for _, hook in Core.takedownHooks do
+			task.defer(hook, source, target)
+		end
 	end
 	return amount
 end
@@ -473,7 +639,7 @@ end
 function Core.addStagger(target: Model, amount: number)
 	local state = Core.state(target)
 	local now = os.clock()
-	if now < state.staggerImmuneUntil or amount <= 0 then
+	if now < state.staggerImmuneUntil or Core.armored(target) or amount <= 0 then
 		return
 	end
 	local targetPlayer = Players:GetPlayerFromCharacter(target)
