@@ -1,7 +1,7 @@
 --!nonstrict
 -- Mortalis (World 1) terrain generator. A build tool, not game code: never synced by Rojo.
 -- Run in Studio through MCP execute_luau: put this in ServerStorage.MortalisWorldgen (ModuleScript),
--- then T = require(it); T.build(0, 63); T.paint(). Layout numbers are shared with mortalis_props.luau.
+-- then T = require(it); workspace.Terrain:Clear(); T.build(0, 63); T.paint().
 -- Map: X and Z from -1024 to 1024 studs. North = -Z. Layout: docs/worlds/MORTALIS.md.
 
 local M = {}
@@ -11,14 +11,15 @@ M.RES = 4
 M.N = 512
 M.WATER = 18
 M.SEED = 7.31
+M.SHELL = 24 -- solid depth under the lowest neighbouring surface
 
-M.TOWN = Vector2.new(-60, 380)
+M.TOWN = Vector2.new(-60, 380) -- Havenrest
 M.TOWN_R = 240
 M.TOWN_H = 26
-M.LAKE = Vector2.new(520, 190)
+M.LAKE = Vector2.new(520, 190) -- Mirrormere
 M.LAKE_RX = 250
 M.LAKE_RZ = 190
-M.RIVER = {
+M.RIVER = { -- Silverrun
 	Vector2.new(170, -1000),
 	Vector2.new(210, -700),
 	Vector2.new(150, -480),
@@ -94,6 +95,14 @@ function M.mountain(z)
 	return smooth(-560, -900, z)
 end
 
+-- slum ground: outside the west gate
+function M.slum(x, z)
+	local d = Vector2.new(x, z) - M.TOWN
+	local r = d.Magnitude
+	local a = math.abs(math.atan2(d.Y, d.X))
+	return r > M.TOWN_R - 4 and r < M.TOWN_R + 70 and a > math.pi - 0.5
+end
+
 local function rawHeight(x, z)
 	local h = 27 + 7 * fbm(x, z, 400, 3) + 2.5 * fbm(x, z, 90, 2)
 	h += smooth(-150, -500, x) * 14 * (0.5 + fbm(x, z, 180, 2))
@@ -117,7 +126,8 @@ end
 function M.height(x, z)
 	local h = rawHeight(x, z)
 	local p = Vector2.new(x, z)
-	h += (M.TOWN_H - h) * (1 - smooth(M.TOWN_R, M.TOWN_R + 80, (p - M.TOWN).Magnitude))
+	local dt = (p - M.TOWN).Magnitude
+	h += (M.TOWN_H - h) * (1 - smooth(M.TOWN_R, M.TOWN_R + 80, dt))
 	for i, c in M.CAMPS do
 		h += (campHeights[i] - h) * (1 - smooth(M.CAMP_R, M.CAMP_R + 40, (p - c).Magnitude))
 	end
@@ -127,17 +137,20 @@ function M.height(x, z)
 		h += (flat - h) * (1 - smooth(M.ROAD_W, 30, rd)) * 0.6 * (1 - M.mountain(z)) * smooth(
 			M.TOWN_R,
 			M.TOWN_R + 80,
-			(p - M.TOWN).Magnitude
+			dt
 		)
 	end
-	h += 22 * (1 - smooth(52, 96, (p - M.TOWN).Magnitude))
+	h += 22 * (1 - smooth(52, 96, dt)) -- castle hill
+	-- Mirrormere basin, fading out so there is no step at its rim
 	local dl = M.lakeDist(x, z)
-	if dl < 1.3 then
-		h = math.min(h, 4 + 21 * smooth(0.3, 1.25, dl))
+	if dl < 1.6 then
+		h = math.min(h, 4 + 21 * smooth(0.3, 1.25, dl) + 60 * smooth(1.25, 1.6, dl))
 	end
+	-- Silverrun channel; widens in the mountains, fades out before the north edge (no notch in the wall)
 	local dr = M.riverDist(x, z)
 	if dr < 130 then
-		h = math.min(h, 10 + (h - 10) * smooth(10, 36 + 90 * M.mountain(z), dr))
+		local carved = 10 + (h - 10) * smooth(10, 36 + 90 * M.mountain(z), dr)
+		h += (math.min(h, carved) - h) * (1 - smooth(-900, -985, z))
 	end
 	return h
 end
@@ -172,6 +185,7 @@ function M.slope(i, j)
 	return math.sqrt(gx * gx + gz * gz)
 end
 
+-- Golden fields (Grass), green forest and gardens (LeafyGrass), rock and snow up high.
 local E = Enum.Material
 local function material(i, j, h)
 	local x, z = colX(i), colX(j)
@@ -213,22 +227,25 @@ local function material(i, j, h)
 		if dt > 154 then
 			return if n > 0.2 then E.Mud elseif n > -0.15 then E.Ground else E.Grass
 		end
-		return E.Grass
+		return E.LeafyGrass -- nobles' lawns and gardens
 	end
 	if M.roadDist(x, z) < M.ROAD_W + n * 2 then
 		return E.Ground
 	end
+	if M.slum(x, z) then
+		return if n > -0.1 then E.Mud else E.Ground
+	end
 	if h < M.WATER + 4 and M.lakeDist(x, z) < 1.35 then
 		return E.Sand
-	end
-	if s > 0.65 then
-		return E.Ground
 	end
 	local f = M.forest(x, z)
 	if f > 0.45 then
 		return if n > 0.25 then E.Ground else E.LeafyGrass
 	end
-	return if n < -0.3 then E.LeafyGrass else E.Grass
+	if s > 0.75 then
+		return E.Ground
+	end
+	return E.Grass
 end
 
 function M.buildChunk(c)
@@ -242,7 +259,7 @@ function M.buildChunk(c)
 			local i, j = i0 + a, j0 + b
 			local h = H[idx(i, j)]
 			local mn = math.min(h, H[idx(i + 1, j)], H[idx(i - 1, j)], H[idx(i, j + 1)], H[idx(i, j - 1)])
-			local bottom = mn - 10
+			local bottom = mn - M.SHELL
 			shellBottom[a * CH + b + 1] = bottom
 			lo = math.min(lo, bottom)
 			hi = math.max(hi, h, M.WATER)
@@ -275,8 +292,9 @@ function M.buildChunk(c)
 						mats[a + 1][y][b + 1] = if yt <= h - 6 and mat ~= E.Snow then E.Rock else mat
 						occs[a + 1][y][b + 1] = occ
 					else
+						-- shoreline cell: water only up to the water line (no raised lip)
 						mats[a + 1][y][b + 1] = E.Water
-						occs[a + 1][y][b + 1] = 1
+						occs[a + 1][y][b + 1] = math.clamp((M.WATER - yb) / M.RES, 0, 1)
 					end
 				elseif yb >= h and yb < M.WATER then
 					mats[a + 1][y][b + 1] = E.Water
@@ -303,35 +321,28 @@ end
 function M.paint()
 	local t = workspace.Terrain
 	local colors = {
-		[E.Grass] = Color3.fromRGB(98, 152, 66),
-		[E.LeafyGrass] = Color3.fromRGB(70, 126, 52),
-		[E.Ground] = Color3.fromRGB(150, 114, 76),
-		[E.Mud] = Color3.fromRGB(112, 88, 64),
-		[E.Rock] = Color3.fromRGB(124, 128, 138),
-		[E.Slate] = Color3.fromRGB(98, 104, 118),
-		[E.Sand] = Color3.fromRGB(226, 206, 150),
-		[E.Snow] = Color3.fromRGB(240, 245, 252),
-		[E.Cobblestone] = Color3.fromRGB(158, 148, 134),
+		[E.Grass] = Color3.fromRGB(180, 152, 70),
+		[E.LeafyGrass] = Color3.fromRGB(76, 110, 52),
+		[E.Ground] = Color3.fromRGB(128, 100, 70),
+		[E.Mud] = Color3.fromRGB(96, 76, 56),
+		[E.Rock] = Color3.fromRGB(128, 122, 116),
+		[E.Slate] = Color3.fromRGB(100, 98, 104),
+		[E.Sand] = Color3.fromRGB(214, 196, 148),
+		[E.Snow] = Color3.fromRGB(240, 236, 228),
+		[E.Cobblestone] = Color3.fromRGB(150, 140, 126),
 	}
 	for mat, col in colors do
 		t:SetMaterialColor(mat, col)
 	end
-	t.WaterColor = Color3.fromRGB(38, 112, 132)
-	t.WaterTransparency = 0.45
-	t.WaterReflectance = 0.6
+	t.WaterColor = Color3.fromRGB(48, 96, 104)
+	t.WaterTransparency = 0.5
+	t.WaterReflectance = 0.7
 	t.WaterWaveSize = 0.08
 	t.WaterWaveSpeed = 6
 	t.Decoration = true
-	-- edge hills: grass instead of bare dirt on their slopes
-	for _, r in
-		{
-			Region3.new(Vector3.new(-1024, -40, -1024), Vector3.new(-760, 500, 1024)),
-			Region3.new(Vector3.new(760, -40, -1024), Vector3.new(1024, 500, 1024)),
-			Region3.new(Vector3.new(-760, -40, 760), Vector3.new(760, 500, 1024)),
-		}
-	do
-		t:ReplaceMaterial(r:ExpandToGrid(4), 4, E.Ground, E.LeafyGrass)
-	end
+	pcall(function()
+		t.GrassLength = 1
+	end)
 end
 
 return M

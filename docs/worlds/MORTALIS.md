@@ -8,7 +8,8 @@ Built 2026-12-07 by `omivie` in `Test`, area `Workspace.Map.Mortalis` (Owner `om
 | Zone | Where | What |
 |---|---|---|
 | Havenrest (royal castle town, safe zone) | centre (-60, 380), walls at r = 150 and r = 232 | Castle on a hill (keep, great hall, curtain wall, 4 corner towers, gatehouse). Nobles' quarter inside the inner wall: 12 stone manors with gardens on a ring road. Commoners' ring: thatched huts, market by the east gate, tavern, blacksmith, well. Slum of shacks outside the west gate. |
-| Thornwood (forest) | west and north-west | Dense oak and pine forest, 3 bandit camps (palisade, tents, campfire, watchtower, crates, red banner). |
+| Golden fields | open meadows and hills | Tall golden grass (terrain Grass, GrassLength 1), lone oaks, bushes, boulders. |
+| Thornwood (forest) | west and north-west | Green oak and pine forest (real tree meshes), 3 bandit camps (palisade, tents, campfire, watchtower, crates, red banner); each camp gate faces the nearest road. |
 | Silverrun (river) | from the north mountains to the lake | Gorge in the mountains, 2 wooden bridges where roads cross. |
 | Mirrormere (lake) | east (520, 190) | Sandy shore. |
 | Greyspine Peaks | north edge | Snow on the tops; pines on the foothills. |
@@ -20,26 +21,29 @@ Players spawn in the commoners' gate square on the main street, with the castle 
 
 | Tag | Instance | Attributes |
 |---|---|---|
-| `SafeZone` | invisible box over Havenrest (480 x 120 x 480) | `ZoneName` = "Havenrest" |
+| `SafeZone` | invisible box over Havenrest (480 x 120 x 480); the zone is round: test distance to the centre | `ZoneName` = "Havenrest", `Radius` (240) |
 | `BanditCamp` | invisible 4-stud part at each camp centre | `CampId` (1-3), `Radius` (50) |
 | `PlayerSpawn` | the SpawnLocation | |
 
-`Workspace.Map.Mortalis` has `WorldName` = "Mortalis".
+`Workspace.Map.Mortalis` has `WorldName` = "Mortalis". `Lighting` has `AmbienceProfile` = "Mortalis" (turns on the client Ambience system).
 
-## Performance (measured 2026-12-07, Studio playtest, from the spawn)
+Markers have CanTouch and CanQuery off: gameplay uses position maths against `Radius`, not Touched or spatial queries. Teleport code must wait for streaming (`Player:RequestStreamAroundAsync`) before moving a player: the terrain is a shell, so a player dropped into an unstreamed area falls through.
 
-- About 12,900 parts (all plain Parts, no uploaded meshes), 21 PointLights (shadows off), 867k terrain voxels, hollow terrain (thin shell under the surface).
-- In view from spawn: 92k triangles, 61 draw calls (phone budget: 500k and 500).
+## Performance
+
+First build (2026-12-07, part trees): about 12,900 parts; from the spawn 92k triangles, 61 draw calls; QA's worst view (forest, looking north) 420k triangles. Rebuild with real trees (2026-12-07): about 9,000 parts plus 1,475 tree models and 604 leaf bushes, 1.8M terrain voxels (shell 24 studs deep, as Roblox advises against thin terrain). Budget we aim for (from a Roblox staff DevForum post, not an official limit): under 500k triangles and 500 draw calls in view. Real-phone numbers are not measured yet.
 - Workspace: StreamingEnabled, StreamOutBehavior Opportunistic, StreamingIntegrityMode PauseOutsideLoadedArea, target radius 1024.
 - Decoration (leaves, bushes, trim, banners) has CanCollide, CanTouch, CanQuery and CastShadow off.
 
-## Lighting (set by hand in `Test`; shared, tell the other dev before changing)
+## Lighting and day cycle
 
-ClockTime 15.2, Brightness 2.6, Ambient (90, 96, 112), OutdoorAmbient (140, 140, 150), Atmosphere density 0.24 / offset 0.12 / haze 1.2, Bloom 0.35, SunRays 0.06, ColorCorrection saturation 0.15 / contrast 0.08. DepthOfField removed (cost on phones). LightingStyle Soft.
+In play, the client system `src/client/Systems/Ambience` runs a slow cycle (20 minutes) from golden afternoon to warm dusk and back, computed from server time so every player sees the same sky. Values live in `src/shared/Ambience/Palette.luau` (tuned against the user's reference screenshots). Fireflies appear around the player at dusk (a local particle box parented to the camera).
+
+The edit-time Lighting in `Test` is the golden-afternoon end of the palette, plus ColorShift_Top (255, 196, 128), a Clouds object under Terrain, Sky SunAngularSize 14, DepthOfField removed, LightingStyle Soft. Lighting is shared: tell the other dev before changing it.
 
 ## Rebuild
 
-Generators live in `tools/worldgen/` (not synced by Rojo). In Studio, through MCP `execute_luau`:
+Generators live in `tools/worldgen/` (not synced by Rojo). Trees come from two free Creator Store packs by Letaij (no scripts, checked 2026-12-07): `Realistic Oak Trees Pack Free` (114023396228594) and `Ponderosa Pine Tree Pack` (130515502281374), inserted into `ServerStorage.MortalisKit` (keep it there). In Studio, through MCP `execute_luau`:
 1. Create `ServerStorage.MortalisWorldgen` and `ServerStorage.MortalisProps` (ModuleScripts) with the two files' source.
 2. `local T = require(MortalisWorldgen)`; `workspace.Terrain:Clear()`; `T.build(0, 63)`; `T.paint()`.
 3. Clear the folders in `Workspace.Map.Mortalis`; `local P = require(MortalisProps)(T)`; `P.town()`; `P.camps()`; `P.bridges()`; `for b = 0, 7 do P.nature(b) end`; `P.markers()`.
