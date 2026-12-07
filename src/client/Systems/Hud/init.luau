@@ -1,11 +1,16 @@
 --!strict
 -- Combat HUD: health, shield, energy and stamina bars, 4 ability buttons with cooldowns, and combat input.
--- A slot glows gold and names the combo when its technique would react with a status on the enemy being aimed at.
+-- Each slot shows how it is used (HOLD / AGAIN / move tag, a charge bar while held, a press-again window).
+-- A slot glows gold and a chip names the combo when its technique would react with a status on the aimed-at enemy.
+-- PC: one block at the bottom centre. Touch: slots in an arc around the jump button, bars in a strip at the top
+-- left, a centre reticle, and the aim soft-locks to the enemy nearest the screen centre.
 -- The client only sends intent (cast, basic attack, dodge); the server decides everything.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
@@ -19,14 +24,27 @@ local Hud = {}
 
 local AIM_RANGE = 300
 local NOTICE_SECONDS = 2.5
+local TEACH_SECONDS = 5 -- the one-time "how to use this technique" notice stays longer
 local MOVE_FORCE = 1e6
+local TOUCH = UserInputService.TouchEnabled
 local ROOT_WIDTH = 340
-local SLOT_SIZE = 60
+local ROOT_HEIGHT = 108 -- PC block: slots 60, health 20, energy and stamina 14, gaps
+local SLOT_SIZE = if TOUCH then 56 else 60
 local SLOT_GAP = 8
 local PRIMED_INTERVAL = 0.1 -- seconds between checks of the aimed-at enemy
-local TOUCH_GAP = 8 -- between the touch buttons, the jump button and the HUD
-local TOUCH = UserInputService.TouchEnabled
+local TOUCH_GAP = 8 -- between the touch buttons and the jump button
+local ATTACK_SIZE = 70
+local DODGE_SIZE = Vector2.new(70, 56)
+local TOUCH_BARS = 200 -- width of the bar strip on touch
+local TOUCH_MESSAGES = 280 -- widest hint or notice on touch (they sit left of the ability arc)
+local SOFT_LOCK = math.cos(math.rad(12)) -- touch aim snaps to an enemy within 12 degrees of the screen centre
+local CHARGE_FLASH = 0.3 -- seconds a full charge bar flashes
+local PILL_TRANSPARENCY = 0.35
+local FADE = TweenInfo.new(0.15)
+local MOVE_GLYPH = "»"
 local CONTROLS_HINT = "Click: attack   Q E R F: abilities   Shift: dodge   T: test panel"
+local TOUCH_HINT = "Tap an ability. Hold the ones marked HOLD."
+local TOUCH_HINT_CASTS = 5 -- the touch hint goes away after this many casts
 local KEY_NAMES = { "Q", "E", "R", "F" }
 local SHIFT_LOCK_KEYS = "LeftControl,RightControl" -- Shift is dodge, so Roblox Shift Lock moves to Ctrl
 local EMPTY_HINT = if TOUCH then "Open Test to pick abilities" else "Open Test (T) to pick abilities"
@@ -43,10 +61,20 @@ type SlotView = {
 	stripe: Frame,
 	sweep: Frame,
 	seconds: TextLabel,
-	primed: TextLabel, -- the combo this slot would trigger on the aimed-at enemy, above the slot
+	tag: TextLabel, -- top right: HOLD, AGAIN or the movement glyph
+	meter: Frame, -- bar across the slot bottom: fills while a Hold charges, drains while a press-again window is open
+	meterFill: Frame,
 	color: Color3, -- the border colour when not primed
+	label: string, -- what the primed chip calls this slot: the key on PC, the technique on touch
+	technique: string, -- id, "" when empty
+	mechanic: Mechanics.Mechanic?,
 	domain: string?, -- of a technique whose hits can trigger combos
-	hold: boolean, -- a Hold technique: letting go of the key or button sends Combat.Release
+	primed: boolean, -- its technique would trigger a combo on the aimed-at enemy
+	down: boolean, -- its key or button is held
+	charging: number?, -- os.clock() when the server accepted a Hold cast with the key still down
+	recastFinish: number, -- os.clock() when the open press-again window closes
+	recastTotal: number,
+	recastCount: number, -- windows opened in a row (Combo: the next press is hit count + 1)
 	finish: number, -- os.clock() when the cooldown ends
 	total: number,
 }
@@ -54,14 +82,82 @@ type SlotView = {
 local player = Players.LocalPlayer
 local slots: { SlotView } = {}
 local hint: TextLabel? = nil
+local chip: TextLabel? = nil -- "E → Steam Veil": takes the hint's place while a combo is primed
+local reticle: UIStroke? = nil -- touch only
+local hintWanted = false
+local casts = 0 -- touch: counts toward TOUCH_HINT_CASTS
+local taught: { [string]: boolean } = {} -- input kinds (Hold, Recast) already explained this session
+local shown: { [TextLabel]: boolean } = {}
+local showNotice: (text: string, seconds: number?) -> () = function() end
 
 local function numberAttribute(instance: Instance, name: string): number
 	local value = instance:GetAttribute(name)
 	return if type(value) == "number" then value else 0
 end
 
--- The aim ray: under the mouse on PC, under the screen centre on touch. Returns what it hits and where it ends.
-local function aim(useMouse: boolean): (RaycastResult?, Vector3)
+-- Text on an ink pill, so it reads on light ground. Starts hidden; `show` fades it in and out.
+local function pill(parent: Instance, props: { [string]: any }): TextLabel
+	local label = Theme.label(parent, "", {
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundColor3 = Theme.color.ink,
+		BackgroundTransparency = 1,
+		TextTransparency = 1,
+		TextWrapped = TOUCH, -- touch pills wrap at TOUCH_MESSAGES; PC lines are short
+		Visible = false,
+	})
+	Theme.corner(label)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 6), UDim.new(0, 6)
+	padding.PaddingTop, padding.PaddingBottom = UDim.new(0, 3), UDim.new(0, 3)
+	padding.Parent = label
+	if TOUCH then
+		local limit = Instance.new("UISizeConstraint")
+		limit.MaxSize = Vector2.new(TOUCH_MESSAGES, math.huge)
+		limit.Parent = label
+	end
+	for key, value in props do
+		(label :: any)[key] = value
+	end
+	return label
+end
+
+local function show(label: TextLabel, on: boolean)
+	if shown[label] == on then
+		return
+	end
+	shown[label] = on
+	if on then
+		label.Visible = true
+	end
+	local tween = TweenService:Create(label, FADE, {
+		BackgroundTransparency = if on then PILL_TRANSPARENCY else 1,
+		TextTransparency = if on then 0 else 1,
+	})
+	if not on then
+		tween.Completed:Connect(function()
+			if shown[label] == false then
+				label.Visible = false
+			end
+		end)
+	end
+	tween:Play()
+end
+
+-- The combat model (enemy or player: anything with a Statuses attribute) that owns a part.
+local function combatModel(node: Instance?): Instance?
+	while node and node ~= workspace do
+		if type(node:GetAttribute("Statuses")) == "string" then
+			return node
+		end
+		node = node.Parent
+	end
+	return nil
+end
+
+-- The aim: under the mouse on PC, under the screen centre on touch. Returns the combat model aimed at (if any)
+-- and the aim point. On touch a ray that misses soft-locks to the enemy nearest the centre ray, within 12 degrees;
+-- the server still validates the point like any other.
+local function aim(useMouse: boolean): (Instance?, Vector3)
 	local camera = workspace.CurrentCamera
 	local point = if useMouse then UserInputService:GetMouseLocation() else camera.ViewportSize / 2
 	local ray = camera:ViewportPointToRay(point.X, point.Y)
@@ -69,7 +165,23 @@ local function aim(useMouse: boolean): (RaycastResult?, Vector3)
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Instance }
 	local hit = workspace:Raycast(ray.Origin, ray.Direction * AIM_RANGE, params)
-	return hit, if hit then hit.Position else ray.Origin + ray.Direction * AIM_RANGE
+	local target = combatModel(if hit then hit.Instance else nil)
+	local best, bestDot = nil :: Model?, SOFT_LOCK
+	if not target and not useMouse then
+		for _, enemy in CollectionService:GetTagged("Enemy") do
+			if enemy:IsA("Model") and enemy:IsDescendantOf(workspace) then
+				local offset = enemy:GetPivot().Position - ray.Origin
+				local dot = if offset.Magnitude > 0.1 then offset.Unit:Dot(ray.Direction) else 0
+				if dot > bestDot and offset.Magnitude <= AIM_RANGE then
+					best, bestDot = enemy, dot
+				end
+			end
+		end
+	end
+	if best then
+		return best, best:GetPivot().Position
+	end
+	return target, if hit then hit.Position else ray.Origin + ray.Direction * AIM_RANGE
 end
 
 local function aimPoint(useMouse: boolean): Vector3
@@ -77,36 +189,46 @@ local function aimPoint(useMouse: boolean): Vector3
 	return point
 end
 
--- The statuses on the combat model (enemy or player) under the aim ray; empty when there is none.
-local function aimedStatuses(): { string }
-	local hit = aim(not TOUCH)
-	local node: Instance? = if hit then hit.Instance else nil
-	while node and node ~= workspace do
-		local statuses = node:GetAttribute("Statuses")
-		if type(statuses) == "string" then
-			return if statuses == "" then {} else string.split(statuses, ",")
-		end
-		node = node.Parent
-	end
-	return {}
-end
-
--- Marks each slot whose technique would trigger a combo on the aimed-at target. The controls hint gives way
--- to the combo names.
+-- Marks each slot whose technique would trigger a combo on the aimed-at target and names the combos in one chip,
+-- which takes the controls hint's place (cross-fade).
 local function refreshPrimed()
-	local statuses = aimedStatuses()
-	local any = false
+	local target = aim(not TOUCH)
+	local value = if target then target:GetAttribute("Statuses") else nil
+	local statuses = if type(value) == "string" and value ~= "" then string.split(value, ",") else {}
+	local names = {}
 	for _, view in slots do
 		local reaction = if view.domain and #statuses > 0 then ComboLookup.hitReaction(statuses, view.domain) else nil
-		view.primed.Text = if reaction then reaction.name else ""
-		any = any or reaction ~= nil
-		if not reaction then
-			view.stroke.Color = view.color
-			view.stroke.Thickness = 2
+		view.primed = reaction ~= nil
+		if reaction then
+			table.insert(names, `{view.label} → {reaction.name}`)
 		end
 	end
-	if hint then
-		hint.Visible = not any
+	if reticle then
+		reticle.Color = if target then Theme.color.gold else Theme.color.text
+	end
+	if chip and #names > 0 then
+		chip.Text = table.concat(names, "     ")
+	end
+	if chip and hint then
+		show(chip, #names > 0)
+		show(hint, hintWanted and #names == 0)
+	end
+end
+
+-- The line above the HUD: what to do with an empty loadout, the PC controls, or the first-casts touch hint.
+local function refreshHint()
+	local empty = true
+	for _, view in slots do
+		empty = empty and view.technique == ""
+	end
+	local text = if empty
+		then EMPTY_HINT
+		elseif not TOUCH then CONTROLS_HINT
+		elseif casts < TOUCH_HINT_CASTS then TOUCH_HINT
+		else ""
+	hintWanted = text ~= ""
+	if hint and hintWanted then
+		hint.Text = text -- an outgoing hint keeps its text while it fades
 	end
 end
 
@@ -122,12 +244,21 @@ local function dodgeDirection(): Vector3
 end
 
 local function cast(slot: number, useMouse: boolean)
+	local view = slots[slot]
+	view.down = true
+	if TOUCH and view.technique ~= "" and casts < TOUCH_HINT_CASTS then
+		casts += 1
+		refreshHint()
+	end
 	Net.fireServer("Combat.Cast", slot, aimPoint(useMouse))
 end
 
 -- The end of a hold (key or button up). Only Hold techniques listen for it.
 local function release(slot: number, useMouse: boolean)
-	if slots[slot] and slots[slot].hold then
+	local view = slots[slot]
+	view.down = false
+	view.charging = nil
+	if view.mechanic and view.mechanic.input == "Hold" then
 		Net.fireServer("Combat.Release", slot, aimPoint(useMouse))
 	end
 end
@@ -184,26 +315,53 @@ local function move(direction: any, distance: any, duration: any, steer: any)
 	end)
 end
 
-local function refreshLoadout()
+-- How to use a Hold or Recast technique, said once per session when the first one is equipped.
+local function teach(slot: number, technique: Techniques.Technique, mechanic: Mechanics.Mechanic)
+	if mechanic.input == "Tap" or taught[mechanic.input] then
+		return
+	end
+	taught[mechanic.input] = true
+	local key = if TOUCH then "the button" else KEY_NAMES[slot]
+	local how = if mechanic.input == "Recast"
+		then `{if TOUCH then "tap it" else `press {key}`} again within {mechanic.recastWindow or 1} s`
+		elseif mechanic.id == "Block" then `hold {key} to block`
+		else `hold {key} to charge, release to fire`
+	showNotice(`{technique.name}: {how}`, TEACH_SECONDS)
+end
+
+local function refreshLoadout(initial: boolean?)
 	local loadout = player:GetAttribute("Loadout")
 	local ids = string.split(if type(loadout) == "string" then loadout else "", "|")
-	local empty = true
 	for slot, view in slots do
 		local technique = Techniques.byId[ids[slot] or ""]
+		local mechanic = if technique then Mechanics.byId[technique.mechanic] else nil
 		local domain = technique and Domains.byId[technique.domain]
 		local color = if domain then domain.color else Theme.color.stroke
-		empty = empty and technique == nil
+		local changed = view.technique ~= (if technique then technique.id else "")
 		view.name.Text = if technique then technique.name else "Empty"
 		view.name.TextColor3 = if technique then Theme.color.text else Theme.color.muted
 		view.color = color
+		view.label = if technique and TOUCH then technique.name else KEY_NAMES[slot]
+		view.technique = if technique then technique.id else ""
+		view.mechanic = mechanic
 		view.domain = if technique and ComboLookup.triggers(technique) then technique.domain else nil
-		view.hold = technique ~= nil and Mechanics.byId[technique.mechanic].input == "Hold"
-		view.stroke.Color = color
+		view.tag.Text = if not mechanic
+			then ""
+			elseif mechanic.input == "Hold" then "HOLD"
+			elseif mechanic.input == "Recast" then "AGAIN"
+			elseif mechanic.move then MOVE_GLYPH
+			else ""
+		view.tag.TextSize = if view.tag.Text == MOVE_GLYPH then 13 else 9
+		view.tag.Visible = view.tag.Text ~= ""
 		view.stripe.BackgroundColor3 = color
+		if changed then
+			view.charging, view.recastFinish, view.recastCount = nil, 0, 0
+			if technique and mechanic and not initial then
+				teach(slot, technique, mechanic)
+			end
+		end
 	end
-	if hint then
-		hint.Text = if empty then EMPTY_HINT elseif TOUCH then "" else CONTROLS_HINT
-	end
+	refreshHint()
 end
 
 -- The Roblox touch jump button, once the default controls have made it.
@@ -214,38 +372,88 @@ local function jumpButton(playerGui: Instance): GuiObject?
 	return if jump and jump:IsA("GuiObject") and jump.AbsoluteSize.X > 0 then jump else nil
 end
 
--- Touch layout: Attack just above the jump button, Dodge to its left, and the HUD moved left when it would
--- reach under Dodge (phones narrower than about 700 px). Without a jump button: the phone default, 70 px.
-local function layoutTouch(gui: ScreenGui, root: Frame, attack: GuiObject, dodgeButton: GuiObject, jump: GuiObject?)
+-- Touch layout, all in reach of the right thumb: Attack just above the jump button, Dodge to its left, and the 4
+-- ability buttons in an arc around those three (left of Dodge, two on the diagonal, above Attack). Hints and
+-- notices sit at the bottom, left of the arc. Without a jump button: the phone default, 70 px.
+local function layoutTouch(
+	gui: ScreenGui,
+	buttons: { GuiObject },
+	messages: { GuiObject },
+	attack: GuiObject,
+	dodgeButton: GuiObject,
+	jump: GuiObject?
+)
 	local size = gui.AbsoluteSize
 	local jumpSize = if jump then jump.AbsoluteSize else Vector2.new(70, 70)
 	local jumpPosition = if jump then jump.AbsolutePosition - gui.AbsolutePosition else size - Vector2.new(95, 90)
-	attack.Position = UDim2.fromOffset(jumpPosition.X + jumpSize.X / 2, jumpPosition.Y - TOUCH_GAP)
-	dodgeButton.Position = UDim2.fromOffset(jumpPosition.X - TOUCH_GAP, jumpPosition.Y + jumpSize.Y / 2)
-	local dodgeLeft = jumpPosition.X - TOUCH_GAP - dodgeButton.AbsoluteSize.X
-	root.Position = UDim2.new(0, math.min(size.X / 2 + ROOT_WIDTH / 2, dodgeLeft - TOUCH_GAP), 1, -8)
+	local centre = jumpPosition + jumpSize / 2
+	attack.Position = UDim2.fromOffset(centre.X, jumpPosition.Y - TOUCH_GAP)
+	dodgeButton.Position = UDim2.fromOffset(jumpPosition.X - TOUCH_GAP, centre.Y)
+	-- far: past Dodge (or Attack). near: clear of Attack's side and Dodge's top. diagonal: clear of each other.
+	local far = jumpSize.X / 2 + TOUCH_GAP + ATTACK_SIZE + TOUCH_GAP + SLOT_SIZE / 2
+	local near = ATTACK_SIZE / 2 + TOUCH_GAP + SLOT_SIZE / 2
+	local diagonal = math.max(far - 13, near + SLOT_SIZE + SLOT_GAP)
+	local offsets = {
+		Vector2.new(-far, 0),
+		Vector2.new(-diagonal, -near),
+		Vector2.new(-near, -diagonal),
+		Vector2.new(0, -far),
+	}
+	for slot, button in buttons do
+		button.Position = UDim2.fromOffset(centre.X + offsets[slot].X, centre.Y + offsets[slot].Y)
+	end
+	local left = centre.X - far - SLOT_SIZE / 2 - TOUCH_GAP
+	for index, message in messages do
+		message.Position = UDim2.fromOffset(left, size.Y - 4 - (index - 1) * 26)
+	end
 end
 
-local function slotButton(root: Instance, parent: Instance, slot: number): TextButton
+local function slotButton(parent: Instance, slot: number): TextButton
 	local button = Theme.button(parent, "", {
 		Name = `Slot{slot}`,
+		AnchorPoint = if TOUCH then Vector2.new(0.5, 0.5) else Vector2.zero,
 		Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE),
 		LayoutOrder = slot,
 		ClipsDescendants = true,
 	})
 	local name = Theme.label(button, "Empty", {
-		Position = UDim2.fromOffset(3, 14),
-		Size = UDim2.new(1, -6, 1, -22),
+		Position = UDim2.fromOffset(3, 17),
+		Size = UDim2.new(1, -6, 1, -25),
 		FontFace = Theme.font.bold,
 	})
 	Theme.fitText(name, Theme.size.small)
-	Theme.label(button, if TOUCH then "" else KEY_NAMES[slot], {
-		Position = UDim2.fromOffset(4, 1),
-		Size = UDim2.fromOffset(14, 14),
-		TextSize = Theme.size.small,
-		TextColor3 = Theme.color.gold,
+	if not TOUCH then
+		-- the key, large on a dark tab in the corner
+		local tab = Theme.label(button, KEY_NAMES[slot], {
+			Name = "Key",
+			Size = UDim2.fromOffset(18, 18),
+			BackgroundTransparency = 0.2,
+			BackgroundColor3 = Theme.color.ink,
+			TextSize = Theme.size.body,
+			TextColor3 = Theme.color.gold,
+			FontFace = Theme.font.bold,
+			ZIndex = 3, -- above the cooldown sweep
+		})
+		Theme.corner(tab)
+	end
+	local tag = Theme.label(button, "", {
+		Name = "Tag",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -2, 0, 2),
+		Size = UDim2.fromOffset(0, 13),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 0.2,
+		BackgroundColor3 = Theme.color.ink,
+		TextSize = 9,
+		TextWrapped = false,
 		FontFace = Theme.font.bold,
+		ZIndex = 3, -- above the cooldown sweep
+		Visible = false,
 	})
+	Theme.corner(tag, 3)
+	local tagPadding = Instance.new("UIPadding")
+	tagPadding.PaddingLeft, tagPadding.PaddingRight = UDim.new(0, 3), UDim.new(0, 3)
+	tagPadding.Parent = tag
 	local stripe = Theme.box(button, {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
@@ -264,32 +472,41 @@ local function slotButton(root: Instance, parent: Instance, slot: number): TextB
 		Size = UDim2.fromScale(1, 1),
 		TextSize = Theme.size.heading,
 		FontFace = Theme.font.bold,
+		TextStrokeTransparency = 0.4,
+		TextStrokeColor3 = Theme.color.ink,
 		ZIndex = 3,
 	})
-	-- Above the slot, where the controls hint normally is. A sibling of the row: the button clips its children.
-	local step = SLOT_SIZE + SLOT_GAP
-	local primed = Theme.label(root, "", {
-		Name = `Primed{slot}`,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, (slot - 2.5) * step, 0, -3),
-		Size = UDim2.fromOffset(step - 2, 26),
-		FontFace = Theme.font.bold,
-		TextColor3 = Theme.color.gold,
-		TextStrokeTransparency = 0.3,
-		TextStrokeColor3 = Theme.color.ink,
-		TextYAlignment = Enum.TextYAlignment.Bottom,
+	local meter = Theme.box(button, {
+		Name = "Meter",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 6),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = Theme.color.ink,
+		ZIndex = 4,
+		Visible = false,
 	})
-	Theme.fitText(primed, Theme.size.small)
+	local meterFill = Theme.box(meter, { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundTransparency = 0 })
 	slots[slot] = {
 		name = name,
 		stroke = Theme.stroke(button, nil, 2),
 		stripe = stripe,
 		sweep = sweep,
 		seconds = seconds,
-		primed = primed,
+		tag = tag,
+		meter = meter,
+		meterFill = meterFill,
 		color = Theme.color.stroke,
+		label = KEY_NAMES[slot],
+		technique = "",
+		mechanic = nil,
 		domain = nil,
-		hold = false,
+		primed = false,
+		down = false,
+		charging = nil,
+		recastFinish = 0,
+		recastTotal = 1,
+		recastCount = 0,
 		finish = 0,
 		total = 1,
 	}
@@ -311,6 +528,52 @@ local function slotButton(root: Instance, parent: Instance, slot: number): TextB
 	return button
 end
 
+-- One slot's look this frame. A press-again window beats a charge, which beats the cooldown.
+local function drawSlot(view: SlotView, now: number)
+	local mechanic = view.mechanic
+	local left = view.finish - now
+	local recastLeft = view.recastFinish - now
+	local charged: number? = nil
+	if view.charging and mechanic and mechanic.maxHold then
+		local held = now - view.charging - mechanic.windup
+		if held > mechanic.maxHold + CHARGE_FLASH then
+			view.charging = nil -- the server fired it at full charge
+		else
+			charged = math.clamp(held / mechanic.maxHold, 0, 1)
+		end
+	end
+	local pulse = 0.5 + 0.5 * math.sin(now * 12)
+	local busy = recastLeft > 0 or charged ~= nil
+	view.meter.Visible = busy
+	view.sweep.Size = UDim2.fromScale(1, if busy then 0 else math.clamp(left / view.total, 0, 1))
+	view.name.TextTransparency = if recastLeft > 0 then 1 elseif left > 0 and not busy then 0.8 else 0
+	if recastLeft > 0 then
+		view.seconds.TextSize = if mechanic and mechanic.id == "Combo" then Theme.size.heading else 13
+		view.seconds.TextColor3 = Theme.color.gold
+		view.seconds.Text = if mechanic and mechanic.id == "Combo" then `x{view.recastCount + 1}` else "AGAIN"
+		view.meterFill.Size = UDim2.fromScale(math.clamp(recastLeft / view.recastTotal, 0, 1), 1)
+		view.meterFill.BackgroundColor3 = view.color
+		view.stroke.Color = view.color:Lerp(Theme.color.text, pulse)
+		view.stroke.Thickness = 3 + pulse
+		return
+	end
+	view.seconds.TextSize = Theme.size.heading
+	view.seconds.TextColor3 = Theme.color.text
+	view.seconds.Text = if left > 0 and not charged then string.format("%.1f", left) else ""
+	if charged then
+		local full = charged >= 1
+		view.meterFill.Size = UDim2.fromScale(charged, 1)
+		view.meterFill.BackgroundColor3 = if full and pulse > 0.5 then Theme.color.text else Theme.color.gold
+	end
+	if view.primed then -- gold pulse
+		view.stroke.Color = Theme.color.gold
+		view.stroke.Thickness = 3 + pulse
+	else
+		view.stroke.Color = view.color
+		view.stroke.Thickness = 2
+	end
+end
+
 -- The default PlayerModule reads its Shift Lock keys from a BoundKeys StringValue and follows changes to it.
 local function moveShiftLock()
 	local playerModule = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 30)
@@ -326,50 +589,61 @@ function Hud.start()
 	task.spawn(moveShiftLock)
 	local gui = Theme.screen("Hud", 1)
 	gui.Enabled = false -- shown once there is a character
+	local noticeGui = Theme.screen("Notice", 20) -- above the Test panel (10), so a refusal shows while it is open
 
+	-- PC: slots and bars in one block at the bottom centre. Touch: the bars alone, a slim strip at the top left.
 	local root = Theme.box(gui, {
 		Name = "Root",
-		AnchorPoint = Vector2.new(1, 1), -- by its right edge, so touch can keep it clear of the Dodge button
-		Position = UDim2.new(0.5, ROOT_WIDTH / 2, 1, -8),
-		Size = UDim2.fromOffset(ROOT_WIDTH, 122),
+		AnchorPoint = if TOUCH then Vector2.zero else Vector2.new(0.5, 1),
+		Position = if TOUCH then UDim2.fromOffset(8, 4) else UDim2.new(0.5, 0, 1, -8),
+		Size = if TOUCH then UDim2.fromOffset(TOUCH_BARS, 30) else UDim2.fromOffset(ROOT_WIDTH, ROOT_HEIGHT),
 	})
 
-	-- Controls, or what to do when no ability is equipped: one line above the slots.
-	hint = Theme.label(root, "", {
-		Name = "Hint",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, -4),
-		Size = UDim2.fromOffset(440, 16),
-		TextSize = Theme.size.small,
-		TextWrapped = false,
-		TextStrokeTransparency = 0.4,
-		TextStrokeColor3 = Theme.color.ink,
-	})
-
-	-- Notices get their own gui above the Test panel (10), so a refusal shows while the panel is open.
-	local notice = Theme.label(Theme.screen("Notice", 20), "", {
-		Name = "Notice",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -156), -- above the HUD and its hint line
-		Size = UDim2.fromOffset(ROOT_WIDTH, 24),
+	-- One line above the HUD: the controls (or what to do with an empty loadout), or the primed combos.
+	local above = UDim2.new(0.5, 0, 1, -8 - ROOT_HEIGHT - 6)
+	local anchor = if TOUCH then Vector2.new(1, 1) else Vector2.new(0.5, 1) -- touch: placed by layoutTouch
+	local hintLabel = pill(gui, { Name = "Hint", AnchorPoint = anchor, Position = above, TextSize = Theme.size.small })
+	local chipLabel = pill(gui, {
+		Name = "Primed",
+		AnchorPoint = anchor,
+		Position = above,
 		FontFace = Theme.font.bold,
 		TextColor3 = Theme.color.gold,
-		TextStrokeTransparency = 0.3,
-		TextStrokeColor3 = Theme.color.ink,
-		Visible = false,
 	})
-	Theme.fitText(notice, 16)
-
-	local row = Theme.box(root, { Name = "Abilities", Size = UDim2.new(1, 0, 0, SLOT_SIZE) })
-	Theme.list(row, Enum.FillDirection.Horizontal, SLOT_GAP).HorizontalAlignment = Enum.HorizontalAlignment.Center
-	for slot = 1, 4 do
-		slotButton(root, row, slot)
+	hint, chip = hintLabel, chipLabel
+	local notice = pill(noticeGui, {
+		Name = "Notice",
+		AnchorPoint = anchor,
+		Position = above - UDim2.fromOffset(0, 28),
+		FontFace = Theme.font.bold,
+		TextColor3 = Theme.color.gold,
+	})
+	local noticeId = 0
+	showNotice = function(text: string, seconds: number?)
+		noticeId += 1
+		local id = noticeId
+		notice.Text = text
+		show(notice, true)
+		task.delay(seconds or NOTICE_SECONDS, function()
+			if id == noticeId then
+				show(notice, false)
+			end
+		end)
 	end
 
+	local buttons: { GuiObject } = {}
+	local row = Theme.box(root, { Name = "Abilities", Size = UDim2.new(1, 0, 0, SLOT_SIZE), Visible = not TOUCH })
+	Theme.list(row, Enum.FillDirection.Horizontal, SLOT_GAP).HorizontalAlignment = Enum.HorizontalAlignment.Center
+	for slot = 1, 4 do
+		buttons[slot] = slotButton(if TOUCH then gui else row, slot)
+	end
+
+	local top = if TOUCH then 0 else SLOT_SIZE + 8
+	local healthHeight = if TOUCH then 14 else 20
 	local healthBar, healthFill = Theme.bar(root, Theme.color.health, {
 		Name = "Health",
-		Position = UDim2.fromOffset(0, 68),
-		Size = UDim2.new(1, 0, 0, 20),
+		Position = UDim2.fromOffset(0, top),
+		Size = UDim2.new(1, 0, 0, healthHeight),
 	})
 	local shieldFill = Theme.box(healthBar, {
 		Name = "Shield",
@@ -380,38 +654,44 @@ function Hud.start()
 	})
 	local healthText = Theme.label(healthBar, "", {
 		Size = UDim2.fromScale(1, 1),
-		TextSize = Theme.size.small,
+		TextSize = if TOUCH then 10 else Theme.size.small,
 		FontFace = Theme.font.bold,
 		TextStrokeTransparency = 0.4,
 		TextStrokeColor3 = Theme.color.ink,
 		ZIndex = 3,
 	})
-	local _, energyFill = Theme.bar(root, Theme.color.energy, {
-		Name = "Energy",
-		Position = UDim2.fromOffset(0, 94),
-		Size = UDim2.new(0.5, -3, 0, 10),
-	})
-	local _, staminaFill = Theme.bar(root, Theme.color.stamina, {
-		Name = "Stamina",
-		Position = UDim2.new(0.5, 3, 0, 94),
-		Size = UDim2.new(0.5, -3, 0, 10),
-	})
-	for index, text in { "Energy", "Stamina" } do
-		Theme.label(root, text, {
-			Position = UDim2.new((index - 1) * 0.5, (index - 1) * 3, 0, 106),
-			Size = UDim2.new(0.5, -3, 0, 14),
-			TextSize = Theme.size.small,
-			TextStrokeTransparency = 0.4,
-			TextStrokeColor3 = Theme.color.ink,
+	-- PC: energy and stamina side by side with their names inside. Touch: two thin bars, no names.
+	local fills: { Frame } = {}
+	for index, name in { "Energy", "Stamina" } do
+		local bar, fill = Theme.bar(root, if index == 1 then Theme.color.energy else Theme.color.stamina, {
+			Name = name,
+			Position = if TOUCH
+				then UDim2.fromOffset(0, healthHeight + 2 + (index - 1) * 8)
+				else UDim2.new((index - 1) * 0.5, (index - 1) * 3, 0, top + healthHeight + 6),
+			Size = if TOUCH then UDim2.new(1, 0, 0, 6) else UDim2.new(0.5, -3, 0, 14),
 		})
+		fills[index] = fill
+		if not TOUCH then
+			Theme.label(bar, name, {
+				Size = UDim2.fromScale(1, 1),
+				TextSize = 10,
+				FontFace = Theme.font.bold,
+				TextStrokeTransparency = 0.4,
+				TextStrokeColor3 = Theme.color.ink,
+				ZIndex = 3,
+			})
+		end
 	end
+	local energyFill, staminaFill = fills[1], fills[2]
 
-	-- Touch buttons sit around the Roblox jump button, in reach of the right thumb (placed by layoutTouch).
+	-- Touch: Attack and Dodge around the Roblox jump button, the ability arc around those (placed by layoutTouch),
+	-- and a reticle at the screen centre, where casts aim.
 	local placeTouch: (() -> ())? = nil
+	local reticleGui: ScreenGui? = nil
 	if TOUCH then
 		local attack = Theme.button(gui, "Attack", {
 			AnchorPoint = Vector2.new(0.5, 1),
-			Size = UDim2.fromOffset(70, 70),
+			Size = UDim2.fromOffset(ATTACK_SIZE, ATTACK_SIZE),
 		})
 		Theme.stroke(attack, Theme.color.gold, 2)
 		attack.Activated:Connect(function()
@@ -419,14 +699,44 @@ function Hud.start()
 		end)
 		local dodgeButton = Theme.button(gui, "Dodge", {
 			AnchorPoint = Vector2.new(1, 0.5),
-			Size = UDim2.fromOffset(70, 56),
+			Size = UDim2.fromOffset(DODGE_SIZE.X, DODGE_SIZE.Y),
 		})
 		Theme.stroke(dodgeButton, Theme.color.gold, 2)
 		dodgeButton.Activated:Connect(dodge)
 		local playerGui = player:WaitForChild("PlayerGui")
 		placeTouch = function()
-			layoutTouch(gui, root, attack, dodgeButton, jumpButton(playerGui))
+			layoutTouch(gui, buttons, { hintLabel, notice }, attack, dodgeButton, jumpButton(playerGui))
+			chipLabel.Position = hintLabel.Position
 		end
+
+		local centreGui = Theme.screen("Reticle", 0)
+		centreGui.IgnoreGuiInset = true -- the aim ray goes through the middle of the whole viewport
+		centreGui.Enabled = false
+		reticleGui = centreGui
+		local ring = Theme.box(centreGui, {
+			Name = "Ring",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(16, 16),
+			Active = false,
+		})
+		Theme.corner(ring, 8)
+		reticle = Theme.stroke(ring, Theme.color.text, 2)
+		local edge = Theme.box(ring, { -- an ink edge, so the ring reads on light ground
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(20, 20),
+		})
+		Theme.corner(edge, 10)
+		Theme.stroke(edge, Theme.color.ink, 1)
+		local dot = Theme.box(ring, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(2, 2),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = Theme.color.text,
+		})
+		Theme.stroke(dot, Theme.color.ink, 1)
 	end
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -450,8 +760,10 @@ function Hud.start()
 		end
 	end)
 
-	player:GetAttributeChangedSignal("Loadout"):Connect(refreshLoadout)
-	refreshLoadout()
+	player:GetAttributeChangedSignal("Loadout"):Connect(function()
+		refreshLoadout()
+	end)
+	refreshLoadout(true)
 
 	-- One loop reads the current character every frame, so nothing needs rebinding on respawn.
 	local shownHealth, shownShield = -1, -1
@@ -460,6 +772,9 @@ function Hud.start()
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		gui.Enabled = humanoid ~= nil
+		if reticleGui then
+			reticleGui.Enabled = gui.Enabled
+		end
 		if placeTouch then
 			placeTouch() -- every frame: the jump button appears late and moves with the screen size
 		end
@@ -483,37 +798,38 @@ function Hud.start()
 			refreshPrimed()
 		end
 		for _, view in slots do
-			if view.primed.Text ~= "" then -- gold pulse
-				view.stroke.Color = Theme.color.gold
-				view.stroke.Thickness = 3 + math.sin(now * 10)
-			end
-			local left = view.finish - now
-			view.sweep.Size = UDim2.fromScale(1, math.clamp(left / view.total, 0, 1))
-			view.seconds.Text = if left > 0 then string.format("%.1f", left) else ""
-			view.name.TextTransparency = if left > 0 then 0.8 else 0
+			drawSlot(view, now)
 		end
 	end)
 
-	local noticeId = 0
 	Net.onClient("Combat.Notice", function(text: any)
-		if type(text) ~= "string" then
-			return
+		if type(text) == "string" then
+			showNotice(text)
 		end
-		noticeId += 1
-		local id = noticeId
-		notice.Text = text
-		notice.Visible = true
-		task.delay(NOTICE_SECONDS, function()
-			if id == noticeId then
-				notice.Visible = false
-			end
-		end)
 	end)
 	Net.onClient("Combat.Cooldown", function(slot: any, seconds: any)
 		local view = slots[slot]
 		if view and type(seconds) == "number" and seconds > 0 then
 			view.finish = os.clock() + seconds
 			view.total = seconds
+			-- the server took the cast: a Hold still held starts charging
+			if view.down and view.mechanic and view.mechanic.input == "Hold" then
+				view.charging = os.clock()
+			end
+		end
+	end)
+	-- A press-again window opened on a slot for `seconds` (0 = closed).
+	Net.onClient("Combat.Recast", function(slot: any, seconds: any)
+		local view = slots[slot]
+		if not view or type(seconds) ~= "number" then
+			return
+		end
+		if seconds > 0 then
+			view.recastFinish = os.clock() + seconds
+			view.recastTotal = seconds
+			view.recastCount += 1
+		else
+			view.recastFinish, view.recastCount = 0, 0
 		end
 	end)
 	Net.onClient("Combat.Move", move)
