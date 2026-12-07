@@ -17,7 +17,7 @@ src/client/Systems/<Feature>/init.luau      one folder per client feature, same 
 src/server/Packages/                        vendored libraries; never edit
 ```
 
-- A system returns a table with an optional `start()`. `Loader` requires every system, then runs each `start()` in its own thread, so one broken system never stops the others. Systems use each other with a normal `require`.
+- A system returns a table with an optional `start()`. `Loader` requires every system, then runs each `start()` in its own thread, so one broken system never stops the others. Systems use each other with a normal `require`. The order the `start()` calls run in is not fixed: never rely on another system's `start()` having run.
 - No other Scripts or LocalScripts. No scripts inside Workspace or models: tag instances with CollectionService and let the system find them.
 - A system's private helpers live inside its folder. Code two systems need goes to `src/shared/` (pure) in its own small PR.
 - Names: systems and modules `PascalCase`, functions and variables `camelCase`, constants `UPPER_SNAKE`. Every file starts with `--!strict` and a comment saying what it does.
@@ -66,7 +66,7 @@ Find out who you are working with: `gh api user --jq .login`. The game is univer
 ### Git and GitHub
 
 - Branch `<github-login>/<topic>` from `origin/main`. Keep PRs small and merge within a day or two. Fill in the PR template: the issue, shared place changes, how it was tested.
-- `main` is protected: changes land only by PR with green CI; force-push and deletion are blocked. Merge only when your user says so, then run `release-to-test`.
+- `main` is protected: changes land only by PR with green CI; force-push and deletion are blocked. No approval is needed (repo owner's decision, 2026-12-07): either person merges their own PR once CI is green. CODEOWNERS only asks the other person to look. Merge only when your user says so, then run `release-to-test`.
 - Before two people build halves of one feature, write its contract in `docs/MVP-SPEC.md` (remotes and payloads, what the server validates, tags it reads, owner of each half) and merge that first, so both halves build against it.
 - The repo is public: commits use the person's GitHub no-reply email, and secrets, API keys and `.ROBLOSECURITY` cookies never go in a file. Use `git revert`, not reset, for anything already pushed.
 
