@@ -315,11 +315,7 @@ local function aid(cast: Hit.Cast, position: Vector3, radius: number)
 			local amount = healCoef * power
 			if cast.domain == "Light" and Status.consume(ally, "Blessing") then
 				amount *= 1.15
-				Core.popup(
-					(Core.root(ally) :: BasePart).Position + Vector3.new(0, 3, 0),
-					"Renewed Grace",
-					Color3.fromRGB(255, 205, 70)
-				)
+				Core.reaction((Core.root(ally) :: BasePart).Position, "Renewed Grace", cast.player, ally)
 			end
 			Core.heal(ally, amount, cast.player)
 		end

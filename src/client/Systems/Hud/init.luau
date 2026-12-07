@@ -1,5 +1,6 @@
 --!strict
 -- Combat HUD: health, shield, energy and stamina bars, 4 ability buttons with cooldowns, and combat input.
+-- A slot glows gold and names the combo when its technique would react with a status on the enemy being aimed at.
 -- The client only sends intent (cast, basic attack, dodge); the server decides everything.
 
 local Players = game:GetService("Players")
@@ -7,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
@@ -18,6 +20,9 @@ local AIM_RANGE = 300
 local NOTICE_SECONDS = 2.5
 local MOVE_FORCE = 1e6
 local ROOT_WIDTH = 340
+local SLOT_SIZE = 60
+local SLOT_GAP = 8
+local PRIMED_INTERVAL = 0.1 -- seconds between checks of the aimed-at enemy
 local TOUCH_GAP = 8 -- between the touch buttons, the jump button and the HUD
 local TOUCH = UserInputService.TouchEnabled
 local CONTROLS_HINT = "Click: attack   Q E R F: abilities   Shift: dodge   T: test panel"
@@ -37,6 +42,9 @@ type SlotView = {
 	stripe: Frame,
 	sweep: Frame,
 	seconds: TextLabel,
+	primed: TextLabel, -- the combo this slot would trigger on the aimed-at enemy, above the slot
+	color: Color3, -- the border colour when not primed
+	domain: string?, -- of a technique whose hits can trigger combos
 	finish: number, -- os.clock() when the cooldown ends
 	total: number,
 }
@@ -50,8 +58,8 @@ local function numberAttribute(instance: Instance, name: string): number
 	return if type(value) == "number" then value else 0
 end
 
--- Where the player is aiming: under the mouse on PC, under the screen centre on touch.
-local function aimPoint(useMouse: boolean): Vector3
+-- The aim ray: under the mouse on PC, under the screen centre on touch. Returns what it hits and where it ends.
+local function aim(useMouse: boolean): (RaycastResult?, Vector3)
 	local camera = workspace.CurrentCamera
 	local point = if useMouse then UserInputService:GetMouseLocation() else camera.ViewportSize / 2
 	local ray = camera:ViewportPointToRay(point.X, point.Y)
@@ -59,7 +67,45 @@ local function aimPoint(useMouse: boolean): Vector3
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Instance }
 	local hit = workspace:Raycast(ray.Origin, ray.Direction * AIM_RANGE, params)
-	return if hit then hit.Position else ray.Origin + ray.Direction * AIM_RANGE
+	return hit, if hit then hit.Position else ray.Origin + ray.Direction * AIM_RANGE
+end
+
+local function aimPoint(useMouse: boolean): Vector3
+	local _, point = aim(useMouse)
+	return point
+end
+
+-- The statuses on the combat model (enemy or player) under the aim ray; empty when there is none.
+local function aimedStatuses(): { string }
+	local hit = aim(not TOUCH)
+	local node: Instance? = if hit then hit.Instance else nil
+	while node and node ~= workspace do
+		local statuses = node:GetAttribute("Statuses")
+		if type(statuses) == "string" then
+			return if statuses == "" then {} else string.split(statuses, ",")
+		end
+		node = node.Parent
+	end
+	return {}
+end
+
+-- Marks each slot whose technique would trigger a combo on the aimed-at target. The controls hint gives way
+-- to the combo names.
+local function refreshPrimed()
+	local statuses = aimedStatuses()
+	local any = false
+	for _, view in slots do
+		local reaction = if view.domain and #statuses > 0 then ComboLookup.hitReaction(statuses, view.domain) else nil
+		view.primed.Text = if reaction then reaction.name else ""
+		any = any or reaction ~= nil
+		if not reaction then
+			view.stroke.Color = view.color
+			view.stroke.Thickness = 2
+		end
+	end
+	if hint then
+		hint.Visible = not any
+	end
 end
 
 local function dodgeDirection(): Vector3
@@ -123,6 +169,8 @@ local function refreshLoadout()
 		empty = empty and technique == nil
 		view.name.Text = if technique then technique.name else "Empty"
 		view.name.TextColor3 = if technique then Theme.color.text else Theme.color.muted
+		view.color = color
+		view.domain = if technique and ComboLookup.triggers(technique) then technique.domain else nil
 		view.stroke.Color = color
 		view.stripe.BackgroundColor3 = color
 	end
@@ -151,10 +199,10 @@ local function layoutTouch(gui: ScreenGui, root: Frame, attack: GuiObject, dodge
 	root.Position = UDim2.new(0, math.min(size.X / 2 + ROOT_WIDTH / 2, dodgeLeft - TOUCH_GAP), 1, -8)
 end
 
-local function slotButton(parent: Instance, slot: number): TextButton
+local function slotButton(root: Instance, parent: Instance, slot: number): TextButton
 	local button = Theme.button(parent, "", {
 		Name = `Slot{slot}`,
-		Size = UDim2.fromOffset(60, 60),
+		Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE),
 		LayoutOrder = slot,
 		ClipsDescendants = true,
 	})
@@ -191,12 +239,29 @@ local function slotButton(parent: Instance, slot: number): TextButton
 		FontFace = Theme.font.bold,
 		ZIndex = 3,
 	})
+	-- Above the slot, where the controls hint normally is. A sibling of the row: the button clips its children.
+	local step = SLOT_SIZE + SLOT_GAP
+	local primed = Theme.label(root, "", {
+		Name = `Primed{slot}`,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, (slot - 2.5) * step, 0, -3),
+		Size = UDim2.fromOffset(step - 2, 26),
+		FontFace = Theme.font.bold,
+		TextColor3 = Theme.color.gold,
+		TextStrokeTransparency = 0.3,
+		TextStrokeColor3 = Theme.color.ink,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+	})
+	Theme.fitText(primed, Theme.size.small)
 	slots[slot] = {
 		name = name,
 		stroke = Theme.stroke(button, nil, 2),
 		stripe = stripe,
 		sweep = sweep,
 		seconds = seconds,
+		primed = primed,
+		color = Theme.color.stroke,
+		domain = nil,
 		finish = 0,
 		total = 1,
 	}
@@ -255,10 +320,10 @@ function Hud.start()
 	})
 	Theme.fitText(notice, 16)
 
-	local row = Theme.box(root, { Name = "Abilities", Size = UDim2.new(1, 0, 0, 60) })
-	Theme.list(row, Enum.FillDirection.Horizontal, 8).HorizontalAlignment = Enum.HorizontalAlignment.Center
+	local row = Theme.box(root, { Name = "Abilities", Size = UDim2.new(1, 0, 0, SLOT_SIZE) })
+	Theme.list(row, Enum.FillDirection.Horizontal, SLOT_GAP).HorizontalAlignment = Enum.HorizontalAlignment.Center
 	for slot = 1, 4 do
-		slotButton(row, slot)
+		slotButton(root, row, slot)
 	end
 
 	local healthBar, healthFill = Theme.bar(root, Theme.color.health, {
@@ -343,6 +408,7 @@ function Hud.start()
 
 	-- One loop reads the current character every frame, so nothing needs rebinding on respawn.
 	local shownHealth, shownShield = -1, -1
+	local primedAt = 0
 	RunService.RenderStepped:Connect(function()
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -365,7 +431,15 @@ function Hud.start()
 		staminaFill.Size = UDim2.fromScale(math.clamp(numberAttribute(character, "Stamina") / 100, 0, 1), 1)
 
 		local now = os.clock()
+		if now - primedAt >= PRIMED_INTERVAL then
+			primedAt = now
+			refreshPrimed()
+		end
 		for _, view in slots do
+			if view.primed.Text ~= "" then -- gold pulse
+				view.stroke.Color = Theme.color.gold
+				view.stroke.Thickness = 3 + math.sin(now * 10)
+			end
 			local left = view.finish - now
 			view.sweep.Size = UDim2.fromScale(1, math.clamp(left / view.total, 0, 1))
 			view.seconds.Text = if left > 0 then string.format("%.1f", left) else ""

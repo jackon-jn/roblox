@@ -1,5 +1,6 @@
 --!strict
--- Test panel (button on the left edge or key T): equip any affinity and put any technique in the 4 ability slots.
+-- Test panel (button on the left edge or key T): equip any affinity, put any technique in the 4 ability slots,
+-- and read the Combos guide (all 36 reactions: recipe, effect, who sets up the status).
 -- It only sends requests (Affinity.Equip, Combat.SetSlot); the server decides and replicates the result.
 
 local Players = game:GetService("Players")
@@ -8,8 +9,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Attributes = require(ReplicatedStorage.Shared.Affinity.Attributes)
+local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Reactions = require(ReplicatedStorage.Shared.Abilities.Reactions)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -26,6 +29,8 @@ local TOP = ROW + 10 -- where the area under a top row starts
 local CLOSE = 44 -- close button: a full thumb target
 local FAMILIES = 65 -- family grid: 2 rows of 30 and a gap of 5
 local HINT = 16 -- height of the hint line on the Abilities tab
+local TAB = 100 -- width of a tab button
+local CHIP = 22 -- height of a recipe chip on the Combos tab
 
 local player = Players.LocalPlayer
 
@@ -33,6 +38,7 @@ local selectedFamily = Affinities.families[1]
 local selectedAffinity = "Unbound"
 local selectedSlot = 1
 local selectedDomain = Domains.list[1].id
+local loadoutOnly = false -- Combos tab: show only what the equipped techniques can do
 
 -- "maxHealth" -> "max health", "ShieldOnHit" -> "shield on hit"
 local function words(key: string): string
@@ -137,10 +143,11 @@ function TestPanel.start()
 			mark(tabStrokes[tab], tab == name)
 		end
 	end
-	for index, name in { "Affinity", "Abilities" } do
+	for index, name in { "Affinity", "Abilities", "Combos" } do
 		local tab = Theme.button(panel, name, {
-			Position = UDim2.fromOffset((index - 1) * 116, 0),
-			Size = UDim2.fromOffset(110, ROW),
+			Name = name .. "Tab",
+			Position = UDim2.fromOffset((index - 1) * (TAB + 6), 0),
+			Size = UDim2.fromOffset(TAB, ROW),
 			FontFace = Theme.font.title,
 			TextSize = Theme.size.heading,
 		})
@@ -548,6 +555,180 @@ function TestPanel.start()
 	domainStrokes[selectedDomain].Color = Theme.color.text
 	domainStrokes[selectedDomain].Thickness = 3
 
+	-- Combos tab ----------------------------------------------------------------------------------------------
+	local combosPage = pages.Combos
+	local filter = Theme.button(combosPage, "My loadout", {
+		Name = "Filter",
+		Size = UDim2.fromOffset(120, ROW),
+	})
+	local filterStroke = Theme.stroke(filter)
+	local combosHint = Theme.label(combosPage, "", {
+		Name = "Hint",
+		Position = UDim2.fromOffset(128, 0),
+		Size = UDim2.new(1, -128, 0, ROW),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	local comboList = Theme.scroll(combosPage, {
+		Name = "List",
+		Position = UDim2.fromOffset(0, TOP),
+		Size = UDim2.new(1, 0, 1, -TOP),
+	})
+	Theme.list(comboList, Enum.FillDirection.Vertical)
+	Theme.pad(comboList, 3)
+
+	-- A row of small labels that wraps: chips, "+" and "or".
+	local function chipRow(parent: Instance, order: number): Frame
+		local row = Theme.box(parent, {
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = order,
+		})
+		local layout = Theme.list(row, Enum.FillDirection.Horizontal, 5)
+		layout.Wraps = true
+		layout.VerticalAlignment = Enum.VerticalAlignment.Center
+		return row
+	end
+	local function word(row: Instance, text: string, order: number, props: { [string]: any }?): TextLabel
+		local label = Theme.label(row, text, {
+			Size = UDim2.fromOffset(0, CHIP),
+			AutomaticSize = Enum.AutomaticSize.X,
+			TextWrapped = false,
+			TextSize = Theme.size.small,
+			TextColor3 = Theme.color.muted,
+			LayoutOrder = order,
+		})
+		for key, value in (props or {}) :: { [string]: any } do
+			(label :: any)[key] = value
+		end
+		return label
+	end
+	-- A status or domain in its own colour; a gold border when an equipped technique supplies it.
+	local function chip(row: Instance, term: ComboLookup.Term, order: number, have: boolean)
+		local label = word(row, term.text, order, {
+			BackgroundTransparency = 0,
+			BackgroundColor3 = term.color,
+			TextColor3 = Theme.onColor(term.color),
+			FontFace = Theme.font.bold,
+		})
+		Theme.corner(label)
+		local padding = Instance.new("UIPadding")
+		padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 7), UDim.new(0, 7)
+		padding.Parent = label
+		Theme.stroke(label, if have then Theme.color.gold else Theme.color.ink, if have then 2 else 1)
+	end
+
+	-- "Wet from: Water" / "Oilcoat from: Poison (Tar Snare)" / "Frozen from: the Freeze combo"
+	local function sourceText(status: string): string
+		local names = {}
+		for _, setter in ComboLookup.setters(status) do
+			table.insert(names, if setter.technique then `{setter.domain} ({setter.technique})` else setter.domain)
+		end
+		for _, reaction in Reactions.list do
+			if reaction.applyStatus == status or (status == "Frozen" and reaction.freeze) then
+				table.insert(names, `the {reaction.name} combo`)
+			end
+		end
+		return `{status} from: {if #names > 0 then table.concat(names, ", ") else "nothing yet"}`
+	end
+
+	local function renderCombos()
+		Theme.clear(comboList)
+		mark(filterStroke, loadoutOnly)
+		local techniques = {}
+		for _, id in loadout() do
+			table.insert(techniques, Techniques.byId[id]) -- nil for an empty slot: nothing is added
+		end
+		local function have(term: ComboLookup.Term): boolean
+			for _, technique in techniques do
+				if ComboLookup.provides(technique, term) then
+					return true
+				end
+			end
+			return false
+		end
+		local doable = ComboLookup.loadoutCombos(loadout())
+		local shown, total = 0, 0
+		for index, reaction in Reactions.list do
+			total += if doable[reaction.id] then 1 else 0
+			if loadoutOnly and not doable[reaction.id] then
+				continue
+			end
+			shown += 1
+			local card = Theme.panel(comboList, {
+				Name = reaction.id,
+				Size = UDim2.fromScale(1, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundColor3 = Theme.color.raised,
+				LayoutOrder = index,
+			})
+			mark(card:FindFirstChildOfClass("UIStroke") :: UIStroke, doable[reaction.id] == true)
+			Theme.pad(card, 6)
+			Theme.list(card, Enum.FillDirection.Vertical, 4)
+			local color = ComboLookup.color(reaction)
+			Theme.paragraph(
+				card,
+				reaction.name .. (if doable[reaction.id] then "   (your loadout can do this)" else ""),
+				{
+					Name = "Title",
+					FontFace = Theme.font.title,
+					TextSize = Theme.size.heading,
+					TextColor3 = if Theme.onColor(color) == Theme.color.ink then color else Theme.color.text,
+					LayoutOrder = 1,
+				}
+			)
+			local row = chipRow(card, 2)
+			row.Name = "Recipe"
+			local sources, seen = {}, {}
+			local order = 0
+			for recipeIndex, terms in ComboLookup.recipes(reaction) do
+				if recipeIndex > 1 then
+					order += 1
+					word(row, "or", order)
+				end
+				for termIndex, term in terms do
+					if termIndex > 1 then
+						order += 1
+						word(row, "+", order, { FontFace = Theme.font.bold, TextColor3 = Theme.color.text })
+					end
+					order += 1
+					chip(row, term, order, have(term))
+					if term.status and not seen[term.status] then
+						seen[term.status] = true
+						table.insert(sources, sourceText(term.status))
+					end
+				end
+			end
+			Theme.paragraph(card, ComboLookup.summary(reaction), {
+				Name = "Effect",
+				TextSize = Theme.size.small,
+				LayoutOrder = 3,
+			})
+			if #sources > 0 then
+				Theme.paragraph(card, table.concat(sources, "\n"), {
+					Name = "Sources",
+					TextSize = Theme.size.small,
+					TextColor3 = Theme.color.muted,
+					LayoutOrder = 4,
+				})
+			end
+		end
+		if shown == 0 then
+			Theme.paragraph(
+				comboList,
+				"No combos with this loadout yet. Equip one technique that applies a status and another whose domain triggers it (Abilities tab).",
+				{ TextColor3 = Theme.color.muted }
+			)
+		end
+		combosHint.Text =
+			`Mark an enemy with the first, hit it with the second. Gold border = equipped. Your loadout can do {total} of {#Reactions.list}.`
+	end
+	filter.Activated:Connect(function()
+		loadoutOnly = not loadoutOnly
+		renderCombos()
+	end)
+
 	-- Replicated state -> UI -----------------------------------------------------------------------------------
 	player:GetAttributeChangedSignal("Affinity"):Connect(function()
 		renderTree()
@@ -556,6 +737,7 @@ function TestPanel.start()
 	player:GetAttributeChangedSignal("Loadout"):Connect(function()
 		renderSlots()
 		renderTechniques()
+		renderCombos()
 	end)
 
 	-- open on what is equipped now
@@ -573,6 +755,7 @@ function TestPanel.start()
 	renderDetails()
 	renderSlots()
 	renderTechniques()
+	renderCombos()
 end
 
 return TestPanel
