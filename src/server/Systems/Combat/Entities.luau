@@ -26,6 +26,8 @@ export type Kind =
 	| "Anchor"
 	| "Lane"
 	| "Mud"
+	| "Segment" -- one breakable piece of a cage ring (no cap; it lives as long as its cage)
+	| "Image" -- a visual-only marker with a script (afterimage)
 
 export type Entity = {
 	kind: Kind,
@@ -52,6 +54,15 @@ export type Entity = {
 	reacted: { [Entity]: boolean },
 	gateLocks: { [Player]: number },
 	lastDrift: number,
+	-- set by mechanic handlers (Combat/Mechanics/Area) after the entity is created:
+	act: ((entity: Entity, now: number) -> ())?, -- runs every tick while the entity lives
+	onExpire: ((entity: Entity) -> ())?, -- runs once when its life runs out (not when it is replaced or broken)
+	onTouch: ((entity: Entity, enemy: Model) -> ())?, -- walls: an enemy touches it (at most once per 2 s each)
+	touched: { [Model]: number },
+	empower: number?, -- field: the owner's summons inside deal this fraction more damage
+	prefer: string?, -- summon: attacks enemies with this status first
+	projectiles: string?, -- wall: what an enemy projectile does on it ("Reflect" or "Absorb")
+	absorbLeft: number,
 }
 
 local Entities = {}
@@ -140,11 +151,15 @@ local function newEntity(
 		reacted = {},
 		gateLocks = {},
 		lastDrift = 0,
+		touched = {},
+		absorbLeft = 0,
 	}
 	if owner then
 		part:SetAttribute("OwnerId", owner.UserId)
 	end
+	-- the client Fx reads these two to pick the look (a handler may set a finer EntityKind, e.g. "Storm")
 	part:SetAttribute("EntityKind", kind)
+	part:SetAttribute("Domain", domain or "Basic")
 	return entity
 end
 
@@ -175,9 +190,19 @@ local function add(entity: Entity)
 	table.insert(list, entity)
 end
 
+-- Enemies standing in a circle on the ground (nearest first). Measured flat: an entity lies on the ground and a
+-- root is about 3 studs above it, so a plain distance check would shrink every small trap to nothing.
 local function enemiesIn(position: Vector3, radius: number): { Model }
-	return ReactionEngine.enemiesNear(position, radius, nil)
+	local found = {}
+	for _, enemy in ReactionEngine.enemiesNear(position, radius + 8, nil) do
+		local offset = (Core.root(enemy) :: BasePart).Position - position
+		if (offset * Vector3.new(1, 0, 1)).Magnitude <= radius and math.abs(offset.Y) <= 8 then
+			table.insert(found, enemy)
+		end
+	end
+	return found
 end
+Entities.enemiesIn = enemiesIn
 
 local function tickCast(cast: Hit.Cast, coef: number, kind: "Direct" | "Summon"): Hit.Cast
 	local copy = table.clone(cast)
@@ -193,7 +218,7 @@ local function reactionPopup(position: Vector3, name: string, owner: Player?)
 	Core.reaction(position, name, owner, nil)
 end
 
-function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life: number, kind: Kind?)
+function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life: number, kind: Kind?): Entity
 	local options = cast.options
 	local transparency = if options.cloud then 0.45 else 0.65
 	local part = disc(position, radius, domainColor(cast.domain), transparency)
@@ -208,6 +233,7 @@ function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life:
 	entity.living = options.living == true
 	entity.cloud = options.cloud == true
 	add(entity)
+	return entity
 end
 
 --[[
@@ -224,18 +250,20 @@ function Entities.cloud(position: Vector3, radius: number, duration: number, own
 	)
 	part.Material = Enum.Material.ForceField
 	local entity = newEntity("Cloud", owner, part, duration, if kind == "Puddle" then "Water" else nil, radius)
+	part:SetAttribute("Domain", "Water") -- steam and puddles
 	entity.cloud = kind ~= "Puddle"
 	add(entity)
 end
 
-function Entities.trap(cast: Hit.Cast, position: Vector3, radius: number, life: number)
+function Entities.trap(cast: Hit.Cast, position: Vector3, radius: number, life: number): Entity
 	local part = disc(position + Vector3.new(0, 0.2, 0), radius, domainColor(cast.domain), 0.3)
 	local entity = newEntity("Trap", cast.player, part, life, cast.domain, radius)
 	entity.cast = cast
 	add(entity)
+	return entity
 end
 
-function Entities.wall(cast: Hit.Cast, position: Vector3, facing: Vector3, health: number, life: number)
+function Entities.wall(cast: Hit.Cast, position: Vector3, facing: Vector3, health: number, life: number): Entity
 	local look = if facing.Magnitude > 0.1 then facing.Unit else Vector3.zAxis
 	local part = makePart(
 		Enum.PartType.Block,
@@ -252,15 +280,21 @@ function Entities.wall(cast: Hit.Cast, position: Vector3, facing: Vector3, healt
 	entity.maxHealth = health
 	entity.baseHealth = health
 	part:SetAttribute("Health", health)
-	add(entity)
+	if cast.options.absorb then
+		entity.projectiles = "Absorb"
+		entity.absorbLeft = cast.options.absorb
+	end
 	if cast.options.markOnTouch and cast.status then
-		for _, enemy in enemiesIn(position, 7) do
-			Status.apply(enemy, cast.status, cast.player, nil, false)
+		local status = cast.status
+		entity.onTouch = function(_, enemy)
+			Status.apply(enemy, status, cast.player, nil, false)
 		end
 	end
+	add(entity)
+	return entity
 end
 
-function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots: number, life: number)
+function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots: number, life: number): Entity
 	local size = if slots > 1 then 3.5 else 2.4
 	local part = makePart(
 		if kind == "Melee" then Enum.PartType.Block else Enum.PartType.Ball,
@@ -277,21 +311,153 @@ function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots:
 	entity.health = Frames.byId.Summon.magnitude * Core.power(cast.player)
 	entity.maxHealth = entity.health
 	entity.baseHealth = entity.health
+	part:SetAttribute("Health", math.floor(entity.health))
 	add(entity)
+	return entity
 end
 
-function Entities.decoy(owner: Player, position: Vector3, life: number)
+function Entities.decoy(owner: Player, position: Vector3, life: number): Entity
 	local part =
 		makePart(Enum.PartType.Block, Vector3.new(2, 5, 1), CFrame.new(position), Color3.fromRGB(255, 180, 255), 0.5)
 	part.Material = Enum.Material.ForceField
-	add(newEntity("Decoy", owner, part, life, "Illusion", 0))
+	local entity = newEntity("Decoy", owner, part, life, "Illusion", 0)
+	add(entity)
+	return entity
+end
+
+--[[
+	Building blocks for the mechanic handlers: make a part, register it as an entity (caps and cleanup apply),
+	then set `act` / `onExpire` / `onTouch` on the returned entity.
+]]
+Entities.makePart = makePart
+Entities.disc = disc
+Entities.remove = remove
+Entities.tickCast = tickCast
+
+function Entities.spawn(
+	kind: Kind,
+	owner: Player?,
+	part: BasePart,
+	life: number,
+	domain: string?,
+	radius: number,
+	health: number?
+): Entity
+	local entity = newEntity(kind, owner, part, life, domain, radius)
+	if health then
+		entity.health, entity.maxHealth, entity.baseHealth = health, health, health
+		part:SetAttribute("Health", math.floor(health))
+	end
+	add(entity)
+	return entity
+end
+
+local function entityOf(part: BasePart): Entity?
+	for _, entity in list do
+		if entity.part == part then
+			return entity
+		end
+	end
+	return nil
+end
+
+--[[
+	Damages a construct with health (wall, cage segment, summon) through its part. Breaks it at 0. Returns true
+	if the part was a construct. Hook for enemy attacks and PvP: nothing hostile targets constructs yet.
+]]
+function Entities.damage(part: BasePart, amount: number): boolean
+	local entity = entityOf(part)
+	if entity == nil or entity.maxHealth <= 0 then
+		return false
+	end
+	entity.health -= amount
+	part:SetAttribute("Health", math.max(0, math.floor(entity.health)))
+	if entity.health <= 0 then
+		remove(entity)
+	end
+	return true
+end
+
+local function inWall(entity: Entity, position: Vector3, margin: number): boolean
+	local size = entity.part.Size
+	local offset = entity.part.CFrame:PointToObjectSpace(position)
+	return math.abs(offset.X) <= size.X / 2 + 1
+		and math.abs(offset.Y) <= size.Y / 2 + 3
+		and math.abs(offset.Z) <= size.Z / 2 + margin
+end
+
+--[[
+	Hook for enemy projectiles (none exist yet): what happens to one at this position. "Reflect" = send it back
+	(Vector Wall), "Absorb" = remove it (Sonic Screen, counted), "Block" = any other wall, nil = nothing in the way.
+]]
+function Entities.projectileBlocked(position: Vector3): string?
+	for _, entity in list do
+		if (entity.kind == "Wall" or entity.kind == "Segment") and inWall(entity, position, 1) then
+			if entity.projectiles == "Absorb" then
+				entity.absorbLeft -= 1
+				if entity.absorbLeft <= 0 then
+					remove(entity)
+				end
+			end
+			return entity.projectiles or "Block"
+		end
+	end
+	return nil
+end
+
+--[[
+	Hook for enemy projectiles (none exist yet): the speed factor at this position (Still Field halves it).
+]]
+function Entities.projectileSpeed(position: Vector3): number
+	for _, entity in list do
+		local cast = entity.cast
+		if entity.kind == "Field" and cast and cast.options.slowProjectiles then
+			if (entity.part.Position - position).Magnitude <= entity.radius then
+				return 0.5
+			end
+		end
+	end
+	return 1
+end
+
+--[[
+	Rain douses fire: removes Fire fields and trails overlapping the area.
+]]
+function Entities.douse(position: Vector3, radius: number)
+	for index = #list, 1, -1 do
+		local entity = list[index]
+		if (entity.kind == "Field" or entity.kind == "Trail") and entity.domain == "Fire" then
+			if (entity.part.Position - position).Magnitude <= radius + entity.radius then
+				remove(entity)
+			end
+		end
+	end
+end
+
+--[[
+	The damage bonus for an owner's summon standing in one of their empowering fields (Grave Ring).
+]]
+local function empowerAt(owner: Player?, position: Vector3): number
+	local best = 0
+	for _, entity in list do
+		if entity.empower and entity.owner == owner then
+			if (entity.part.Position - position).Magnitude <= entity.radius then
+				best = math.max(best, entity.empower)
+			end
+		end
+	end
+	return best
 end
 
 function Entities.gates(cast: Hit.Cast, entrance: Vector3, exit: Vector3, life: number)
 	local color = domainColor(cast.domain)
 	local first = disc(entrance + Vector3.new(0, 0.3, 0), 3, color, 0.2)
 	local entity = newEntity("Gate", cast.player, first, life, cast.domain, 3)
-	entity.exit = disc(exit + Vector3.new(0, 0.3, 0), 3, color, 0.2)
+	local exitPart = disc(exit + Vector3.new(0, 0.3, 0), 3, color, 0.2)
+	exitPart:SetAttribute("EntityKind", "Gate")
+	exitPart:SetAttribute("Domain", cast.domain)
+	exitPart:SetAttribute("OwnerId", cast.player.UserId)
+	entity.exit = exitPart
 	add(entity)
 end
 
@@ -485,8 +651,16 @@ local function fieldPairs(entity: Entity, now: number)
 	end
 end
 
-local function nearestEnemy(position: Vector3, range: number): Model?
-	return enemiesIn(position, range)[1]
+local function nearestEnemy(position: Vector3, range: number, prefer: string?): Model?
+	local found = enemiesIn(position, range)
+	if prefer then
+		for _, enemy in found do
+			if Status.has(enemy, prefer) then
+				return enemy
+			end
+		end
+	end
+	return found[1]
 end
 
 local function summonAct(entity: Entity, now: number)
@@ -498,7 +672,7 @@ local function summonAct(entity: Entity, now: number)
 	local position = entity.part.Position
 	local kind = entity.summon
 	if kind == "Melee" then
-		local target = nearestEnemy(position, 40)
+		local target = nearestEnemy(position, 40, entity.prefer)
 		local targetRoot = Core.root(target)
 		if targetRoot then
 			local offset = (targetRoot.Position - position) * Vector3.new(1, 0, 1)
@@ -515,10 +689,12 @@ local function summonAct(entity: Entity, now: number)
 	end
 	entity.nextAttack = now + Frames.SUMMON_PERIOD
 	local power = Core.power(cast.player)
-	local magnitude = Frames.SUMMON_HIT * (if entity.slots > 1 then 1.6 else 1)
+	local magnitude = Frames.SUMMON_HIT
+		* (if entity.slots > 1 then 1.6 else 1)
+		* (1 + empowerAt(entity.owner, position))
 	if kind == "Melee" or kind == "Ranged" or kind == "Turret" or kind == "Plant" then
 		local reach = if kind == "Melee" then 6 else 30
-		local target = nearestEnemy(position, reach)
+		local target = nearestEnemy(position, reach, entity.prefer)
 		local targetRoot = Core.root(target)
 		if target and targetRoot then
 			Core.fx({
@@ -621,10 +797,29 @@ local function update(now: number)
 			continue
 		end
 		if now >= entity.expiry or entity.part.Parent == nil then
+			if entity.onExpire and entity.part.Parent then
+				entity.onExpire(entity)
+			end
 			remove(entity)
 			continue
 		end
 		local kind = entity.kind
+		if entity.act then
+			entity.act(entity, now)
+			if table.find(list, entity) == nil then
+				continue -- it removed itself
+			end
+		end
+		local onTouch = entity.onTouch
+		if onTouch then
+			for _, enemy in enemiesIn(entity.part.Position, entity.part.Size.Magnitude) do
+				local root = Core.root(enemy)
+				if root and (entity.touched[enemy] or 0) <= now and inWall(entity, root.Position, 2.5) then
+					entity.touched[enemy] = now + 2
+					onTouch(entity, enemy)
+				end
+			end
+		end
 		if kind == "Wall" and entity.cast and entity.cast.options.follow then
 			local root = Core.root(entity.cast.player.Character)
 			if root then
@@ -665,10 +860,6 @@ local function update(now: number)
 				then
 					Status.boostFor(player.Character, 0.25, 1.1)
 				end
-			end
-		elseif kind == "Wall" and entity.cast and entity.cast.options.markOnTouch and entity.cast.status then
-			for _, enemy in enemiesIn(entity.part.Position, 7) do
-				Status.apply(enemy, entity.cast.status, entity.owner, nil, false)
 			end
 		end
 	end
