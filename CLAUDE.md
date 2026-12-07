@@ -9,7 +9,7 @@ Architecture rules: the server owns every number; the client sends intent only. 
 Two developers share this game: the repo owner (jackon-jn) and a friend. Either of them may be running this session, so "the owner" below means the person you are working with. Setup and the daily loop are in `README.md`.
 
 - **Ownership line:** git owns every script (`src/`). The shared Team Create place owns Workspace, Lighting, Terrain and UI built in Studio. RemoteEvents and other remotes are created by server code at startup, never placed by hand, so they live in git too.
-- **One place per programmer:** Rojo serves only into the developer's own dev place, never the shared place. If Studio MCP shows the shared place while `rojo serve` is running, stop and ask. Two Rojo sessions in one place overwrite each other's scripts.
+- **One place per programmer:** Rojo serves only into the developer's own dev place, never the shared place. Two Rojo sessions in one place overwrite each other's scripts. Places in game (universe) 10782016887: `Test` 119765752663302 is the shared start place; `jackson dev` 90407164298886 and `omivie dev` 81973621804992 are the dev places. `servePlaceIds` in `default.project.json` makes Rojo refuse every other place, so a new dev place must be added there.
 - **Git:** work on a short branch (`<name>/<topic>`), open a PR, merge when CI is green. Never push to `main` directly, never force-push a shared branch, and use `git revert` (not reset) for pushed commits. A PR that needs a change in the shared place (map, UI) says so in its description.
 
 ## Workflow

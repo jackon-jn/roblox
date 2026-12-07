@@ -1,5 +1,9 @@
 {
   "name": "Roblox",
+  "servePlaceIds": [
+    90407164298886,
+    81973621804992
+  ],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {

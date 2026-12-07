@@ -26,7 +26,7 @@ Steps marked **(by hand)** need a browser or your Roblox account. Claude Code ca
 5. Download the Roblox type definitions (gitignored):
    `curl -sSfL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/main/scripts/globalTypes.d.luau -o globalTypes.d.luau`
 6. **(by hand) Roblox access.** Both of you must complete Roblox's age check (ID or face estimate) before Team Create lets you work together, and you must be Roblox friends. The owner opens the place in Studio, clicks **Collaborate**, searches for the friend, sets **Edit** and clicks **Save**. The friend opens it from the [Creator Dashboard](https://create.roblox.com/dashboard/creations) → the game tile → **Edit in Studio**.
-7. **(by hand) Dev places.** Rojo must never sync into the shared place, so each person has a dev place. The owner makes both: open the shared place, then **File → Publish to Roblox As…**, pick this game, choose **Add as a new place** and name it `<name> dev`. Open yours from the Creator Dashboard → the game → **Places**.
+7. **(by hand) Open your dev place.** Rojo must never sync into the shared place, so each person has a dev place, already made: `jackson dev` and `omivie dev`. Open yours from the Creator Dashboard → the game → **Places**. (A new one: open the shared place, **File → Publish As** → this game → **Add as a new place** → **Create**, then add its ID to `servePlaceIds` in `default.project.json`.)
 8. Editor: VS Code with the *Luau Language Server* and *StyLua* extensions, and/or Claude Code.
 
 ## Set up with Claude Code
@@ -39,7 +39,7 @@ Steps marked **(by hand)** need a browser or your Roblox account. Claude Code ca
 ## Daily loop
 
 1. `git switch main && git pull`, then `git switch -c <your-name>/<topic>`.
-2. If the shared map changed, refresh your dev place. Open the shared place, then **Publish to Roblox As…** and pick your dev place.
+2. If the shared map changed, refresh your dev place. Open the shared place, then **File → Publish As** → this game → select **your dev place** → **Overwrite**. Never pick `Test` while your dev place is open: that overwrites the shared map.
 3. Open your dev place, run `rojo serve` and click **Connect** in the Rojo plugin.
 4. Before you push, run `stylua src && selene src && lune run test`.
 5. Push and open a pull request. CI runs the same checks. Merge when it's green, and keep branches to a day or two.
@@ -47,7 +47,7 @@ Steps marked **(by hand)** need a browser or your Roblox account. Claude Code ca
 
 ## Rules that prevent lost work
 
-- Never run Rojo against the shared place. Two Rojo sessions in one place overwrite each other's scripts.
+- Never run Rojo against the shared place. Two Rojo sessions in one place overwrite each other's scripts. Rojo enforces this: it syncs only into the places listed in `servePlaceIds` in `default.project.json` (`jackson dev` and `omivie dev`).
 - Only one person edits a script at a time. If you're both on one system, split it into separate files.
 - Never push straight to `main` or force-push it. Use `git revert` for anything already pushed.
 - Never commit API keys or `.ROBLOSECURITY` cookies. A leaked cookie lets someone take over the Roblox account.
