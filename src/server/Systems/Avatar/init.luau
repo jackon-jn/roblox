@@ -147,6 +147,11 @@ local function baseBody(body: string): Model?
 	return nil
 end
 
+-- A humanoid's own RequiresNeck, read once before the first swap, and the latest swap on it. A second swap inside
+-- the 0.5 s below would otherwise read the `false` the first one set and "restore" that for good.
+local neckOriginal: { [Humanoid]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local neckSwap: { [Humanoid]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 -- Replaces the character's 15 body parts with the ones in `source`. The neck check is off meanwhile, because
 -- swapping the Head briefly breaks the neck joint and would kill the character.
 local function swapBody(character: Model, source: Instance): boolean
@@ -154,7 +159,11 @@ local function swapBody(character: Model, source: Instance): boolean
 	if humanoid == nil then
 		return false
 	end
-	local requiresNeck = humanoid.RequiresNeck
+	if neckOriginal[humanoid] == nil then
+		neckOriginal[humanoid] = humanoid.RequiresNeck
+	end
+	local swap = (neckSwap[humanoid] or 0) + 1
+	neckSwap[humanoid] = swap
 	humanoid.RequiresNeck = false
 	local swapped = 0
 	for _, name in BODY_PARTS do
@@ -172,8 +181,8 @@ local function swapBody(character: Model, source: Instance): boolean
 		end
 	end
 	task.delay(0.5, function()
-		if humanoid.Parent then
-			humanoid.RequiresNeck = requiresNeck
+		if humanoid.Parent and neckSwap[humanoid] == swap then -- only the latest swap turns the check back on
+			humanoid.RequiresNeck = neckOriginal[humanoid]
 		end
 	end)
 	return swapped == #BODY_PARTS

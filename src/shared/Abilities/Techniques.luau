@@ -558,7 +558,8 @@ t(
 	1,
 	"Bolt",
 	"Costs 4% of your HP instead of energy; deals 25% more.",
-	"Spirit converts the mark into recovery (R25)."
+	"Spirit converts the mark into recovery (R25).",
+	{ hpCost = 0.04 }
 )
 t("Blood.SiphonStrike", "Siphon Strike", 1, "Sweep", "Lifesteal.", "Poison creates Sepsis (R26).", { lifesteal = 0.3 })
 t(

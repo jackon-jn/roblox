@@ -49,6 +49,9 @@ PhysicsService:CollisionGroupSetCollidable(PHASING, PHASED, false)
 
 local worldParams = RaycastParams.new() -- the world only: no characters, enemies or combat entities
 worldParams.FilterType = Enum.RaycastFilterType.Exclude
+local enemyOverlap = OverlapParams.new() -- enemies only, for the contact check of a moving caster
+enemyOverlap.FilterType = Enum.RaycastFilterType.Include
+enemyOverlap.FilterDescendantsInstances = { Core.enemyFolder }
 local spotParams = OverlapParams.new()
 spotParams.FilterType = Enum.RaycastFilterType.Exclude
 spotParams.RespectCanCollide = true
@@ -141,8 +144,10 @@ local function travel(
 			connection:Disconnect()
 			return
 		end
-		for _, enemy in ReactionEngine.enemiesNear(root.Position, CONTACT, nil) do
-			if not touched[enemy] then
+		-- a spatial query around the caster, not a walk over every enemy in the game each frame
+		for _, part in workspace:GetPartBoundsInRadius(root.Position, CONTACT, enemyOverlap) do
+			local enemy = Core.modelFromPart(part)
+			if enemy and not touched[enemy] and Core.alive(enemy) then
 				touched[enemy] = true
 				onTouch(enemy)
 			end
@@ -427,8 +432,13 @@ function handlers.Recall(cast, character, root, _aim, context)
 	if context.phase == "Recast" then
 		context.closeRecast()
 		local anchor = Entities.takeAnchor(cast.player)
-		if anchor then
-			teleport(cast, context.kit, character, root, anchor)
+		-- the anchor may have been built over since it was set: stand there only if the spot is still clear
+		-- (checked from the anchor itself, so walls between the caster and the anchor do not matter)
+		local point = if anchor then teleportPoint(character, anchor + STAND, anchor, true) else nil
+		if anchor and point == nil then
+			Core.notice(cast.player, "The anchor is blocked")
+		elseif point then
+			teleport(cast, context.kit, character, root, point)
 			local energy = character:GetAttribute("Energy")
 			if Core.perk(cast.player, "RecallEnergy") and type(energy) == "number" then
 				character:SetAttribute("Energy", math.min(100, energy + 10)) -- Time Devoted
@@ -444,4 +454,4 @@ end
 
 -- FrameRunner registers every plain key of this table as a handler; helpers for the other mechanic modules sit
 -- behind __index so they are not mistaken for one.
-return setmetatable(handlers, { __index = { teleportPoint = teleportPoint } })
+return setmetatable(handlers, { __index = { teleportPoint = teleportPoint, LAG = LAG } })

@@ -6,7 +6,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Core = require(script.Parent.Parent.Core)
@@ -69,6 +68,7 @@ local IMPLODE_DELAY = 0.4
 local WAVE_REACH = 20
 local WAVE_TIME = 1
 local WAVE_BAND = 3
+local WAVE_STEP = 1 / 15 -- seconds between ring checks: the ring moves 1.3 studs per check, inside the band
 local NOVA_RADIUS = 9
 local LEAP_TIME = 0.6
 local CHARGE_RADIUS = { 5, 10 } -- no hold .. full hold
@@ -241,23 +241,22 @@ handlers.Wave = function(cast, character, root, _aim, context)
 	fx(cast, "Ring", { position = center, radius = WAVE_REACH, duration = WAVE_TIME, grow = true })
 	local passed: { [Model]: boolean } = {}
 	local started = os.clock()
-	local connection: RBXScriptConnection
-	connection = RunService.Heartbeat:Connect(function()
-		local progress = math.min((os.clock() - started) / WAVE_TIME, 1)
-		local reach = WAVE_REACH * progress
-		for _, enemy in enemies(center, reach) do
-			if not passed[enemy] then
-				passed[enemy] = true
-				local enemyRoot = Core.root(enemy) :: BasePart
-				-- only the ring's front hits, and only targets standing on the ground when it passes
-				if flat(enemyRoot.Position - center).Magnitude >= reach - WAVE_BAND and grounded(enemy) then
-					Hit.apply(wave, enemy)
+	task.spawn(function()
+		repeat
+			local progress = math.min((os.clock() - started) / WAVE_TIME, 1)
+			local reach = WAVE_REACH * progress
+			for _, enemy in enemies(center, reach) do
+				if not passed[enemy] then
+					passed[enemy] = true
+					local enemyRoot = Core.root(enemy) :: BasePart
+					-- only the ring's front hits, and only targets standing on the ground when it passes
+					if flat(enemyRoot.Position - center).Magnitude >= reach - WAVE_BAND and grounded(enemy) then
+						Hit.apply(wave, enemy)
+					end
 				end
 			end
-		end
-		if progress >= 1 or not Core.alive(character) then
-			connection:Disconnect()
-		end
+			task.wait(WAVE_STEP)
+		until progress >= 1 or not Core.alive(character)
 	end)
 	Entities.constructReactions(cast.domain, center, WAVE_REACH, cast.player)
 	return true
@@ -409,7 +408,8 @@ handlers.ChargeBurst = function(cast, character, root, _aim, context)
 		local radius = CHARGE_RADIUS[1] + (CHARGE_RADIUS[2] - CHARGE_RADIUS[1]) * hold
 		local scale = CHARGE_COEF[1] + (CHARGE_COEF[2] - CHARGE_COEF[1]) * hold
 		local center = kit.groundBelow(root.Position, character)
-		kit.burst(variant(cast, cast.coef * scale, center), center, radius)
+		-- a full charge is 1.3x the base: the part above 1 goes through the clamped hit bonus
+		kit.burst(Hit.scaled(variant(cast, nil, center), scale), center, radius)
 	end
 	return true
 end
@@ -422,12 +422,10 @@ handlers.Leap = function(cast, character, root, aim, context)
 	if offset.Magnitude > 1 then
 		Net.fire("Combat.Move", cast.player, offset.Unit, offset.Magnitude, LEAP_TIME)
 	end
-	after(LEAP_TIME + 0.05, cast, character, function()
-		local landed = Core.root(character)
-		if landed then
-			local center = kit.groundBelow(landed.Position, character)
-			kit.burst(variant(cast, nil, center), center, radius)
-		end
+	-- The burst lands on the telegraphed point, not where the server sees the caster: the caster's client does
+	-- the leap; the burst lands at the aim point.
+	after(LEAP_TIME + 0.1, cast, character, function() -- at the aim, just after the caster lands on screen
+		kit.burst(variant(cast, nil, aim), aim, radius)
 	end)
 	return true
 end
@@ -477,7 +475,11 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 				local enemyRoot = Core.root(enemy)
 				if enemyRoot and Status.consume(enemy, "Inscribed") then
 					fx(cast, "Blast", { position = enemyRoot.Position, radius = 3 })
-					Core.damage(enemy, { source = cast.player, kind = "Echo", coef = p.detonate, domain = cast.domain })
+					-- a Reaction hit, so it counts against the reaction damage cap per target
+					Core.damage(
+						enemy,
+						{ source = cast.player, kind = "Reaction", coef = p.detonate, domain = cast.domain }
+					)
 				end
 			end
 		end

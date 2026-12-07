@@ -58,18 +58,21 @@ function ReactionEngine.select(target: Model, domain: string, cast: CastContext?
 end
 
 local function enemiesNear(position: Vector3, radius: number, except: Model?): { Model }
-	local found = {}
+	local found: { Model } = {}
+	local distances: { [Model]: number } = {}
 	for _, model in Core.enemyFolder:GetChildren() do
 		if model ~= except and model:IsA("Model") and Core.alive(model) then
 			local root = Core.root(model)
-			if root and (root.Position - position).Magnitude <= radius then
+			local distance = if root then (root.Position - position).Magnitude else math.huge
+			if distance <= radius then
 				table.insert(found, model)
+				distances[model] = distance
 			end
 		end
 	end
+	-- sorted by the distances measured above: the comparator must not look anything up in the instance tree
 	table.sort(found, function(a, b)
-		local ra, rb = Core.root(a), Core.root(b)
-		return ((ra :: BasePart).Position - position).Magnitude < ((rb :: BasePart).Position - position).Magnitude
+		return distances[a] < distances[b]
 	end)
 	return found
 end

@@ -9,6 +9,7 @@ local Core = require(script.Parent.Parent.Core)
 local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
+local Movement = require(script.Parent.Movement) :: any
 local Projectiles = require(script.Parent.Parent.Projectiles)
 local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
 local Status = require(script.Parent.Parent.Status)
@@ -21,7 +22,6 @@ type Params = {
 	range: number?,
 	coef: number?, -- damage scale on the Bolt coefficient (clamp: at most 1.35 in total per cast)
 	options: { [string]: any }?, -- Hit options added for this technique (push, stagger...)
-	hpCost: number?, -- fraction of max health the caster pays (never lethal)
 	stacks: number?, -- the technique's own status stacks up to this many
 	statusFor: number?, -- the applied status lasts at most this long
 	split: number?, -- shards that fly on behind the first target
@@ -38,7 +38,7 @@ local PARAMS: { [string]: Params } = {
 	["Earth.StoneDart"] = { speed = 70, radius = 1.3, coef = 1.15, options = { stagger = 25 } },
 	["Lightning.SparkLance"] = { speed = 220, coef = 0.8 },
 	["Nature.ThornSeed"] = {}, -- Entangled roots on its own (0.6 s, 0.3 s on players)
-	["Blood.CrimsonDart"] = { hpCost = 0.04, coef = 1.25 },
+	["Blood.CrimsonDart"] = { coef = 1.25 }, -- its health cost is the technique's hpCost option
 	["Poison.VenomNeedle"] = { stacks = 3 },
 	["Undead.BoneDart"] = { split = 3 },
 	["Beast.ScentDart"] = { reveal = 4 },
@@ -197,10 +197,11 @@ local handlers: { [string]: Handler } = {}
 function handlers.Bolt(cast, character, root, aim, context)
 	local params = paramsOf(cast)
 	cast = withOptions(cast, params.options)
-	if params.hpCost then
+	local hpCost = cast.options.hpCost -- paid instead of energy (Combat charges no energy for it); never lethal
+	if hpCost then
 		local humanoid = Core.humanoid(character)
 		if humanoid then
-			local cost = params.hpCost * (1 - Core.mod(cast.player, "hpCost")) -- Blood Devoted pays less
+			local cost = hpCost * (1 - Core.mod(cast.player, "hpCost")) -- Blood Devoted pays less
 			humanoid.Health = math.max(1, humanoid.Health - humanoid.MaxHealth * cost)
 		end
 	end
@@ -392,7 +393,7 @@ function handlers.Channel(cast, character, root, aim, context)
 	local pending = { cancelled = false, technique = cast.technique.id }
 	Core.pendingCasts[character] = pending -- so Core.interrupt can break the channel
 	-- ponytail: Status caps a player's slow at 20%, so the doc's 40% walk needs a Status change (see report)
-	Status.selfSlow(character, CHANNEL_SLOW, CHANNEL_TIME)
+	Status.selfSlow(character, CHANNEL_SLOW, CHANNEL_TIME, "Channel")
 	task.spawn(function()
 		for _ = 1, CHANNEL_TICKS do
 			if pending.cancelled or cast.player.Character ~= character or not Core.alive(character) then
@@ -427,7 +428,7 @@ function handlers.Channel(cast, character, root, aim, context)
 		if Core.pendingCasts[character] == pending then
 			Core.pendingCasts[character] = nil
 		end
-		Core.state(character).slowExtraUntil = 0
+		Status.selfSlow(character, 0, 0, "Channel") -- the channel's own slow only: enemy slows stay
 	end)
 	return true
 end
@@ -447,7 +448,19 @@ function handlers.Swap(cast, character, root, aim, context)
 			Core.notice(cast.player, "Cannot swap with that target")
 			return true
 		end
+		-- Both end points must be clear ground with no wall between them, and the caster must be standing:
+		-- otherwise a swap from mid-air or over a drop would put the enemy there, or the caster behind a wall.
+		if Core.airborne(character) then
+			Core.notice(cast.player, "Stand on the ground to swap")
+			return true
+		end
 		local mine, theirs = root.CFrame, targetRoot.CFrame
+		local myGround = Movement.teleportPoint(character, theirs.Position, mine.Position, true)
+		local theirGround = Movement.teleportPoint(character, mine.Position, theirs.Position, true)
+		if myGround == nil or theirGround == nil then
+			Core.notice(cast.player, "No clear ground to swap to")
+			return true
+		end
 		for _, position in { mine.Position, theirs.Position } do
 			Core.fx({
 				kind = "Ring",
@@ -458,8 +471,9 @@ function handlers.Swap(cast, character, root, aim, context)
 				technique = cast.technique.id,
 			})
 		end
-		-- both are moved on the server (enemies are server-owned); each keeps its own facing
-		local delta = theirs.Position - mine.Position
+		-- both are moved on the server (enemies are server-owned); each keeps its own facing and its own
+		-- height above the ground
+		local delta = theirGround - myGround
 		character:PivotTo(character:GetPivot() + delta)
 		target:PivotTo(target:GetPivot() - delta)
 		return true

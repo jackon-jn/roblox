@@ -56,6 +56,8 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 - Player: `Body`, `Affinity`, `Loadout` (`"id|id|id|id"`, empty slots are `""`), `InCombat` (bool).
 - Character and enemy models: `Energy`, `Stamina` (players), `Shield`, `Stagger` (0-100), `Statuses` (comma list of status ids, then affinity marks prefixed `~`, e.g. `"Wet,Scorch,~BloodMark"`), `Concealed` (bool).
 - Enemy models carry the CollectionService tag `Enemy`; bosses have attribute `IsBoss = true`.
+- Combat entity parts (`workspace.CombatEntities`): `Domain`, `EntityKind`, `OwnerId`; summons also `Summon` (Melee / Ranged / Shield / Repair / Decoy / Turret / Plant); Orbit Guard stones `OrbitIndex`, `OrbitCount` (welded to the caster, the client animates the orbit); the caster carries `OrbitStones` (stones left), `Blocking`, `Phasing`.
+- `Combat.Fx` Slash for Steel Rend carries `step` (1-3). Technique option `hpCost` (fraction of max HP) replaces the energy cost.
 
 ### World tags read by code
 

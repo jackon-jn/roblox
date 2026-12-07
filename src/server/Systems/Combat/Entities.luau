@@ -63,6 +63,7 @@ export type Entity = {
 	prefer: string?, -- summon: attacks enemies with this status first
 	projectiles: string?, -- wall: what an enemy projectile does on it ("Reflect" or "Absorb")
 	absorbLeft: number,
+	removed: boolean, -- set by remove(): the update loop skips the rest of a tick for an entity that removed itself
 }
 
 local Entities = {}
@@ -110,6 +111,7 @@ local function disc(position: Vector3, radius: number, color: Color3, transparen
 end
 
 local function remove(entity: Entity)
+	entity.removed = true
 	local index = table.find(list, entity)
 	if index then
 		table.remove(list, index)
@@ -161,6 +163,7 @@ local function newEntity(
 		lastDrift = 0,
 		touched = {},
 		absorbLeft = 0,
+		removed = false,
 	}
 	if owner then
 		part:SetAttribute("OwnerId", owner.UserId)
@@ -201,16 +204,50 @@ local function add(entity: Entity)
 	table.insert(list, entity)
 end
 
--- Enemies standing in a circle on the ground (nearest first). Measured flat: an entity lies on the ground and a
--- root is about 3 studs above it, so a plain distance check would shrink every small trap to nothing.
-local function enemiesIn(position: Vector3, radius: number): { Model }
-	local found = {}
-	for _, enemy in ReactionEngine.enemiesNear(position, radius + 8, nil) do
-		local offset = (Core.root(enemy) :: BasePart).Position - position
-		if (offset * Vector3.new(1, 0, 1)).Magnitude <= radius and math.abs(offset.Y) <= 8 then
-			table.insert(found, enemy)
+type Seen = { model: Model, root: BasePart, humanoid: Humanoid }
+
+-- Every enemy with a root and a humanoid. The update loop takes one snapshot per tick and every entity in that
+-- tick reads it, instead of each trap, wall and summon walking the enemy folder again.
+local function scanEnemies(): { Seen }
+	local seen = {}
+	for _, model in Core.enemyFolder:GetChildren() do
+		local root = if model:IsA("Model") then Core.root(model) else nil
+		local humanoid = if root then Core.humanoid(model :: Model) else nil
+		if root and humanoid then
+			table.insert(seen, { model = model :: Model, root = root, humanoid = humanoid })
 		end
 	end
+	return seen
+end
+
+local snapshot: { Seen }? = nil -- set only while the update loop runs
+
+-- Calls visit(enemy, flat distance) for each living enemy standing in a circle on the ground. Measured flat: an
+-- entity lies on the ground and a root is about 3 studs above it, so a plain distance check would shrink every
+-- small trap to nothing.
+local function eachEnemyIn(position: Vector3, radius: number, visit: (enemy: Model, distance: number) -> ())
+	for _, seen in snapshot or scanEnemies() do
+		if seen.humanoid.Health > 0 and seen.model.Parent then
+			local offset = seen.root.Position - position
+			local distance = (offset * Vector3.new(1, 0, 1)).Magnitude
+			if distance <= radius and math.abs(offset.Y) <= 8 then
+				visit(seen.model, distance)
+			end
+		end
+	end
+end
+
+-- Enemies standing in a circle on the ground, nearest first.
+local function enemiesIn(position: Vector3, radius: number): { Model }
+	local found: { Model } = {}
+	local distances: { [Model]: number } = {}
+	eachEnemyIn(position, radius, function(enemy, distance)
+		table.insert(found, enemy)
+		distances[enemy] = distance
+	end)
+	table.sort(found, function(a, b)
+		return distances[a] < distances[b]
+	end)
 	return found
 end
 Entities.enemiesIn = enemiesIn
@@ -323,6 +360,7 @@ function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots:
 	entity.cast = cast
 	entity.slots = slots
 	entity.summon = kind
+	part:SetAttribute("Summon", kind) -- the client Fx picks the summon's look from this
 	entity.health = Frames.byId.Summon.magnitude
 		* Core.power(cast.player)
 		* (1 + Core.mod(cast.player, "entityHealth") + Core.mod(cast.player, "minionHealth"))
@@ -669,16 +707,19 @@ local function fieldPairs(entity: Entity, now: number)
 	end
 end
 
+-- The nearest enemy in a circle (no sort); with `prefer`, the nearest one carrying that status comes first.
 local function nearestEnemy(position: Vector3, range: number, prefer: string?): Model?
-	local found = enemiesIn(position, range)
-	if prefer then
-		for _, enemy in found do
-			if Status.has(enemy, prefer) then
-				return enemy
-			end
+	local best: Model?, bestDistance = nil, math.huge
+	local bestPreferred: Model?, preferredDistance = nil, math.huge
+	eachEnemyIn(position, range, function(enemy, distance)
+		if distance < bestDistance then
+			best, bestDistance = enemy, distance
 		end
-	end
-	return found[1]
+		if prefer and distance < preferredDistance and Status.has(enemy, prefer) then
+			bestPreferred, preferredDistance = enemy, distance
+		end
+	end)
+	return bestPreferred or best
 end
 
 local function summonAct(entity: Entity, now: number)
@@ -709,9 +750,9 @@ local function summonAct(entity: Entity, now: number)
 	local rate = if kind == "Turret" then 1 + Core.mod(cast.player, "turretRate") else 1
 	entity.nextAttack = now + Frames.SUMMON_PERIOD / rate
 	local power = Core.power(cast.player)
-	local magnitude = Frames.SUMMON_HIT
-		* (if entity.slots > 1 then 1.6 else 1)
-		* (1 + empowerAt(entity.owner, position))
+	local magnitude = Frames.SUMMON_HIT * (if entity.slots > 1 then 1.6 else 1)
+	-- Grave Ring: sent as hit bonus, so it stays inside Core's +35% clamp
+	local empower = empowerAt(entity.owner, position)
 	if kind == "Melee" or kind == "Ranged" or kind == "Turret" or kind == "Plant" then
 		local reach = if kind == "Melee" then 6 else 30
 		local target = nearestEnemy(position, reach, entity.prefer)
@@ -724,13 +765,13 @@ local function summonAct(entity: Entity, now: number)
 				color = domainColor(entity.domain),
 				domain = entity.domain,
 			})
-			Hit.apply(tickCast(cast, magnitude, "Summon"), target)
+			Hit.apply(tickCast(cast, magnitude, "Summon"), target, nil, empower)
 		end
 	elseif kind == "Shield" then
 		for _, player in Players:GetPlayers() do
 			local root = Core.root(player.Character)
 			if player.Character and root and (root.Position - position).Magnitude <= 12 then
-				Core.addShield(player.Character, magnitude * power, 4)
+				Core.addShield(player.Character, magnitude * (1 + empower) * power, 4)
 			end
 		end
 	elseif kind == "Repair" then
@@ -796,7 +837,7 @@ local function trapAct(entity: Entity, now: number)
 		end
 		return
 	end
-	local target = enemiesIn(entity.part.Position, entity.radius)[1]
+	local target = nearestEnemy(entity.part.Position, entity.radius)
 	if target then
 		Core.fx({
 			kind = "Blast",
@@ -826,19 +867,19 @@ local function update(now: number)
 		local kind = entity.kind
 		if entity.act then
 			entity.act(entity, now)
-			if table.find(list, entity) == nil then
+			if entity.removed then
 				continue -- it removed itself
 			end
 		end
 		local onTouch = entity.onTouch
 		if onTouch then
-			for _, enemy in enemiesIn(entity.part.Position, entity.part.Size.Magnitude) do
+			eachEnemyIn(entity.part.Position, entity.part.Size.Magnitude, function(enemy)
 				local root = Core.root(enemy)
 				if root and (entity.touched[enemy] or 0) <= now and inWall(entity, root.Position, 2.5) then
 					entity.touched[enemy] = now + 2
 					onTouch(entity, enemy)
 				end
-			end
+			end)
 		end
 		if kind == "Wall" and entity.cast and entity.cast.options.follow then
 			local root = Core.root(entity.cast.player.Character)
@@ -894,7 +935,9 @@ function Entities.start()
 			return
 		end
 		elapsed = 0
+		snapshot = scanEnemies() -- one enemy scan for every entity this tick
 		update(os.clock())
+		snapshot = nil
 	end)
 	Players.PlayerRemoving:Connect(Entities.clearOwner)
 end

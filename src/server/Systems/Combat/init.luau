@@ -276,7 +276,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		return
 	end
 	local stats = Core.statsOf(player)
-	local cost = frame.energy
+	local cost = if technique.options.hpCost then 0 else frame.energy -- paid in health by its handler instead
 	local energy = numberAttribute(character, "Energy")
 	if energy < cost then
 		Core.notice(player, "Not enough energy")

@@ -28,6 +28,8 @@ export type Bolt = {
 	returning: boolean,
 	lastFx: number,
 	fxDirection: Vector3,
+	homingTarget: BasePart?, -- the enemy root a homing bolt is turning toward
+	nextRetarget: number, -- when it next looks for the nearest enemy (HOMING_RETARGET apart)
 }
 
 -- Everything Projectiles.launch accepts. Only the first block is required.
@@ -58,6 +60,7 @@ local Projectiles = {}
 local MAX_LIVE = 200
 local BOUNCE_RANGE = 16
 local HOMING_RANGE = 45
+local HOMING_RETARGET = 1 / 8 -- seconds between target searches of a homing bolt (it still steers every frame)
 local FX_INTERVAL = 0.12 -- curved bolts re-send their heading at most this often
 local live: { Bolt } = {}
 local nextId = 0
@@ -167,8 +170,13 @@ local function curve(bolt: Bolt, dt: number)
 			steer(bolt, home.Position, math.pi)
 		end
 	elseif bolt.homing > 0 then
-		local target = nearestEnemy(bolt, HOMING_RANGE)
-		if target then
+		local now = os.clock()
+		if now >= bolt.nextRetarget then
+			bolt.nextRetarget = now + HOMING_RETARGET
+			bolt.homingTarget = nearestEnemy(bolt, HOMING_RANGE)
+		end
+		local target = bolt.homingTarget
+		if target and target.Parent then
 			steer(bolt, target.Position, bolt.homing * dt)
 		end
 	else
@@ -215,6 +223,7 @@ local function step(dt: number)
 		if model and Core.isEnemy(model) and not bolt.hit[model] then
 			bolt.hit[model] = true
 			bolt.hits += 1
+			bolt.nextRetarget = 0 -- a homing bolt that flies on picks a new target at once
 			bolt.onHit(model, result.Position, bolt.hits)
 			if bolt.enemyBounces > 0 then
 				local nextTarget = nearestEnemy(bolt, BOUNCE_RANGE)
@@ -284,6 +293,8 @@ function Projectiles.launch(spec: Spec): number?
 		returning = false,
 		lastFx = 0,
 		fxDirection = unit,
+		homingTarget = nil,
+		nextRetarget = 0,
 	}
 	table.insert(live, bolt)
 	sendFx(bolt, {

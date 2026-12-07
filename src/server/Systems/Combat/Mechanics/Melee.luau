@@ -89,12 +89,13 @@ local function withOptions(cast: Hit.Cast, extra: { [string]: any }?): Hit.Cast
 	return copy
 end
 
-local function slashFx(cast: Hit.Cast, kit: any, origin: Vector3, look: Vector3, reach: number)
+local function slashFx(cast: Hit.Cast, kit: any, origin: Vector3, look: Vector3, reach: number, step: number?)
 	Core.fx({
 		kind = "Slash",
 		origin = origin,
 		direction = look,
 		range = reach,
+		step = step, -- Combo: which of the three hits this is (1, 2 or 3)
 		color = kit.colorOf(cast),
 		domain = cast.domain,
 		technique = cast.technique.id,
@@ -140,7 +141,7 @@ local function onStruck(cast: Hit.Cast, character: Model, target: Model, first: 
 	end
 end
 
-type Swing = { reach: number?, width: number?, scale: number?, limit: number?, silent: boolean? }
+type Swing = { reach: number?, width: number?, scale: number?, limit: number?, silent: boolean?, step: number? }
 
 --[[
 	A box hit in front of the caster, nearest enemy first. Returns the enemies hit.
@@ -160,7 +161,7 @@ local function strike(
 	local look = kit.flatLook(root, aim)
 	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -reach / 2 - 0.5)
 	if not with.silent then
-		slashFx(cast, kit, root.Position, look, reach)
+		slashFx(cast, kit, root.Position, look, reach, with.step)
 	end
 	local found =
 		kit.enemiesInParts(workspace:GetPartBoundsInBox(center, Vector3.new(width, 7, reach + 1), kit.overlap))
@@ -303,7 +304,7 @@ function handlers.Combo(cast, character, root, aim, context)
 	local kit = context.kit
 	local step = if context.phase == "Recast" then context.recast.step else 1
 	if step < 3 then
-		strike(cast, character, root, aim, kit, { scale = COMBO_COEF[step] })
+		strike(cast, character, root, aim, kit, { scale = COMBO_COEF[step], step = step })
 		if step == 1 then
 			context.openRecast()
 		else
@@ -313,7 +314,8 @@ function handlers.Combo(cast, character, root, aim, context)
 	end
 	context.closeRecast()
 	cast = withOptions(cast, { stagger = 25 })
-	for _, enemy in strike(cast, character, root, aim, kit, { scale = COMBO_COEF[3], reach = STRIKE.range + 1 }) do
+	local final = { scale = COMBO_COEF[3], reach = STRIKE.range + 1, step = 3 }
+	for _, enemy in strike(cast, character, root, aim, kit, final) do
 		Status.apply(enemy, "Fractured", cast.player, nil, true)
 	end
 	return true
@@ -339,15 +341,22 @@ end
 
 -- Tectonic Fist: super armor while the key is held; the longer the hold, the bigger the hit.
 function handlers.Charge(cast, character, root, aim, context)
-	local state = Core.state(character)
 	if context.phase == "Start" then
-		state.armorUntil = os.clock() + CHARGE_MAX + 0.1
+		Core.setArmor(character, "Charge", os.clock() + CHARGE_MAX + 0.1)
+		-- the hold's pending cast is gone once it is released or interrupted: the armor ends with it either way
+		local pending = Core.pendingCasts[character]
+		task.spawn(function()
+			while pending and Core.pendingCasts[character] == pending do
+				task.wait(0.1)
+			end
+			Core.setArmor(character, "Charge", 0)
+		end)
 		return true
 	end
 	if context.phase ~= "Release" then
 		return true
 	end
-	state.armorUntil = 0
+	Core.setArmor(character, "Charge", 0)
 	local hold = math.clamp(context.hold, 0, 1)
 	local base = cast.options.stagger or 20
 	cast = withOptions(cast, { stagger = base * (1 + 1.5 * hold) })

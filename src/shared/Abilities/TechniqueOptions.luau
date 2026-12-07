@@ -47,4 +47,5 @@ return {
 	cloud = "boolean", -- the field is a cloud (R17, R18)
 	living = "boolean", -- the field is living growth (R06, R20)
 	speedBoost = "number", -- caster speed bonus (fraction) for 2 s after the cast
+	hpCost = "number", -- costs this fraction of the caster's max health instead of energy (never lethal)
 }

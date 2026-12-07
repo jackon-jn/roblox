@@ -6,7 +6,6 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Core = require(script.Parent.Parent.Core)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
@@ -60,6 +59,9 @@ local armors: { [Model]: Guard } = weak()
 local orbits: { [Model]: Orbit } = weak()
 local defies: { [Model]: number } = weak()
 local toxinGuards: { [Model]: number } = weak()
+-- Blood Thread: the live thread per pair (both directions), and the health threads have given each model so far
+local threads: { [Model]: { [Model]: any } } = weak()
+local threadGiven: { [Model]: number } = weak()
 local domes: { Dome } = {}
 
 local function fx(cast: Hit.Cast, kit: any, fields: { [string]: any })
@@ -107,7 +109,7 @@ local function riposte(parry: Timed, character: Model, attacker: Model)
 	end
 end
 
-local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker: Model?): number
+local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker: Model?, floor: number): number
 	local now = os.clock()
 	if hit.kind == "Dot" then
 		if hit.domain == "Toxin" and (toxinGuards[target] or 0) > now then
@@ -131,6 +133,7 @@ local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker
 		local orbit = orbits[target]
 		if orbit and now < orbit.expires and #orbit.stones > 0 then
 			(table.remove(orbit.stones) :: BasePart):Destroy()
+			target:SetAttribute("OrbitStones", #orbit.stones)
 			popup(target, "Blocked")
 			return 0
 		end
@@ -144,8 +147,8 @@ local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker
 		end
 	end
 
-	-- Reductions (block, dome, armor) together never take off more than the game's mitigation cap.
-	local floor = amount * (1 - Core.MAX_MITIGATION)
+	-- Reductions (block, dome, armor, absorb) share Core's one mitigation budget with defense and affinity
+	-- mitigation: `floor` is 40% of the hit before any of them, and the hit never goes below it.
 	local targetRoot, attackerRoot = Core.root(target), Core.root(attacker)
 	if hit.kind ~= "Dot" and targetRoot and attackerRoot then
 		local toAttacker = (attackerRoot.Position - targetRoot.Position) * FLAT
@@ -173,13 +176,12 @@ local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker
 	if armor and now < armor.expires then
 		amount *= 1 - armor.reduce
 	end
-	amount = math.max(amount, floor)
-
 	local absorb = absorbs[target]
 	if absorb and now < absorb.expires then
-		absorb.stored += amount
+		absorb.stored += math.max(amount, floor)
 		amount *= absorb.taken
 	end
+	amount = math.max(amount, floor)
 	if (defies[target] or 0) > now then
 		local humanoid = Core.humanoid(target)
 		if humanoid then
@@ -228,13 +230,13 @@ function handlers.Block(cast, character, root, _aim, context)
 			if Status.has(character, "Weighted") or os.clock() < state.staggerUntil then
 				break
 			end
-			Status.selfSlow(character, 1 - p.walk, 0.3)
+			Status.selfSlow(character, 1 - p.walk, 0.3, "Block")
 			task.wait(0.1)
 		end
 		if blocks[character] == record then
 			blocks[character] = nil
 		end
-		Status.selfSlow(character, 0, 0)
+		Status.selfSlow(character, 0, 0, "Block")
 		character:SetAttribute("Blocking", nil)
 	end)
 	return true
@@ -312,9 +314,9 @@ function handlers.Armor(cast, character, root, _aim, context)
 		return false
 	end
 	local expires = os.clock() + p.time
-	Core.state(character).armorUntil = expires
+	Core.setArmor(character, "Armor", expires)
 	armors[character] = { cast = cast, expires = expires, reduce = p.reduce }
-	Status.selfSlow(character, 1 - p.walk, p.time)
+	Status.selfSlow(character, 1 - p.walk, p.time, "Armor")
 	fx(cast, context.kit, { kind = "Ring", position = root.Position, radius = 4 })
 	return true
 end
@@ -352,7 +354,9 @@ function handlers.Dome(cast, _character, root, _aim, context)
 	return true
 end
 
--- Orbit Guard: stones circle the caster; each one negates one incoming hit.
+-- Orbit Guard: stones circle the caster; each one negates one incoming hit. The stones are welded to the caster's
+-- root at fixed offsets, so the server writes no positions: the client Fx animates the orbit. Each stone carries
+-- OrbitIndex / OrbitCount; the caster's OrbitStones attribute is how many are left.
 function handlers.Orbit(cast, character, root, _aim, context)
 	local p = PARAMS[cast.technique.id]
 	if p == nil then
@@ -360,45 +364,51 @@ function handlers.Orbit(cast, character, root, _aim, context)
 	end
 	local old = orbits[character]
 	if old then
-		old.expires = 0 -- its loop removes the old stones
+		for _, stone in old.stones do
+			stone:Destroy()
+		end
+		table.clear(old.stones) -- its loop ends on the next check
 	end
 	local stones: { BasePart } = {}
-	for _ = 1, p.stones do
+	for index = 1, p.stones do
+		local angle = index * (2 * math.pi / p.stones)
 		local stone = Instance.new("Part")
 		stone.Name = "OrbitStone"
 		stone.Shape = Enum.PartType.Ball
 		stone.Size = Vector3.one * 1.2
 		stone.Color = context.kit.colorOf(cast)
 		stone.Material = Enum.Material.Slate
-		stone.Anchored = true
+		stone.Anchored = false
+		stone.Massless = true
 		stone.CanCollide = false
 		stone.CanQuery = false
 		stone.CanTouch = false
 		stone:SetAttribute("OwnerId", cast.player.UserId)
 		stone:SetAttribute("EntityKind", "OrbitStone")
 		stone:SetAttribute("Domain", cast.domain)
-		stone.Position = root.Position
+		stone:SetAttribute("OrbitIndex", index)
+		stone:SetAttribute("OrbitCount", p.stones)
+		stone.CFrame = root.CFrame * CFrame.new(math.cos(angle) * p.orbit, 0.5, math.sin(angle) * p.orbit)
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = stone
+		weld.Parent = stone
 		stone.Parent = Core.entityFolder
 		table.insert(stones, stone)
 	end
 	local record: Orbit = { stones = stones, expires = os.clock() + p.time }
 	orbits[character] = record
-	local connection: RBXScriptConnection
-	connection = RunService.Heartbeat:Connect(function()
-		local now = os.clock()
-		if now > record.expires or #stones == 0 or not Core.alive(character) then
-			connection:Disconnect()
-			for _, stone in stones do
-				stone:Destroy()
-			end
-			if orbits[character] == record then
-				orbits[character] = nil
-			end
-			return
+	character:SetAttribute("OrbitStones", #stones)
+	task.spawn(function()
+		while os.clock() < record.expires and #stones > 0 and Core.alive(character) do
+			task.wait(0.25)
 		end
-		for index, stone in stones do
-			local angle = now * 3 + index * (2 * math.pi / p.stones)
-			stone.Position = root.Position + Vector3.new(math.cos(angle) * p.orbit, 0.5, math.sin(angle) * p.orbit)
+		for _, stone in stones do
+			stone:Destroy()
+		end
+		if orbits[character] == record then
+			orbits[character] = nil
+			character:SetAttribute("OrbitStones", nil)
 		end
 	end)
 	return true
@@ -471,31 +481,57 @@ function handlers.Haste(cast, character, root, aim, context)
 	return true
 end
 
--- Blood Thread on an ally: for a while, health either of the two gains is also given to the other.
+-- Blood Thread on an ally: for a while, health either of the two gains is also given to the other. A pair has
+-- one thread at a time (a new one replaces it), and health a thread gave is never shared on by any thread:
+-- otherwise two threads over the same people would echo one heal back and forth up to full health.
 local function shareHealing(cast: Hit.Cast, kit: any, character: Model, ally: Model, duration: number)
 	local own, other = Core.humanoid(character), Core.humanoid(ally)
 	if own == nil or other == nil then
 		return
 	end
+	local token = {}
+	for a, b in { [character] = ally, [ally] = character } do
+		local links = threads[a] or weak()
+		threads[a] = links
+		links[b] = token
+	end
+	local function give(to: Model, amount: number)
+		threadGiven[to] = (threadGiven[to] or 0) + Core.heal(to, amount, cast.player)
+	end
 	task.spawn(function()
 		local lastOwn, lastOther = own.Health, other.Health
+		local givenOwn, givenOther = threadGiven[character] or 0, threadGiven[ally] or 0
 		local finish = os.clock() + duration
 		local nextBeam = 0
-		while os.clock() < finish and Core.alive(character) and Core.alive(ally) do
-			local gainOwn, gainOther = own.Health - lastOwn, other.Health - lastOther
+		while
+			os.clock() < finish
+			and threads[character][ally] == token
+			and Core.alive(character)
+			and Core.alive(ally)
+		do
+			-- what each gained since the last look, without what threads (this one or another) gave them
+			local gainOwn = own.Health - lastOwn - ((threadGiven[character] or 0) - givenOwn)
+			local gainOther = other.Health - lastOther - ((threadGiven[ally] or 0) - givenOther)
 			if gainOwn > 0.5 then
-				Core.heal(ally, gainOwn, cast.player)
+				give(ally, gainOwn)
 			end
 			if gainOther > 0.5 then
-				Core.heal(character, gainOther, cast.player)
+				give(character, gainOther)
 			end
-			lastOwn, lastOther = own.Health, other.Health -- after sharing, so a shared heal is not shared back
+			lastOwn, lastOther = own.Health, other.Health
+			givenOwn, givenOther = threadGiven[character] or 0, threadGiven[ally] or 0
 			local a, b = Core.root(character), Core.root(ally)
 			if a and b and os.clock() >= nextBeam then
 				nextBeam = os.clock() + 1
 				fx(cast, kit, { kind = "Beam", from = a.Position, to = b.Position })
 			end
 			task.wait(0.25)
+		end
+		if threads[character] and threads[character][ally] == token then
+			threads[character][ally] = nil
+			if threads[ally] then
+				threads[ally][character] = nil
+			end
 		end
 	end)
 end

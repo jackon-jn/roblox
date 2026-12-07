@@ -42,6 +42,15 @@ function Hit.delayed(cast: Cast): Cast
 	return copy
 end
 
+-- The same cast at `scale` times its coefficient. The part above 1 becomes outgoing bonus, so Core.damage's +35%
+-- clamp covers it (MVP rule: coefficient at most 1.35x base). For hits that do not pass a scale to Hit.apply.
+function Hit.scaled(cast: Cast, scale: number): Cast
+	local copy = table.clone(cast)
+	copy.coef = cast.coef * math.min(scale, 1)
+	copy.bonus = (cast.bonus or 0) + math.max(scale - 1, 0)
+	return copy
+end
+
 -- The extra bonus a chain jump gets on this target (Lightning Devoted: Charged enemies take more from chains).
 function Hit.chainBonus(cast: Cast, target: Model): number
 	return if Core.perk(cast.player, "ChargedChains") and Status.has(target, "Charged") then CHAIN_BONUS else 0
@@ -173,7 +182,8 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?, extraBonus: nu
 		Core.reveal(target, player)
 	end
 	if options.followup and dealt > 0 then
-		local followup = options.followup * (1 + Core.mod(player, "delayedDamage"))
+		-- an Echo skips Core's bonus clamp, so the delayed-hit bonus is clamped here (1.35x the followup base)
+		local followup = options.followup * (1 + math.min(Core.mod(player, "delayedDamage"), Core.MAX_OUTGOING_BONUS))
 		task.delay(0.5, function()
 			if Core.alive(target) then
 				Core.damage(target, { source = player, kind = "Echo", coef = followup, domain = cast.domain })

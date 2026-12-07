@@ -181,12 +181,15 @@ function Status.cleanseOne(target: Model): boolean
 	return false
 end
 
--- The caster slows itself (channel beam, hold block, armor): applied after the PvP slow cap. Call with
--- duration 0 to end it early.
-function Status.selfSlow(target: Model, amount: number, duration: number)
-	local state = Core.state(target)
-	state.selfSlow = math.clamp(amount, 0, 0.9)
-	state.selfSlowUntil = os.clock() + duration
+-- The caster slows itself (channel beam, hold block, armor): applied after the PvP slow cap. Each source has
+-- its own `key`; the strongest active one counts. Call with duration 0 to end that source's slow early.
+function Status.selfSlow(target: Model, amount: number, duration: number, key: string)
+	local slows = Core.state(target).selfSlows
+	if duration > 0 then
+		slows[key] = { amount = math.clamp(amount, 0, 0.9), expires = os.clock() + duration }
+	else
+		slows[key] = nil
+	end
 end
 
 function Status.slowFor(target: Model, amount: number, duration: number)
@@ -258,7 +261,14 @@ local function walkSpeed(target: Model, state: Core.ModelState, now: number): nu
 	end
 	local cap = if Players:GetPlayerFromCharacter(target) then 0.2 else MAX_SLOW
 	local boost = if now < state.speedBoostUntil then math.min(state.speedBoost, MAX_SPEED_BONUS) else 0
-	local own = if now < state.selfSlowUntil then state.selfSlow else 0
+	local own = 0
+	for key, record in state.selfSlows do
+		if now < record.expires then
+			own = math.max(own, record.amount)
+		else
+			state.selfSlows[key] = nil
+		end
+	end
 	return baseSpeed(target) * (1 - math.min(slow, cap)) * (1 + boost) * (1 - own)
 end
 
