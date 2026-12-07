@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
@@ -45,6 +46,7 @@ type SlotView = {
 	primed: TextLabel, -- the combo this slot would trigger on the aimed-at enemy, above the slot
 	color: Color3, -- the border colour when not primed
 	domain: string?, -- of a technique whose hits can trigger combos
+	hold: boolean, -- a Hold technique: letting go of the key or button sends Combat.Release
 	finish: number, -- os.clock() when the cooldown ends
 	total: number,
 }
@@ -123,6 +125,13 @@ local function cast(slot: number, useMouse: boolean)
 	Net.fireServer("Combat.Cast", slot, aimPoint(useMouse))
 end
 
+-- The end of a hold (key or button up). Only Hold techniques listen for it.
+local function release(slot: number, useMouse: boolean)
+	if slots[slot] and slots[slot].hold then
+		Net.fireServer("Combat.Release", slot, aimPoint(useMouse))
+	end
+end
+
 local function basic(useMouse: boolean)
 	Net.fireServer("Combat.Basic", aimPoint(useMouse))
 end
@@ -131,17 +140,23 @@ local function dodge()
 	Net.fireServer("Combat.Dodge", dodgeDirection())
 end
 
--- Combat.Move: the server asks this client to move its own character (dash, dodge).
-local function move(direction: any, distance: any, duration: any)
+-- Combat.Move: the server asks this client to move its own character (dash, dodge, leap).
+-- A flat direction moves along the ground and leaves gravity and jumps alone. A direction with a vertical part
+-- moves in 3D (launches, floats, dives). With `steer` true the move follows the player's movement input each
+-- frame; with `steer` false it is a precise move that brakes at its end (not after an upward launch), so the
+-- character stops where the server meant. Without `steer` (dodge) the character keeps its momentum, as before.
+local function move(direction: any, distance: any, duration: any, steer: any)
 	if typeof(direction) ~= "Vector3" or type(distance) ~= "number" or type(duration) ~= "number" then
 		return
 	end
 	local flat = Vector3.new(direction.X, 0, direction.Z)
+	local vertical = math.abs(direction.Y) > 0.01
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not root or duration <= 0 or flat.Magnitude < 0.01 then
+	if not root or duration <= 0 or (flat.Magnitude < 0.01 and not vertical) then
 		return
 	end
+	local speed = distance / duration
 	local attachment = Instance.new("Attachment")
 	attachment.Name = "CombatMove"
 	local velocity = Instance.new("LinearVelocity")
@@ -149,11 +164,22 @@ local function move(direction: any, distance: any, duration: any)
 	velocity.RelativeTo = Enum.ActuatorRelativeTo.World
 	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
 	velocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis -- horizontal only: gravity and jumps still work
-	velocity.MaxAxesForce = Vector3.new(MOVE_FORCE, 0, MOVE_FORCE)
-	velocity.VectorVelocity = flat.Unit * (distance / duration)
+	velocity.MaxAxesForce = Vector3.new(MOVE_FORCE, if vertical then MOVE_FORCE else 0, MOVE_FORCE)
+	velocity.VectorVelocity = (if vertical then direction.Unit else flat.Unit) * speed
 	velocity.Parent = attachment
 	attachment.Parent = root
+	local steering = if steer == true
+		then RunService.RenderStepped:Connect(function()
+			velocity.VectorVelocity = dodgeDirection() * speed -- movement input, or the camera's look
+		end)
+		else nil
 	task.delay(duration, function()
+		if steering then
+			steering:Disconnect()
+		end
+		if steer == false and direction.Y <= 0.01 and root:IsA("BasePart") and root.Parent then
+			root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+		end
 		attachment:Destroy() -- takes the LinearVelocity with it; harmless if the character is already gone
 	end)
 end
@@ -171,6 +197,7 @@ local function refreshLoadout()
 		view.name.TextColor3 = if technique then Theme.color.text else Theme.color.muted
 		view.color = color
 		view.domain = if technique and ComboLookup.triggers(technique) then technique.domain else nil
+		view.hold = technique ~= nil and Mechanics.byId[technique.mechanic].input == "Hold"
 		view.stroke.Color = color
 		view.stripe.BackgroundColor3 = color
 	end
@@ -262,11 +289,24 @@ local function slotButton(root: Instance, parent: Instance, slot: number): TextB
 		primed = primed,
 		color = Theme.color.stroke,
 		domain = nil,
+		hold = false,
 		finish = 0,
 		total = 1,
 	}
-	button.Activated:Connect(function(input)
-		cast(slot, input.UserInputType ~= Enum.UserInputType.Touch)
+	-- Press casts and letting go releases (Hold techniques), wherever the finger or cursor is by then.
+	button.InputBegan:Connect(function(input)
+		local touch = input.UserInputType == Enum.UserInputType.Touch
+		if not touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+			return
+		end
+		cast(slot, not touch)
+		local ended: RBXScriptConnection
+		ended = UserInputService.InputEnded:Connect(function(other)
+			if (other :: any) == input or (not touch and other.UserInputType == Enum.UserInputType.MouseButton1) then
+				ended:Disconnect()
+				release(slot, not touch)
+			end
+		end)
 	end)
 	return button
 end
@@ -400,6 +440,13 @@ function Hud.start()
 			dodge()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			basic(true)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		local slot = SLOT_KEYS[input.KeyCode]
+		if slot then
+			release(slot, true)
 		end
 	end)
 
