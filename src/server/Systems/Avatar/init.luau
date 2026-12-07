@@ -1,10 +1,14 @@
 --!strict
 -- Avatar system: players never use their own avatar. On first ever join they pick a boy or girl default human
--- (saved); every spawn uses that body plus the look of their active affinity, built from welded parts.
+-- (saved). Every affinity has a full generated model per body in ServerStorage.AffinityModels ("<Id>_<Body>",
+-- built in the place, not in git: see tools/models/README.md); its 15 body parts replace the character's, plus
+-- the family's extra meshes (wings, halos...) from ServerStorage.AffinityExtras. An affinity without a model falls
+-- back to the default body plus the welded-part look from Looks.luau.
 -- Changing affinity re-dresses the living character in place (no respawn, no free heal).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Looks = require(ReplicatedStorage.Shared.Affinity.Looks)
@@ -27,7 +31,28 @@ local PANTS_PARTS =
 	{ "LowerTorso", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot" }
 local SKIN_PARTS = { "Head", "LeftHand", "RightHand" }
 
+local BODY_PARTS = {
+	"Head",
+	"UpperTorso",
+	"LowerTorso",
+	"LeftUpperArm",
+	"LeftLowerArm",
+	"LeftHand",
+	"RightUpperArm",
+	"RightLowerArm",
+	"RightHand",
+	"LeftUpperLeg",
+	"LeftLowerLeg",
+	"LeftFoot",
+	"RightUpperLeg",
+	"RightLowerLeg",
+	"RightFoot",
+}
+-- joints and collision helpers inside a generated model; the character keeps its own
+local JOINT_CLASSES = { "Motor6D", "AnimationConstraint", "BallSocketConstraint", "NoCollisionConstraint" }
+
 local baseDescriptions: { [string]: HumanoidDescription } = {}
+local baseBodies: { [string]: Model } = {} -- the default body per Body, to put back when a model is missing
 local spawning: { [Player]: boolean } = {}
 
 local function fetchDescription(body: string): HumanoidDescription?
@@ -101,6 +126,111 @@ local function paint(character: Model, names: { string }, color: Color3)
 	end
 end
 
+local function modelFor(id: string, body: string): Instance?
+	local folder = ServerStorage:FindFirstChild("AffinityModels")
+	return folder and folder:FindFirstChild(`{id}_{body}`)
+end
+
+local function baseBody(body: string): Model?
+	local cached = baseBodies[body]
+	if cached then
+		return cached
+	end
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescriptionAsync(descriptionFor(body), Enum.HumanoidRigType.R15)
+	end)
+	if ok and model then
+		baseBodies[body] = model
+		return model
+	end
+	warn(`[Avatar] default {body} body failed: {model}`)
+	return nil
+end
+
+-- Replaces the character's 15 body parts with the ones in `source`. The neck check is off meanwhile, because
+-- swapping the Head briefly breaks the neck joint and would kill the character.
+local function swapBody(character: Model, source: Instance): boolean
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		return false
+	end
+	local requiresNeck = humanoid.RequiresNeck
+	humanoid.RequiresNeck = false
+	local swapped = 0
+	for _, name in BODY_PARTS do
+		local part = source:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			local copy = part:Clone()
+			for _, child in copy:GetDescendants() do
+				if table.find(JOINT_CLASSES, child.ClassName) then
+					child:Destroy()
+				end
+			end
+			if humanoid:ReplaceBodyPartR15((Enum.BodyPartR15 :: any)[name], copy) then
+				swapped += 1
+			end
+		end
+	end
+	task.delay(0.5, function()
+		if humanoid.Parent then
+			humanoid.RequiresNeck = requiresNeck
+		end
+	end)
+	return swapped == #BODY_PARTS
+end
+
+-- Extra meshes from ServerStorage.AffinityExtras: the model's "Extras" attribute ("Family.Piece,...") when set,
+-- otherwise every piece of the family marked Default.
+local function extrasFor(model: Instance, family: string): { BasePart }
+	local root = ServerStorage:FindFirstChild("AffinityExtras")
+	local pieces: { BasePart } = {}
+	if root == nil then
+		return pieces
+	end
+	local listed = model:GetAttribute("Extras")
+	if type(listed) == "string" then
+		for _, path in string.split(listed, ",") do
+			local familyName, pieceName = string.match(path, "^%s*([%w_]+)%.([%w_]+)%s*$")
+			local folder = familyName and root:FindFirstChild(familyName)
+			local piece = folder and pieceName and folder:FindFirstChild(pieceName)
+			if piece and piece:IsA("BasePart") then
+				table.insert(pieces, piece)
+			end
+		end
+		return pieces
+	end
+	local folder = root:FindFirstChild(family)
+	if folder then
+		for _, piece in folder:GetChildren() do
+			if piece:IsA("BasePart") and piece:GetAttribute("Default") == true then
+				table.insert(pieces, piece)
+			end
+		end
+	end
+	return pieces
+end
+
+local function attachExtra(character: Model, folder: Model, piece: BasePart)
+	local attach = piece:GetAttribute("Attach")
+	local offset = piece:GetAttribute("Offset")
+	local bodyPart = if type(attach) == "string" then character:FindFirstChild(attach) else nil
+	if bodyPart == nil or not bodyPart:IsA("BasePart") or typeof(offset) ~= "CFrame" then
+		return
+	end
+	local copy = piece:Clone()
+	copy.Anchored = false
+	copy.Massless = true
+	copy.CanCollide = false
+	copy.CanQuery = false
+	copy.CanTouch = false
+	copy.CFrame = bodyPart.CFrame * offset
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = bodyPart
+	weld.Part1 = copy
+	weld.Parent = copy
+	copy.Parent = folder
+end
+
 --[[
 	Builds the look of the body and the active affinity on a freshly spawned character. Later layers win for
 	colours, eyes and transparency (node over family over body); pieces from every layer are added.
@@ -114,6 +244,31 @@ local function dress(player: Player, character: Model)
 	end
 	local id = player:GetAttribute("Affinity")
 	local affinity = if type(id) == "string" then Affinities.byId[id] else nil
+
+	local old = character:FindFirstChild("AffinityLook")
+	if old then
+		old:Destroy()
+	end
+	local model = if affinity and type(body) == "string" then modelFor(affinity.id, body) else nil
+	if affinity and model and swapBody(character, model) then
+		character:SetAttribute("AffinityModel", model.Name)
+		local folder = Instance.new("Model")
+		folder.Name = "AffinityLook"
+		for _, piece in extrasFor(model, affinity.family) do
+			attachExtra(character, folder, piece)
+		end
+		folder.Parent = character
+		return
+	end
+	if character:GetAttribute("AffinityModel") ~= nil and type(body) == "string" then
+		-- the last affinity had a model and this one has none: put the default body back first
+		local base = baseBody(body)
+		if base then
+			swapBody(character, base)
+		end
+	end
+	character:SetAttribute("AffinityModel", nil)
+
 	if affinity then
 		local nodeLook = Looks.nodes[affinity.id]
 		local familyLook = Looks.families[affinity.family]
@@ -125,10 +280,6 @@ local function dress(player: Player, character: Model)
 		end
 	end
 
-	local old = character:FindFirstChild("AffinityLook")
-	if old then
-		old:Destroy()
-	end
 	local folder = Instance.new("Model")
 	folder.Name = "AffinityLook"
 	local skin, shirt, pants, eyes, transparency = nil, nil, nil, nil, 0
