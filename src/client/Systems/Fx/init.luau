@@ -1,6 +1,8 @@
 --!strict
--- Visual effects: draws Combat.Fx and Combat.Popup, and status chips + stagger bars above characters and enemies.
--- Everything here is local decoration from pooled parts; nothing affects gameplay.
+-- Visual effects: draws Combat.Fx, Combat.Reaction and Combat.Popup, and status chips + stagger bars above
+-- characters and enemies. The frame of an effect gives its shape and the domain its material (Kits), so the
+-- 144 techniques look different by domain x frame. Everything is pooled local decoration under the camera
+-- (Pool); nothing here affects gameplay. Private modules: Textures, Kits, Pool, Feel, Pose, EntityFx, ReactionFx.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -10,14 +12,37 @@ local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Statuses = require(ReplicatedStorage.Shared.Abilities.Statuses)
+local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
+
+local EntityFx = require(script.EntityFx)
+local Feel = require(script.Feel)
+local Kits = require(script.Kits)
+local Pool = require(script.Pool)
+local Pose = require(script.Pose)
+local ReactionFx = require(script.ReactionFx)
 
 local Fx = {}
 
-local MAX_LIVE_PARTS = 120
 local ENEMY_TAG = "Enemy"
+local MAX_POPUPS = 40
+local RANK_3_SCALE = 1.25 -- rank 3 techniques are drawn a little bigger
+local GROUND_LIFT = 0.15 -- flat ground effects sit just above the floor
 
-type Bolt = { part: BasePart, origin: Vector3, direction: Vector3, speed: number, range: number, travelled: number }
+type Bolt = {
+	trail: Pool.TrailUnit?,
+	core: Pool.Unit?,
+	orb: Pool.Unit?,
+	origin: Vector3,
+	direction: Vector3,
+	speed: number,
+	range: number,
+	travelled: number,
+	color: Color3,
+	kit: Kits.Kit,
+	scale: number,
+}
+type Cast = { caster: Model, charge: Pool.Unit?, bits: Pool.Unit?, ends: number, twoHanded: boolean }
 type Tracked = {
 	gui: BillboardGui,
 	chips: Frame,
@@ -26,237 +51,364 @@ type Tracked = {
 	connections: { RBXScriptConnection },
 }
 
-local folder: Folder? = nil
-local free: { [string]: { BasePart } } = {} -- pooled parts by kind
-local live: { [BasePart]: boolean } = {} -- parts handed out by acquire and not yet released
-local liveParts = 0
 local bolts: { [any]: Bolt } = {}
+local casts: { [Model]: Cast } = {}
 local tracked: { [Model]: Tracked } = {}
+local freePopups: { Part } = {}
+local livePopups = 0
 
--- Pool ----------------------------------------------------------------------------------------------------------
+-- Helpers -------------------------------------------------------------------------------------------------------
 
-local function getFolder(): Folder
-	local current = folder
-	if current and current.Parent == workspace.CurrentCamera then
-		return current
-	end
-	local created = Instance.new("Folder")
-	created.Name = "Fx"
-	created.Parent = workspace.CurrentCamera
-	folder = created
-	return created
+-- A CFrame at `position` whose up axis is `direction` (emitters send their particles along up).
+local function facing(position: Vector3, direction: Vector3): CFrame
+	local hint = if math.abs(direction.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
+	return CFrame.lookAlong(position, direction, hint) * CFrame.Angles(-math.pi / 2, 0, 0)
 end
 
-local function newPart(kind: string): BasePart
-	local part = Instance.new("Part")
-	part.Name = kind
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	if kind == "Ball" then
-		part.Shape = Enum.PartType.Ball
-	elseif kind == "Cylinder" then
-		part.Shape = Enum.PartType.Cylinder
-	elseif kind == "Ring" then
-		-- a ring drawn by a UIStroke on the top face: one part, no mesh asset
-		local surface = Instance.new("SurfaceGui")
-		surface.Face = Enum.NormalId.Top
-		surface.CanvasSize = Vector2.new(200, 200)
-		surface.LightInfluence = 0
-		local circle = Theme.box(surface, {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(0.88, 0.88),
-		})
-		Theme.corner(circle, 100)
-		Theme.stroke(circle, nil, 10)
-		surface.Parent = part
-	elseif kind == "Popup" then
-		local billboard = Instance.new("BillboardGui")
-		billboard.Size = UDim2.fromOffset(180, 32)
-		billboard.AlwaysOnTop = true
-		billboard.LightInfluence = 0
-		billboard.MaxDistance = 150
-		Theme.label(billboard, "", {
-			Size = UDim2.fromScale(1, 1),
-			FontFace = Theme.font.bold,
-			TextSize = 20,
-			TextStrokeColor3 = Theme.color.ink,
-		})
-		billboard.Parent = part
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+local groundFilterAt = 0
+
+-- The floor under a point, so rings lie on the ground and not on a head or a field disc.
+local function ground(position: Vector3): Vector3
+	local now = os.clock()
+	if now - groundFilterAt > 0.5 then
+		groundFilterAt = now
+		local ignore: { Instance } = CollectionService:GetTagged(ENEMY_TAG)
+		table.insert(ignore, workspace.CurrentCamera)
+		table.insert(ignore, workspace:FindFirstChild("CombatEntities"))
+		for _, player in Players:GetPlayers() do
+			table.insert(ignore, player.Character)
+		end
+		groundParams.FilterDescendantsInstances = ignore
 	end
-	return part
+	local result = workspace:Raycast(position + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0), groundParams)
+	return (if result then result.Position else position) + Vector3.new(0, GROUND_LIFT, 0)
 end
 
--- Returns nil when the cap is reached: the effect is skipped, the game goes on.
-local function acquire(kind: string, color: Color3, transparency: number): BasePart?
-	if liveParts >= MAX_LIVE_PARTS then
-		return nil
+local function handOf(caster: Model, twoHanded: boolean): Vector3?
+	local right = caster:FindFirstChild("RightHand")
+	local left = caster:FindFirstChild("LeftHand")
+	if right and right:IsA("BasePart") then
+		if twoHanded and left and left:IsA("BasePart") then
+			return (right.Position + left.Position) / 2
+		end
+		return right.Position
 	end
-	liveParts += 1
-	local pool = free[kind]
-	local part = (pool and table.remove(pool)) or newPart(kind)
-	live[part] = true
-	part.Color = color
-	part.Transparency = transparency
-	return part
-end
-
-local function release(part: BasePart)
-	if not live[part] then
-		return -- already released
-	end
-	live[part] = nil
-	liveParts -= 1
-	if part.Parent == nil then
-		return -- its folder went away with the old camera, so the part is destroyed: count it back, do not pool it
-	end
-	part.Parent = nil
-	free[part.Name] = free[part.Name] or {}
-	table.insert(free[part.Name], part)
-end
-
-local function tween(instance: Instance, seconds: number, goals: { [string]: any })
-	TweenService:Create(instance, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goals):Play()
-end
-
--- Shows the part, tweens it to `goals` and returns it to the pool afterwards.
-local function play(part: BasePart, seconds: number, goals: { [string]: any })
-	part.Parent = getFolder()
-	tween(part, seconds, goals)
-	task.delay(seconds, release, part)
+	local root = caster.PrimaryPart
+	return if root then root.Position else nil
 end
 
 -- Combat.Fx -----------------------------------------------------------------------------------------------------
 
-local function flatDisc(position: Vector3, radius: number): (CFrame, Vector3)
-	-- a Cylinder's axis is X, so it is turned to lie flat
-	return CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(0.1, radius * 2, radius * 2)
-end
-
-local function endBolt(id: any)
+local function endBolt(id: any, impact: Vector3?)
 	local bolt = bolts[id]
-	if bolt then
-		bolts[id] = nil
-		release(bolt.part)
+	if bolt == nil then
+		return
+	end
+	bolts[id] = nil
+	if bolt.trail then
+		Pool.dropTrail(bolt.trail)
+	end
+	if bolt.core then
+		Pool.finish(bolt.core)
+	end
+	if bolt.orb then
+		Pool.finish(bolt.orb)
+	end
+	if impact then
+		-- the splash flies back toward where the bolt came from
+		local at = facing(impact, -bolt.direction)
+		Pool.burst(bolt.kit.core, at, bolt.color, bolt.scale, 6)
+		Pool.burst(bolt.kit.bits, at, bolt.color, bolt.scale, 8)
 	end
 end
 
-local handlers: { [string]: (fx: any, color: Color3) -> () } = {}
+-- (fx, colour, the domain's kit, size multiplier from the technique's rank, the technique's frame)
+local handlers: { [string]: (fx: any, color: Color3, kit: Kits.Kit, big: number, frame: string?) -> () } = {}
 
-function handlers.Bolt(fx, color)
+function handlers.Bolt(fx, color, kit, big)
 	endBolt(fx.id)
-	local part = if fx.direction.Magnitude > 0 then acquire("Ball", color, 0) else nil
-	if part then
-		part.Size = Vector3.one * (fx.size or 1)
-		part.Position = fx.origin
-		part.Parent = getFolder()
-		bolts[fx.id] = {
-			part = part,
-			origin = fx.origin,
-			direction = fx.direction.Unit,
-			speed = fx.speed,
-			range = fx.range,
-			travelled = 0,
-		}
+	if fx.direction.Magnitude == 0 then
+		return
 	end
+	local direction = fx.direction.Unit
+	local size = (if type(fx.size) == "number" then fx.size else 1) * big
+	local scale = math.clamp(size / 2, 0.5, 1.4)
+	local back = facing(fx.origin, -direction)
+	bolts[fx.id] = {
+		trail = Pool.trail(fx.origin, color, size * 0.8, 0.2),
+		core = Pool.stream(kit.core, back, color, scale, 30),
+		orb = Pool.stream(Kits.shared.orb, back, color, size * 1.4),
+		origin = fx.origin,
+		direction = direction,
+		speed = fx.speed,
+		range = fx.range,
+		travelled = 0,
+		color = color,
+		kit = kit,
+		scale = scale,
+	}
 end
 
 function handlers.BoltEnd(fx)
-	endBolt(fx.id)
+	endBolt(fx.id, if typeof(fx.position) == "Vector3" then fx.position else nil)
 end
 
-function handlers.Slash(fx, color)
-	local part = if fx.direction.Magnitude > 0 then acquire("Block", color, 0.1) else nil
-	if part then
-		-- a thin bright edge that sweeps forward through the hit area
-		local direction = fx.direction.Unit
-		part.Size = Vector3.new(fx.range * 1.2, 0.15, 0.5)
-		part.CFrame = CFrame.lookAt(fx.origin + direction * fx.range * 0.4, fx.origin + direction * fx.range)
-		play(part, 0.15, { CFrame = part.CFrame + direction * fx.range * 0.6, Transparency = 1 })
+function handlers.Slash(fx, color, kit, big)
+	if fx.direction.Magnitude == 0 then
+		return
+	end
+	local direction = fx.direction.Unit
+	local range = fx.range * big
+	-- a flat crescent (its belly points away from the caster) that sweeps through the hit area
+	local flat = CFrame.lookAlong(fx.origin, direction) * CFrame.Angles(0, 0, math.pi / 2)
+	local look = { texture = Kits.SLASH, width = range * 2.2, jitter = 0 }
+	Pool.beam(flat, flat + direction * range * 1.3, look, color, 0.18, true, direction * range * 1.5)
+	local at = facing(fx.origin + direction * range * 0.6, direction)
+	Pool.burst(kit.bits, at, color, 0.8 * big, 6)
+	if kit ~= Kits.byDomain.Basic then
+		Pool.burst(kit.core, at, color, 0.8 * big, 5)
 	end
 end
 
 function handlers.Telegraph(fx, color)
-	local part = acquire("Cylinder", color, 0.85)
-	if part then
-		part.CFrame, part.Size = flatDisc(fx.position, fx.radius)
-		play(part, fx.duration, { Transparency = 0.4 })
+	local at = CFrame.new(ground(fx.position))
+	local seconds = math.max(fx.duration, 0.15)
+	Pool.burst(Kits.shared.rim, at, color, fx.radius, 1, seconds)
+	Pool.burst(Kits.shared.fill, at, color, fx.radius, 1, seconds)
+end
+
+function handlers.Blast(fx, color, kit, big)
+	local radius = fx.radius * big
+	Pool.burst(Kits.shared.ring, CFrame.new(ground(fx.position)), color, radius, 1)
+	if fx.reaction then
+		return -- the reaction's own burst comes from Combat.Reaction; this ring shows how far it reached
+	end
+	local scale = math.clamp(radius / 5, 0.6, 1.6)
+	local at = CFrame.new(fx.position)
+	Pool.burst(kit.core, at, color, scale, math.floor(10 * big))
+	Pool.burst(kit.bits, at, color, scale, math.floor(12 * big))
+	Pool.flash(fx.position, color, radius * 2)
+end
+
+function handlers.Beam(fx, color, kit, big)
+	local offset = fx.to - fx.from
+	if offset.Magnitude < 0.1 then
+		return
+	end
+	-- a reaction's arcs are chain lightning in the reaction colour
+	local look = if fx.reaction then Kits.byDomain.Lightning.beam else kit.beam
+	local from = CFrame.lookAlong(fx.from, offset)
+	Pool.beam(from, from + offset, look, color, 0.22)
+	Pool.burst(kit.bits, facing(fx.to, -offset.Unit), color, 0.8 * big, 6)
+end
+
+function handlers.Ring(fx, color, kit, big, frame)
+	local radius = fx.radius * big
+	local floor = ground(fx.position)
+	Pool.burst(Kits.shared.ring, CFrame.new(floor), color, radius, 1)
+	if frame == "Guard" then
+		Pool.burst(Kits.shared.dome, CFrame.new(fx.position), color, radius * 0.9, 1)
+	elseif frame == "Aid" then
+		Pool.burst(kit.bits, CFrame.new(floor), color, big, 14)
+		Pool.burst(kit.haze, CFrame.new(fx.position), color, big, 3)
+	else
+		Pool.burst(kit.core, CFrame.new(fx.position), color, 0.8 * big, 6)
 	end
 end
 
-function handlers.Blast(fx, color)
-	local part = acquire("Ball", color, 0.25)
-	if part then
-		part.Size = Vector3.one * fx.radius * 0.4
-		part.Position = fx.position
-		play(part, 0.3, { Size = Vector3.one * fx.radius * 2, Transparency = 1 })
+-- The windup tell: the caster takes the frame's pose and a glow grows on the hands until the release.
+function handlers.Cast(fx, color, kit, big)
+	local caster: Model = fx.caster
+	local windup = math.clamp(fx.windup, 0.15, 3)
+	local twoHanded = Pose.twoHanded(fx.frame)
+	local hand = handOf(caster, twoHanded)
+	if hand == nil then
+		return
+	end
+	Pose.play(caster, fx.frame, windup)
+	local old = casts[caster]
+	if old then
+		casts[caster] = nil
+		if old.charge then
+			Pool.finish(old.charge)
+		end
+		if old.bits then
+			Pool.finish(old.bits)
+		end
+	end
+	casts[caster] = {
+		caster = caster,
+		charge = Pool.stream(Kits.shared.charge, CFrame.new(hand), color, big),
+		bits = Pool.stream(kit.bits, CFrame.new(hand), color, 0.6 * big, 24),
+		ends = os.clock() + windup,
+		twoHanded = twoHanded,
+	}
+	local root = caster.PrimaryPart
+	if root then
+		Pool.burst(Kits.shared.ring, CFrame.new(ground(root.Position)), color, 3 * big, 1)
 	end
 end
 
-function handlers.Beam(fx, color)
-	local length = (fx.to - fx.from).Magnitude
-	local part = if length > 0 then acquire("Block", color, 0) else nil
-	if part then
-		part.Size = Vector3.new(0.35, 0.35, length)
-		part.CFrame = CFrame.lookAt((fx.from + fx.to) / 2, fx.to)
-		play(part, 0.2, { Transparency = 1 })
-	end
-end
+-- Impact feel: white flash and sparks on the target; shake for the two players involved.
+function handlers.Hit(fx, color, kit)
+	local strong = fx.crit == true or fx.heavy == true
+	Feel.flash(fx.target)
+	local at = CFrame.new(fx.position)
+	Pool.burst(Kits.shared.impact, at, color, if strong then 1.6 else 1, if strong then 2 else 1)
+	Pool.burst(kit.bits, at, color, if strong then 1 else 0.7, if strong then 10 else 5)
 
-function handlers.Ring(fx, color)
-	local part = acquire("Ring", color, 1)
-	if part then
-		local stroke = part:FindFirstChildWhichIsA("UIStroke", true) :: UIStroke
-		stroke.Color = color
-		stroke.Transparency = 0
-		part.Size = Vector3.new(fx.radius * 0.4, 0.05, fx.radius * 0.4)
-		part.Position = fx.position + Vector3.new(0, 0.15, 0)
-		tween(stroke, 0.4, { Transparency = 1 })
-		play(part, 0.4, { Size = Vector3.new(fx.radius * 2, 0.05, fx.radius * 2) })
-	end
-end
-
-local function onFx(fx: any)
-	local handler = if type(fx) == "table" then handlers[fx.kind] else nil
-	if handler then
-		handler(fx, if typeof(fx.color) == "Color3" then fx.color else Theme.color.text)
-	end
-end
-
-local function stepBolts(dt: number)
-	for id, bolt in bolts do
-		bolt.travelled += bolt.speed * dt
-		if bolt.travelled >= bolt.range then
-			endBolt(id)
-		else
-			bolt.part.Position = bolt.origin + bolt.direction * bolt.travelled
+	local mine = Players.LocalPlayer.Character
+	if mine and (fx.target == mine or fx.attacker == mine) then
+		Feel.shake(if strong then 0.75 else 0.4)
+		if strong and fx.attacker == mine then
+			Feel.punch()
 		end
 	end
 end
 
--- Combat.Popup --------------------------------------------------------------------------------------------------
+-- What a payload must carry before its handler runs; anything else is dropped.
+local REQUIRED: { [string]: { [string]: string } } = {
+	Bolt = { origin = "Vector3", direction = "Vector3", speed = "number", range = "number" },
+	BoltEnd = {},
+	Slash = { origin = "Vector3", direction = "Vector3", range = "number" },
+	Telegraph = { position = "Vector3", radius = "number", duration = "number" },
+	Blast = { position = "Vector3", radius = "number" },
+	Beam = { from = "Vector3", to = "Vector3" },
+	Ring = { position = "Vector3", radius = "number" },
+	Cast = { caster = "Instance", frame = "string", windup = "number" },
+	Hit = { target = "Instance", position = "Vector3" },
+}
 
-local function onPopup(position: any, text: any, color: any)
-	if typeof(position) ~= "Vector3" or type(text) ~= "string" then
+local function onFx(fx: any)
+	local required = if type(fx) == "table" then REQUIRED[fx.kind] else nil
+	if required == nil then
 		return
 	end
-	local part = acquire("Popup", Theme.color.text, 1)
-	if part then
-		local label = part:FindFirstChildWhichIsA("TextLabel", true) :: TextLabel
-		label.Text = text
-		label.TextColor3 = if typeof(color) == "Color3" then color else Theme.color.text
-		label.TextTransparency = 0
-		label.TextStrokeTransparency = 0.3
-		part.Size = Vector3.one * 0.2
-		-- a small sideways offset keeps numbers that land together readable
-		part.Position = position + Vector3.new(math.random() * 2 - 1, 0, math.random() * 2 - 1)
-		tween(label, 1, { TextTransparency = 1, TextStrokeTransparency = 1 })
-		play(part, 1, { Position = part.Position + Vector3.new(0, 3.5, 0) })
+	for field, kind in required do
+		if typeof(fx[field]) ~= kind then
+			return
+		end
 	end
+	local technique = if type(fx.technique) == "string" then Techniques.byId[fx.technique] else nil
+	handlers[fx.kind](
+		fx,
+		if typeof(fx.color) == "Color3" then fx.color else Theme.color.text,
+		Kits.byDomain[fx.domain] or Kits.byDomain.Basic,
+		if technique and technique.rank == 3 then RANK_3_SCALE else 1,
+		if technique then technique.frame else nil
+	)
+end
+
+local function onReaction(info: any)
+	if type(info) == "table" and type(info.name) == "string" and typeof(info.position) == "Vector3" then
+		ReactionFx.play(info.name, info.position, ground(info.position))
+	end
+end
+
+local function step(dt: number)
+	for id, bolt in bolts do
+		bolt.travelled += bolt.speed * dt
+		if bolt.travelled >= bolt.range then
+			endBolt(id)
+			continue
+		end
+		local position = bolt.origin + bolt.direction * bolt.travelled
+		if bolt.trail then
+			bolt.trail.part.Position = position
+		end
+		if bolt.core then
+			bolt.core.attachment.WorldPosition = position
+		end
+		if bolt.orb then
+			bolt.orb.attachment.WorldPosition = position
+		end
+	end
+
+	local now = os.clock()
+	for caster, cast in casts do
+		local hand = if caster.Parent then handOf(caster, cast.twoHanded) else nil
+		if hand == nil or now >= cast.ends then
+			casts[caster] = nil
+			if cast.charge then
+				Pool.finish(cast.charge)
+			end
+			if cast.bits then
+				Pool.finish(cast.bits)
+			end
+			continue
+		end
+		if cast.charge then
+			cast.charge.attachment.WorldPosition = hand
+		end
+		if cast.bits then
+			cast.bits.attachment.WorldPosition = hand
+		end
+	end
+
+	Pool.step(dt)
+	EntityFx.step(dt)
+end
+
+-- Combat.Popup --------------------------------------------------------------------------------------------------
+
+local function newPopup(): Part
+	local part = Pool.part("Popup")
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(220, 48)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 150
+	local label = Theme.label(billboard, "", {
+		Size = UDim2.fromScale(1, 1),
+		FontFace = Theme.font.bold,
+		TextStrokeColor3 = Theme.color.ink,
+		TextWrapped = false,
+	})
+	Instance.new("UIScale").Parent = label
+	billboard.Parent = part
+	return part
+end
+
+local function tween(instance: Instance, info: TweenInfo, goals: { [string]: any })
+	TweenService:Create(instance, info, goals):Play()
+end
+
+local POP = TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local RISE = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local FADE = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.55)
+
+-- Floating text. It pops in, rises and fades; a critical hit ("123!") is bigger and gold.
+local function onPopup(position: any, text: any, color: any)
+	if typeof(position) ~= "Vector3" or type(text) ~= "string" or livePopups >= MAX_POPUPS then
+		return
+	end
+	local parent = Pool.folder()
+	local pooled = table.remove(freePopups)
+	local part = if pooled and pooled.Parent == parent then pooled else newPopup()
+	livePopups += 1
+	local crit = string.match(text, "^%d+!$") ~= nil
+	local label = part:FindFirstChildWhichIsA("TextLabel", true) :: TextLabel
+	local scale = label:FindFirstChildOfClass("UIScale") :: UIScale
+	label.Text = text
+	label.TextSize = if crit then 34 else 22
+	label.TextColor3 = if crit then Theme.color.gold elseif typeof(color) == "Color3" then color else Theme.color.text
+	label.TextTransparency = 0
+	label.TextStrokeTransparency = 0.2
+	scale.Scale = 0.3
+	-- a small sideways offset keeps numbers that land together readable
+	part.Position = position + Vector3.new(math.random() * 2 - 1, 1, math.random() * 2 - 1)
+	local billboard = label.Parent :: BillboardGui
+	billboard.Enabled = true
+	tween(scale, POP, { Scale = 1 })
+	tween(part, RISE, { Position = part.Position + Vector3.new(0, if crit then 4.5 else 3.5, 0) })
+	tween(label, FADE, { TextTransparency = 1, TextStrokeTransparency = 1 })
+	task.delay(0.9, function()
+		livePopups -= 1
+		billboard.Enabled = false
+		table.insert(freePopups, part)
+	end)
 end
 
 -- Status chips and stagger bars ---------------------------------------------------------------------------------
@@ -343,7 +495,7 @@ local function track(model: Instance)
 		LayoutOrder = 2,
 		Visible = false,
 	})
-	gui.Parent = getFolder()
+	gui.Parent = Pool.folder()
 
 	local entry: Tracked = { gui = gui, chips = chips, stagger = stagger, staggerFill = staggerFill, connections = {} }
 	tracked[model] = entry
@@ -373,7 +525,10 @@ local function watchPlayer(player: Player)
 end
 
 function Fx.start()
-	RunService.Heartbeat:Connect(stepBolts)
+	Feel.start()
+	Pose.start()
+	EntityFx.start()
+	RunService.RenderStepped:Connect(step)
 
 	Players.PlayerAdded:Connect(watchPlayer)
 	for _, player in Players:GetPlayers() do
@@ -391,6 +546,7 @@ function Fx.start()
 
 	Net.onClient("Combat.Popup", onPopup)
 	Net.onClient("Combat.Fx", onFx)
+	Net.onClient("Combat.Reaction", onReaction)
 end
 
 return Fx
