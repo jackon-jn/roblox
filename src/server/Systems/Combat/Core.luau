@@ -382,7 +382,7 @@ local DAMAGE_COLORS = {
 ]]
 function Core.damage(target: Model, hit: Hit): number
 	local humanoid = Core.humanoid(target)
-	if humanoid == nil or humanoid.Health <= 0 then
+	if humanoid == nil or humanoid.Health <= 0 or target:FindFirstChildOfClass("ForceField") then
 		return 0
 	end
 	local attacker: Model? = hit.sourceModel or (if hit.source then hit.source.Character else nil)

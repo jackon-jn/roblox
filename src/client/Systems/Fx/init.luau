@@ -175,10 +175,10 @@ function handlers.Slash(fx, color)
 end
 
 function handlers.Telegraph(fx, color)
-	local part = acquire("Cylinder", color, 0.5)
+	local part = acquire("Cylinder", color, 0.85)
 	if part then
 		part.CFrame, part.Size = flatDisc(fx.position, fx.radius)
-		play(part, fx.duration, { Transparency = 0.95 })
+		play(part, fx.duration, { Transparency = 0.4 })
 	end
 end
 
