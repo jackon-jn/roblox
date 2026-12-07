@@ -108,6 +108,18 @@ local function bolt(cast: Hit.Cast, root: BasePart, aim: Vector3)
 	)
 end
 
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+
+--[[
+	The ground point under a position (or the position itself if there is no ground nearby).
+]]
+local function groundBelow(position: Vector3, character: Model): Vector3
+	groundParams.FilterDescendantsInstances = { character, Core.entityFolder, Core.enemyFolder }
+	local result = workspace:Raycast(position + Vector3.new(0, 2, 0), Vector3.new(0, -12, 0), groundParams)
+	return if result then result.Position else position
+end
+
 local function flatLook(root: BasePart, aim: Vector3): Vector3
 	local flat = (aim - root.Position) * Vector3.new(1, 0, 1)
 	return if flat.Magnitude > 0.1 then flat.Unit else root.CFrame.LookVector
@@ -318,8 +330,14 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3)
 		else
 			burst(cast, point, frame.radius)
 		end
+	elseif technique.frame == "Field" and options.gates then
+		Entities.gates(cast, groundBelow(root.Position + root.CFrame.LookVector * 3, character), point, frame.life)
 	elseif technique.frame == "Field" then
 		Entities.field(cast, point, frame.radius, frame.life)
+		if options.decoy then
+			Entities.decoy(cast.player, point + Vector3.new(2, 2.5, 0), frame.life)
+			Entities.decoy(cast.player, point + Vector3.new(-2, 2.5, 0), frame.life)
+		end
 		if options.pull then
 			for _, enemy in ReactionEngine.enemiesNear(point, frame.radius + 2, nil) do
 				local enemyRoot = Core.root(enemy)
@@ -342,21 +360,20 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3)
 		aid(cast, if near then aim else root.Position, frame.radius)
 	elseif technique.frame == "Wall" then
 		local facing = (root.Position - point) * Vector3.new(1, 0, 1)
-		local position = if options.follow then root.Position + root.CFrame.LookVector * 5 else point
+		local look = flatLook(root, aim)
+		local tooClose = ((point - root.Position) * Vector3.new(1, 0, 1)).Magnitude < 4
+		local position = if options.follow or tooClose then groundBelow(root.Position + look * 6, character) else point
 		Entities.wall(cast, position, facing, frame.magnitude * Core.power(cast.player), frame.life)
 	elseif technique.frame == "Summon" then
 		Entities.summon(cast, point, options.summon or "Melee", options.slots or 1, frame.life)
 	elseif technique.frame == "Trap" then
 		if options.anchor then
-			Entities.setAnchor(cast.player, root.Position, frame.life * 2)
+			Entities.setAnchor(cast.player, groundBelow(root.Position, character), frame.life * 2)
 		elseif options.gates then
-			Entities.gates(cast, root.Position + root.CFrame.LookVector * 3, point, frame.life)
+			Entities.gates(cast, groundBelow(root.Position + root.CFrame.LookVector * 3, character), point, frame.life)
 		else
 			Entities.trap(cast, point, frame.radius, frame.life)
 		end
-	end
-	if technique.frame == "Field" and options.gates then
-		Entities.gates(cast, root.Position + root.CFrame.LookVector * 3, point, frame.life)
 	end
 end
 

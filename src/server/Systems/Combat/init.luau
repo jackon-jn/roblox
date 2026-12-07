@@ -105,7 +105,7 @@ local function resolveAim(character: Model, root: BasePart, aim: Vector3, range:
 	end
 	losParams.FilterDescendantsInstances = { character, Core.entityFolder, Core.enemyFolder }
 	local blocked = workspace:Raycast(root.Position, aim - root.Position, losParams)
-	if blocked then
+	if blocked and (blocked.Position - aim).Magnitude > 2 then
 		aim = blocked.Position - (aim - root.Position).Unit
 	end
 	local ground = workspace:Raycast(aim + Vector3.new(0, 6, 0), Vector3.new(0, -30, 0), losParams)
@@ -186,6 +186,9 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		if player.Character == character and Core.alive(character) and Core.canAct(character) then
 			cast.origin = (Core.root(character) or root).Position
 			FrameRunner.run(cast, character, point)
+		elseif player.Character == character and Core.alive(character) then
+			character:SetAttribute("Energy", math.min(ENERGY_MAX, numberAttribute(character, "Energy") + cost * 0.5))
+			Core.notice(player, "Interrupted")
 		end
 	end)
 end
@@ -305,6 +308,10 @@ local function setupCharacter(player: Player, character: Model)
 	character:SetAttribute("Stagger", 0)
 	character:SetAttribute("Statuses", "")
 	Core.state(character)
+	local defaultRegen = character:FindFirstChild("Health")
+	if defaultRegen and defaultRegen:IsA("Script") then
+		defaultRegen:Destroy()
+	end
 	runtime(player).castLock = 0
 	humanoid.Died:Once(function()
 		Entities.clearOwner(player)
