@@ -1,0 +1,424 @@
+--!strict
+-- Combat system: loadouts, cast / basic attack / dodge remotes, energy and stamina, and the public API other
+-- systems use (damage, statuses, stats, enemy hits). Every number is decided here on the server.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Core = require(script.Core)
+local Entities = require(script.Entities)
+local FrameRunner = require(script.FrameRunner)
+local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Net = require(ReplicatedStorage.Shared.Net)
+local PlayerData = require(script.Parent.PlayerData)
+local Projectiles = require(script.Projectiles)
+local Status = require(script.Status)
+local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
+
+type Runtime = {
+	loadout: { string },
+	cooldowns: { [string]: number },
+	castLock: number,
+	basicReady: number,
+	dodgeReady: number,
+}
+
+local Combat = {}
+
+Combat.Core = Core
+Combat.Status = Status
+Combat.Entities = Entities
+Combat.FrameRunner = FrameRunner
+
+local SLOTS = 4
+local MAX_ID_LENGTH = 64
+local ENERGY_MAX = 100
+local STAMINA_MAX = 100
+local DODGE_COST = 20
+local DODGE_LOCKOUT = 0.6
+local DODGE_IFRAMES = 0.35
+local DODGE_DISTANCE = 12
+local DODGE_TIME = 0.25
+local COOLDOWN_FLOOR = 0.65
+local HASTE = 0.2
+local MAX_COORD = 1e5
+local RESOURCE_TICK = 0.25
+
+local runtimes: { [Player]: Runtime } = {}
+local castCounter = 0
+
+local losParams = RaycastParams.new()
+losParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function isFiniteVector(value: any): boolean
+	if typeof(value) ~= "Vector3" then
+		return false
+	end
+	for _, component in { value.X, value.Y, value.Z } do
+		if component ~= component or math.abs(component) > MAX_COORD then
+			return false
+		end
+	end
+	return true
+end
+
+local function isSlot(value: any): boolean
+	return type(value) == "number" and value == math.floor(value) and value >= 1 and value <= SLOTS
+end
+
+local function runtime(player: Player): Runtime
+	local existing = runtimes[player]
+	if existing then
+		return existing
+	end
+	local created: Runtime =
+		{ loadout = { "", "", "", "" }, cooldowns = {}, castLock = 0, basicReady = 0, dodgeReady = 0 }
+	runtimes[player] = created
+	return created
+end
+
+local function publishLoadout(player: Player)
+	player:SetAttribute("Loadout", table.concat(runtime(player).loadout, "|"))
+end
+
+local function liveCharacter(player: Player): (Model?, BasePart?)
+	local character = player.Character
+	if character == nil or not Core.alive(character) then
+		return nil, nil
+	end
+	return character, Core.root(character)
+end
+
+local function numberAttribute(instance: Instance, name: string): number
+	local value = instance:GetAttribute(name)
+	return if type(value) == "number" then value else 0
+end
+
+--[[
+	Clamps an aim point to a range and to line of sight from the caster, then drops it onto the ground.
+]]
+local function resolveAim(character: Model, root: BasePart, aim: Vector3, range: number): Vector3
+	local offset = aim - root.Position
+	if offset.Magnitude > range then
+		aim = root.Position + offset.Unit * range
+	end
+	losParams.FilterDescendantsInstances = { character, Core.entityFolder, Core.enemyFolder }
+	local blocked = workspace:Raycast(root.Position, aim - root.Position, losParams)
+	if blocked and (blocked.Position - aim).Magnitude > 2 then
+		aim = blocked.Position - (aim - root.Position).Unit
+	end
+	local ground = workspace:Raycast(aim + Vector3.new(0, 6, 0), Vector3.new(0, -30, 0), losParams)
+	return if ground then ground.Position else aim
+end
+
+local function resolveStatus(technique: Techniques.Technique): string?
+	local override = technique.options.status
+	if override == false then
+		return nil
+	end
+	if type(override) == "string" then
+		return override
+	end
+	return Domains.byId[technique.domain].status
+end
+
+local function onCast(player: Player, slot: number, aim: Vector3)
+	local character, root = liveCharacter(player)
+	if character == nil or root == nil or not Core.canAct(character) then
+		return
+	end
+	local state = runtime(player)
+	local technique = Techniques.byId[state.loadout[slot]]
+	if technique == nil then
+		Core.notice(player, "This slot is empty. Open the Test panel (T) to pick a technique.")
+		return
+	end
+	if technique.options.anchor then
+		local anchor = Entities.takeAnchor(player)
+		if anchor then
+			character:PivotTo(CFrame.new(anchor + Vector3.new(0, 3, 0)) * root.CFrame.Rotation)
+			return
+		end
+	end
+	local now = os.clock()
+	if (state.cooldowns[technique.id] or 0) > now or state.castLock > now then
+		return
+	end
+	local frame = Frames.byId[technique.frame]
+	local stats = Core.statsOf(player)
+	local cost = frame.energy
+	local energy = numberAttribute(character, "Energy")
+	if energy < cost then
+		Core.notice(player, "Not enough energy")
+		return
+	end
+	character:SetAttribute("Energy", energy - cost)
+
+	local refund = math.clamp(Core.provider.onCast(player, technique.id), 0, 0.5)
+	local reduction = math.min(stats.cooldown + refund, 1 - COOLDOWN_FLOOR)
+	local cooldown = math.max(frame.cooldown * (1 - reduction), 1)
+	state.cooldowns[technique.id] = now + cooldown
+	Net.fire("Combat.Cooldown", player, slot, cooldown)
+
+	local haste = numberAttribute(character, "HasteUntil") > workspace:GetServerTimeNow()
+	local windup = frame.windup * (if haste then 1 - HASTE else 1)
+	state.castLock = now + windup
+	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
+	local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
+
+	castCounter += 1
+	local cast = {
+		id = castCounter,
+		player = player,
+		technique = technique,
+		domain = technique.domain,
+		status = resolveStatus(technique),
+		coef = frame.magnitude,
+		options = technique.options,
+		origin = root.Position,
+		reactions = 0,
+		reacted = {},
+		marked = {},
+		kind = "Direct" :: "Direct",
+	}
+	task.delay(windup, function()
+		if player.Character == character and Core.alive(character) and Core.canAct(character) then
+			cast.origin = (Core.root(character) or root).Position
+			FrameRunner.run(cast, character, point)
+		elseif player.Character == character and Core.alive(character) then
+			character:SetAttribute("Energy", math.min(ENERGY_MAX, numberAttribute(character, "Energy") + cost * 0.5))
+			Core.notice(player, "Interrupted")
+		end
+	end)
+end
+
+local function onBasic(player: Player, aim: Vector3)
+	local character, root = liveCharacter(player)
+	local state = runtime(player)
+	local now = os.clock()
+	if character == nil or root == nil or not Core.canAct(character) or state.basicReady > now then
+		return
+	end
+	state.basicReady = now + Frames.BASIC_RECOVERY
+	FrameRunner.basic(player, root, aim)
+end
+
+local function onDodge(player: Player, direction: Vector3)
+	local character, root = liveCharacter(player)
+	local state = runtime(player)
+	local now = os.clock()
+	if character == nil or root == nil or state.dodgeReady > now or not Core.canAct(character) then
+		return
+	end
+	local stamina = numberAttribute(character, "Stamina")
+	if stamina < DODGE_COST then
+		Core.notice(player, "Not enough stamina")
+		return
+	end
+	character:SetAttribute("Stamina", stamina - DODGE_COST)
+	state.dodgeReady = now + DODGE_LOCKOUT
+	Core.state(character).dodgeUntil = now + DODGE_IFRAMES
+	local flat = direction * Vector3.new(1, 0, 1)
+	local unit = if flat.Magnitude > 0.1 then flat.Unit else root.CFrame.LookVector
+	Net.fire("Combat.Move", player, unit, DODGE_DISTANCE, DODGE_TIME)
+	Core.provider.onDodge(player)
+end
+
+local function onSetSlot(player: Player, slot: number, techniqueId: string)
+	local state = runtime(player)
+	for other, id in state.loadout do
+		if other ~= slot and id == techniqueId and id ~= "" then
+			Core.notice(player, "That technique is already in another slot")
+			return
+		end
+	end
+	state.loadout[slot] = techniqueId
+	local remaining = (state.cooldowns[techniqueId] or 0) - os.clock()
+	if remaining > 0 then
+		Net.fire("Combat.Cooldown", player, slot, remaining)
+	end
+	local data = PlayerData.get(player)
+	if data then
+		data.Abilities.Loadout[slot] = techniqueId
+	end
+	publishLoadout(player)
+end
+
+--[[
+	Applies affinity stats to a player and their current character, keeping the same health fraction.
+]]
+function Combat.applyStats(player: Player, stats: Core.Stats)
+	Core.stats[player] = stats
+	local character = player.Character
+	local humanoid = Core.humanoid(character)
+	if humanoid then
+		local fraction = if humanoid.MaxHealth > 0 then humanoid.Health / humanoid.MaxHealth else 1
+		humanoid.MaxHealth = Core.PLAYER_HEALTH * (1 + stats.maxHealth)
+		humanoid.Health = humanoid.MaxHealth * fraction
+	end
+end
+
+function Combat.setProvider(provider: Core.Provider)
+	Core.provider = provider
+end
+
+--[[
+	An enemy's melee hit on a player or summon. Runs guard reactions, then the normal damage path.
+]]
+function Combat.enemyHit(enemy: Model, target: Model, amount: number): number
+	if Players:GetPlayerFromCharacter(target) then
+		FrameRunner.onGuardedHit(target, enemy)
+	end
+	return Core.damage(target, { sourceModel = enemy, kind = "Enemy", flat = amount })
+end
+
+--[[
+	True if enemies cannot see this model right now (concealed or inside a steam or smoke cloud).
+]]
+function Combat.isHidden(model: Model): boolean
+	if model:GetAttribute("Concealed") == true then
+		return true
+	end
+	local root = Core.root(model)
+	return root ~= nil and Entities.inCloud(root.Position)
+end
+
+function Combat.isDisrupted(model: Model): boolean
+	local state = Core.states[model]
+	return state ~= nil and os.clock() < state.disruptUntil
+end
+
+Combat.decoyNear = Entities.decoyNear
+Combat.canAct = Core.canAct
+Combat.inCombat = Core.inCombat
+
+local function setupCharacter(player: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if humanoid == nil or not humanoid:IsA("Humanoid") then
+		return
+	end
+	local stats = Core.statsOf(player)
+	humanoid.MaxHealth = Core.PLAYER_HEALTH * (1 + stats.maxHealth)
+	humanoid.Health = humanoid.MaxHealth
+	humanoid.WalkSpeed = Core.BASE_SPEED
+	character:SetAttribute("Energy", ENERGY_MAX)
+	character:SetAttribute("Stamina", STAMINA_MAX)
+	character:SetAttribute("Shield", 0)
+	character:SetAttribute("Stagger", 0)
+	character:SetAttribute("Statuses", "")
+	Core.state(character)
+	local defaultRegen = character:FindFirstChild("Health")
+	if defaultRegen and defaultRegen:IsA("Script") then
+		defaultRegen:Destroy()
+	end
+	runtime(player).castLock = 0
+	humanoid.Died:Once(function()
+		Entities.clearOwner(player)
+		FrameRunner.clear(character)
+	end)
+end
+
+local function onPlayerAdded(player: Player)
+	local state = runtime(player)
+	player.CharacterAdded:Connect(function(character)
+		setupCharacter(player, character)
+	end)
+	if player.Character then
+		task.spawn(setupCharacter, player, player.Character)
+	end
+	publishLoadout(player)
+	local data = PlayerData.whenLoaded(player)
+	if data == nil then
+		return
+	end
+	for slot = 1, SLOTS do
+		local id = data.Abilities.Loadout[slot]
+		state.loadout[slot] = if type(id) == "string" and Techniques.byId[id] then id else ""
+	end
+	publishLoadout(player)
+end
+
+local function tickResources(dt: number)
+	for player in runtimes do
+		local character = player.Character
+		if character == nil or not Core.alive(character) then
+			continue
+		end
+		local stats = Core.statsOf(player)
+		local fighting = Core.inCombat(player)
+		if player:GetAttribute("InCombat") ~= fighting then
+			player:SetAttribute("InCombat", fighting)
+		end
+		local energy = numberAttribute(character, "Energy")
+		local energyRate = (if fighting then 4 else 7) * (1 + stats.energyRegen)
+		if energy < ENERGY_MAX then
+			character:SetAttribute("Energy", math.min(ENERGY_MAX, energy + energyRate * dt))
+		end
+		local stamina = numberAttribute(character, "Stamina")
+		if stamina < STAMINA_MAX then
+			character:SetAttribute("Stamina", math.min(STAMINA_MAX, stamina + 10 * (1 + stats.stamina) * dt))
+		end
+		if stats.regen > 0 then
+			local humanoid = Core.humanoid(character)
+			if humanoid and humanoid.Health < humanoid.MaxHealth then
+				humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * stats.regen * dt)
+			end
+		end
+	end
+end
+
+function Combat.start()
+	for _, name in { "Combat.Cooldown", "Combat.Move", "Combat.Fx", "Combat.Popup", "Combat.Notice" } do
+		Net.declare(name)
+	end
+	Status.start()
+	Projectiles.start()
+	Entities.start()
+
+	Net.on("Combat.Cast", {
+		check = function(_player, slot, aim)
+			return isSlot(slot) and isFiniteVector(aim)
+		end,
+		perSecond = 15,
+	}, onCast)
+	Net.on("Combat.Basic", {
+		check = function(_player, aim)
+			return isFiniteVector(aim)
+		end,
+		perSecond = 5,
+	}, onBasic)
+	Net.on("Combat.Dodge", {
+		check = function(_player, direction)
+			return isFiniteVector(direction)
+		end,
+		perSecond = 3,
+	}, onDodge)
+	Net.on("Combat.SetSlot", {
+		check = function(_player, slot, techniqueId)
+			return isSlot(slot)
+				and type(techniqueId) == "string"
+				and #techniqueId <= MAX_ID_LENGTH
+				and (techniqueId == "" or Techniques.byId[techniqueId] ~= nil)
+		end,
+		perSecond = 10,
+	}, onSetSlot)
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		runtimes[player] = nil
+		Core.stats[player] = nil
+		Core.debuffBonus[player] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			tickResources(task.wait(RESOURCE_TICK))
+		end
+	end)
+end
+
+return Combat

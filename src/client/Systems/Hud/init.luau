@@ -1,0 +1,387 @@
+--!strict
+-- Combat HUD: health, shield, energy and stamina bars, 4 ability buttons with cooldowns, and combat input.
+-- The client only sends intent (cast, basic attack, dodge); the server decides everything.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
+local Theme = require(script.Parent.Parent.Theme)
+
+local Hud = {}
+
+local AIM_RANGE = 300
+local NOTICE_SECONDS = 2.5
+local MOVE_FORCE = 1e6
+local ROOT_WIDTH = 340
+local TOUCH_GAP = 8 -- between the touch buttons, the jump button and the HUD
+local TOUCH = UserInputService.TouchEnabled
+local CONTROLS_HINT = "Click: attack   Q: dodge   1-4: abilities   T: test panel"
+local EMPTY_HINT = if TOUCH then "Open Test to pick abilities" else "Open Test (T) to pick abilities"
+local SLOT_KEYS: { [Enum.KeyCode]: number } = {
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.Four] = 4,
+}
+
+type SlotView = {
+	name: TextLabel,
+	stroke: UIStroke,
+	stripe: Frame,
+	sweep: Frame,
+	seconds: TextLabel,
+	finish: number, -- os.clock() when the cooldown ends
+	total: number,
+}
+
+local player = Players.LocalPlayer
+local slots: { SlotView } = {}
+local hint: TextLabel? = nil
+
+local function numberAttribute(instance: Instance, name: string): number
+	local value = instance:GetAttribute(name)
+	return if type(value) == "number" then value else 0
+end
+
+-- Where the player is aiming: under the mouse on PC, under the screen centre on touch.
+local function aimPoint(useMouse: boolean): Vector3
+	local camera = workspace.CurrentCamera
+	local point = if useMouse then UserInputService:GetMouseLocation() else camera.ViewportSize / 2
+	local ray = camera:ViewportPointToRay(point.X, point.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Instance }
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * AIM_RANGE, params)
+	return if hit then hit.Position else ray.Origin + ray.Direction * AIM_RANGE
+end
+
+local function dodgeDirection(): Vector3
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.MoveDirection.Magnitude > 0.1 then
+		return humanoid.MoveDirection
+	end
+	local look = workspace.CurrentCamera.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	return if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
+end
+
+local function cast(slot: number, useMouse: boolean)
+	Net.fireServer("Combat.Cast", slot, aimPoint(useMouse))
+end
+
+local function basic(useMouse: boolean)
+	Net.fireServer("Combat.Basic", aimPoint(useMouse))
+end
+
+local function dodge()
+	Net.fireServer("Combat.Dodge", dodgeDirection())
+end
+
+-- Combat.Move: the server asks this client to move its own character (dash, dodge).
+local function move(direction: any, distance: any, duration: any)
+	if typeof(direction) ~= "Vector3" or type(distance) ~= "number" or type(duration) ~= "number" then
+		return
+	end
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or duration <= 0 or flat.Magnitude < 0.01 then
+		return
+	end
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "CombatMove"
+	local velocity = Instance.new("LinearVelocity")
+	velocity.Attachment0 = attachment
+	velocity.RelativeTo = Enum.ActuatorRelativeTo.World
+	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	velocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis -- horizontal only: gravity and jumps still work
+	velocity.MaxAxesForce = Vector3.new(MOVE_FORCE, 0, MOVE_FORCE)
+	velocity.VectorVelocity = flat.Unit * (distance / duration)
+	velocity.Parent = attachment
+	attachment.Parent = root
+	task.delay(duration, function()
+		attachment:Destroy() -- takes the LinearVelocity with it; harmless if the character is already gone
+	end)
+end
+
+local function refreshLoadout()
+	local loadout = player:GetAttribute("Loadout")
+	local ids = string.split(if type(loadout) == "string" then loadout else "", "|")
+	local empty = true
+	for slot, view in slots do
+		local technique = Techniques.byId[ids[slot] or ""]
+		local domain = technique and Domains.byId[technique.domain]
+		local color = if domain then domain.color else Theme.color.stroke
+		empty = empty and technique == nil
+		view.name.Text = if technique then technique.name else "Empty"
+		view.name.TextColor3 = if technique then Theme.color.text else Theme.color.muted
+		view.stroke.Color = color
+		view.stripe.BackgroundColor3 = color
+	end
+	if hint then
+		hint.Text = if empty then EMPTY_HINT elseif TOUCH then "" else CONTROLS_HINT
+	end
+end
+
+-- The Roblox touch jump button, once the default controls have made it.
+local function jumpButton(playerGui: Instance): GuiObject?
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	local frame = touchGui and touchGui:FindFirstChild("TouchControlFrame")
+	local jump = frame and frame:FindFirstChild("JumpButton")
+	return if jump and jump:IsA("GuiObject") and jump.AbsoluteSize.X > 0 then jump else nil
+end
+
+-- Touch layout: Attack just above the jump button, Dodge to its left, and the HUD moved left when it would
+-- reach under Dodge (phones narrower than about 700 px). Without a jump button: the phone default, 70 px.
+local function layoutTouch(gui: ScreenGui, root: Frame, attack: GuiObject, dodgeButton: GuiObject, jump: GuiObject?)
+	local size = gui.AbsoluteSize
+	local jumpSize = if jump then jump.AbsoluteSize else Vector2.new(70, 70)
+	local jumpPosition = if jump then jump.AbsolutePosition - gui.AbsolutePosition else size - Vector2.new(95, 90)
+	attack.Position = UDim2.fromOffset(jumpPosition.X + jumpSize.X / 2, jumpPosition.Y - TOUCH_GAP)
+	dodgeButton.Position = UDim2.fromOffset(jumpPosition.X - TOUCH_GAP, jumpPosition.Y + jumpSize.Y / 2)
+	local dodgeLeft = jumpPosition.X - TOUCH_GAP - dodgeButton.AbsoluteSize.X
+	root.Position = UDim2.new(0, math.min(size.X / 2 + ROOT_WIDTH / 2, dodgeLeft - TOUCH_GAP), 1, -8)
+end
+
+local function slotButton(parent: Instance, slot: number): TextButton
+	local button = Theme.button(parent, "", {
+		Name = `Slot{slot}`,
+		Size = UDim2.fromOffset(60, 60),
+		LayoutOrder = slot,
+		ClipsDescendants = true,
+	})
+	local name = Theme.label(button, "Empty", {
+		Position = UDim2.fromOffset(3, 14),
+		Size = UDim2.new(1, -6, 1, -22),
+		FontFace = Theme.font.bold,
+	})
+	Theme.fitText(name, Theme.size.small)
+	Theme.label(button, tostring(slot), {
+		Position = UDim2.fromOffset(4, 1),
+		Size = UDim2.fromOffset(14, 14),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.gold,
+		FontFace = Theme.font.bold,
+	})
+	local stripe = Theme.box(button, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 5),
+		BackgroundTransparency = 0,
+	})
+	local sweep = Theme.box(button, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromScale(1, 0),
+		BackgroundTransparency = 0.3,
+		BackgroundColor3 = Theme.color.ink,
+		ZIndex = 2,
+	})
+	local seconds = Theme.label(button, "", {
+		Size = UDim2.fromScale(1, 1),
+		TextSize = Theme.size.heading,
+		FontFace = Theme.font.bold,
+		ZIndex = 3,
+	})
+	slots[slot] = {
+		name = name,
+		stroke = Theme.stroke(button, nil, 2),
+		stripe = stripe,
+		sweep = sweep,
+		seconds = seconds,
+		finish = 0,
+		total = 1,
+	}
+	button.Activated:Connect(function(input)
+		cast(slot, input.UserInputType ~= Enum.UserInputType.Touch)
+	end)
+	return button
+end
+
+function Hud.start()
+	local gui = Theme.screen("Hud", 1)
+	gui.Enabled = false -- shown once there is a character
+
+	local root = Theme.box(gui, {
+		Name = "Root",
+		AnchorPoint = Vector2.new(1, 1), -- by its right edge, so touch can keep it clear of the Dodge button
+		Position = UDim2.new(0.5, ROOT_WIDTH / 2, 1, -8),
+		Size = UDim2.fromOffset(ROOT_WIDTH, 122),
+	})
+
+	-- Controls, or what to do when no ability is equipped: one line above the slots.
+	hint = Theme.label(root, "", {
+		Name = "Hint",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, -4),
+		Size = UDim2.fromOffset(440, 16),
+		TextSize = Theme.size.small,
+		TextWrapped = false,
+		TextStrokeTransparency = 0.4,
+		TextStrokeColor3 = Theme.color.ink,
+	})
+
+	-- Notices get their own gui above the Test panel (10), so a refusal shows while the panel is open.
+	local notice = Theme.label(Theme.screen("Notice", 20), "", {
+		Name = "Notice",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -156), -- above the HUD and its hint line
+		Size = UDim2.fromOffset(ROOT_WIDTH, 24),
+		FontFace = Theme.font.bold,
+		TextColor3 = Theme.color.gold,
+		TextStrokeTransparency = 0.3,
+		TextStrokeColor3 = Theme.color.ink,
+		Visible = false,
+	})
+	Theme.fitText(notice, 16)
+
+	local row = Theme.box(root, { Name = "Abilities", Size = UDim2.new(1, 0, 0, 60) })
+	Theme.list(row, Enum.FillDirection.Horizontal, 8).HorizontalAlignment = Enum.HorizontalAlignment.Center
+	for slot = 1, 4 do
+		slotButton(row, slot)
+	end
+
+	local healthBar, healthFill = Theme.bar(root, Theme.color.health, {
+		Name = "Health",
+		Position = UDim2.fromOffset(0, 68),
+		Size = UDim2.new(1, 0, 0, 20),
+	})
+	local shieldFill = Theme.box(healthBar, {
+		Name = "Shield",
+		Size = UDim2.fromScale(0, 0.3),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = Theme.color.shield,
+		ZIndex = 2,
+	})
+	local healthText = Theme.label(healthBar, "", {
+		Size = UDim2.fromScale(1, 1),
+		TextSize = Theme.size.small,
+		FontFace = Theme.font.bold,
+		TextStrokeTransparency = 0.4,
+		TextStrokeColor3 = Theme.color.ink,
+		ZIndex = 3,
+	})
+	local _, energyFill = Theme.bar(root, Theme.color.energy, {
+		Name = "Energy",
+		Position = UDim2.fromOffset(0, 94),
+		Size = UDim2.new(0.5, -3, 0, 10),
+	})
+	local _, staminaFill = Theme.bar(root, Theme.color.stamina, {
+		Name = "Stamina",
+		Position = UDim2.new(0.5, 3, 0, 94),
+		Size = UDim2.new(0.5, -3, 0, 10),
+	})
+	for index, text in { "Energy", "Stamina" } do
+		Theme.label(root, text, {
+			Position = UDim2.new((index - 1) * 0.5, (index - 1) * 3, 0, 106),
+			Size = UDim2.new(0.5, -3, 0, 14),
+			TextSize = Theme.size.small,
+			TextStrokeTransparency = 0.4,
+			TextStrokeColor3 = Theme.color.ink,
+		})
+	end
+
+	-- Touch buttons sit around the Roblox jump button, in reach of the right thumb (placed by layoutTouch).
+	local placeTouch: (() -> ())? = nil
+	if TOUCH then
+		local attack = Theme.button(gui, "Attack", {
+			AnchorPoint = Vector2.new(0.5, 1),
+			Size = UDim2.fromOffset(70, 70),
+		})
+		Theme.stroke(attack, Theme.color.gold, 2)
+		attack.Activated:Connect(function()
+			basic(false)
+		end)
+		local dodgeButton = Theme.button(gui, "Dodge", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Size = UDim2.fromOffset(70, 56),
+		})
+		Theme.stroke(dodgeButton, Theme.color.gold, 2)
+		dodgeButton.Activated:Connect(dodge)
+		local playerGui = player:WaitForChild("PlayerGui")
+		placeTouch = function()
+			layoutTouch(gui, root, attack, dodgeButton, jumpButton(playerGui))
+		end
+	end
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then
+			return -- typing in chat or clicking UI
+		end
+		local slot = SLOT_KEYS[input.KeyCode]
+		if slot then
+			cast(slot, true)
+		elseif input.KeyCode == Enum.KeyCode.Q then
+			dodge()
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+			basic(true)
+		end
+	end)
+
+	player:GetAttributeChangedSignal("Loadout"):Connect(refreshLoadout)
+	refreshLoadout()
+
+	-- One loop reads the current character every frame, so nothing needs rebinding on respawn.
+	local shownHealth, shownShield = -1, -1
+	RunService.RenderStepped:Connect(function()
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		gui.Enabled = humanoid ~= nil
+		if placeTouch then
+			placeTouch() -- every frame: the jump button appears late and moves with the screen size
+		end
+		if not character or not humanoid then
+			return
+		end
+		local maxHealth = math.max(humanoid.MaxHealth, 1)
+		local health, shield = math.ceil(humanoid.Health), math.ceil(numberAttribute(character, "Shield"))
+		healthFill.Size = UDim2.fromScale(math.clamp(humanoid.Health / maxHealth, 0, 1), 1)
+		shieldFill.Size = UDim2.fromScale(math.clamp(shield / maxHealth, 0, 1), 0.3)
+		if health ~= shownHealth or shield ~= shownShield then
+			shownHealth, shownShield = health, shield
+			healthText.Text = `{health} / {math.ceil(maxHealth)}` .. (if shield > 0 then `  +{shield} shield` else "")
+		end
+		energyFill.Size = UDim2.fromScale(math.clamp(numberAttribute(character, "Energy") / 100, 0, 1), 1)
+		staminaFill.Size = UDim2.fromScale(math.clamp(numberAttribute(character, "Stamina") / 100, 0, 1), 1)
+
+		local now = os.clock()
+		for _, view in slots do
+			local left = view.finish - now
+			view.sweep.Size = UDim2.fromScale(1, math.clamp(left / view.total, 0, 1))
+			view.seconds.Text = if left > 0 then string.format("%.1f", left) else ""
+			view.name.TextTransparency = if left > 0 then 0.8 else 0
+		end
+	end)
+
+	local noticeId = 0
+	Net.onClient("Combat.Notice", function(text: any)
+		if type(text) ~= "string" then
+			return
+		end
+		noticeId += 1
+		local id = noticeId
+		notice.Text = text
+		notice.Visible = true
+		task.delay(NOTICE_SECONDS, function()
+			if id == noticeId then
+				notice.Visible = false
+			end
+		end)
+	end)
+	Net.onClient("Combat.Cooldown", function(slot: any, seconds: any)
+		local view = slots[slot]
+		if view and type(seconds) == "number" and seconds > 0 then
+			view.finish = os.clock() + seconds
+			view.total = seconds
+		end
+	end)
+	Net.onClient("Combat.Move", move)
+end
+
+return Hud

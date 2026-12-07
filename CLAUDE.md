@@ -32,6 +32,7 @@ Only the owner changes a system (the person its GitHub issue is assigned to); an
 | System | Owner |
 |---|---|
 | `src/shared/` (Loader, Net, RateLimiter), entry scripts, project files | both: small PR, the other reviews |
+| `PlayerData`, `Avatar`, `Combat`, `Affinity`, `Enemies` (server), `Avatar`, `TestPanel`, `Hud`, `Fx` (client), `src/shared/Abilities`, `src/shared/Affinity`, `src/client/Theme.luau` | omivie (#11) |
 
 ## Team: two developers, each with Claude Code
 

@@ -1,0 +1,238 @@
+--!strict
+-- Test enemies: training dummies, a boss dummy and simple bandits that chase and hit players. Spawn points are
+-- found by CollectionService tag (TrainingDummySpawn, BossDummySpawn, BanditSpawn, BanditCamp). One AI loop.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+
+local Combat = require(script.Parent.Combat)
+
+local Core = Combat.Core
+
+type Kind = "Dummy" | "Boss" | "Bandit"
+type Enemy = { model: Model, kind: Kind, home: CFrame, nextAttack: number, lastHurt: number, lastHealth: number }
+
+local Enemies = {}
+
+local AI_TICK = 0.2
+local RESPAWN_TIME = 8
+local DUMMY_REGEN_DELAY = 4
+local BANDIT_SIGHT = 60
+local BANDIT_LEASH = 90
+local BANDIT_REACH = 5
+local BANDIT_DAMAGE = 30
+local BANDIT_ATTACK_TIME = 1.5
+local BANDITS_PER_CAMP = 3
+local MAX_ENEMIES = 40
+
+local SETTINGS: { [Kind]: { health: number, speed: number, name: string, skin: Color3, shirt: Color3, pants: Color3 } } =
+	{
+		Dummy = {
+			health = 5000,
+			speed = 0,
+			name = "Training Dummy",
+			skin = Color3.fromRGB(196, 160, 110),
+			shirt = Color3.fromRGB(150, 115, 75),
+			pants = Color3.fromRGB(120, 90, 60),
+		},
+		Boss = {
+			health = 20000,
+			speed = 0,
+			name = "Boss Dummy",
+			skin = Color3.fromRGB(90, 80, 100),
+			shirt = Color3.fromRGB(70, 40, 90),
+			pants = Color3.fromRGB(40, 30, 50),
+		},
+		Bandit = {
+			health = 300,
+			speed = 14,
+			name = "Bandit",
+			skin = Color3.fromRGB(215, 170, 130),
+			shirt = Color3.fromRGB(110, 40, 35),
+			pants = Color3.fromRGB(55, 45, 40),
+		},
+	}
+
+local enemies: { Enemy } = {}
+
+local function build(kind: Kind, at: CFrame): Model?
+	local settings = SETTINGS[kind]
+	local description = Instance.new("HumanoidDescription")
+	description.HeadColor = settings.skin
+	description.LeftArmColor = settings.shirt
+	description.RightArmColor = settings.shirt
+	description.TorsoColor = settings.shirt
+	description.LeftLegColor = settings.pants
+	description.RightLegColor = settings.pants
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+	end)
+	if not ok or model == nil then
+		warn(`[Enemies] could not build {kind}: {model}`)
+		return nil
+	end
+	model.Name = settings.name
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+	humanoid.MaxHealth = settings.health
+	humanoid.Health = settings.health
+	humanoid.WalkSpeed = settings.speed
+	humanoid.DisplayName = settings.name
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
+	humanoid.BreakJointsOnDeath = false
+	model:SetAttribute("BaseSpeed", settings.speed)
+	model:SetAttribute("Statuses", "")
+	model:SetAttribute("Stagger", 0)
+	model:SetAttribute("Shield", 0)
+	if kind == "Boss" then
+		model:SetAttribute("IsBoss", true)
+		model:ScaleTo(1.6)
+	end
+	model:PivotTo(at + Vector3.new(0, 4, 0))
+	CollectionService:AddTag(model, "Enemy")
+	model.Parent = Core.enemyFolder
+	local root = Core.root(model)
+	if root then
+		root:SetNetworkOwner(nil)
+	end
+	return model
+end
+
+local function spawnEnemy(kind: Kind, at: CFrame): boolean
+	if #enemies >= MAX_ENEMIES then
+		return false
+	end
+	local model = build(kind, at)
+	if model == nil then
+		return false
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local enemy: Enemy =
+		{ model = model, kind = kind, home = at, nextAttack = 0, lastHurt = 0, lastHealth = humanoid.Health }
+	table.insert(enemies, enemy)
+	humanoid.Died:Once(function()
+		task.wait(RESPAWN_TIME)
+		local index = table.find(enemies, enemy)
+		if index then
+			table.remove(enemies, index)
+		end
+		model:Destroy()
+		while not spawnEnemy(kind, at) do
+			task.wait(RESPAWN_TIME)
+		end
+	end)
+	return true
+end
+
+local function nearestTarget(enemy: Enemy, position: Vector3): (Model?, Vector3?)
+	local decoy = Combat.decoyNear(position, 30)
+	if decoy then
+		return nil, decoy.Position
+	end
+	local best, bestDistance = nil, BANDIT_SIGHT
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = Core.root(character)
+		if character and root and Core.alive(character) and not Combat.isHidden(character) then
+			local distance = (root.Position - position).Magnitude
+			if distance < bestDistance and (root.Position - enemy.home.Position).Magnitude < BANDIT_LEASH then
+				best, bestDistance = character, distance
+			end
+		end
+	end
+	local bestRoot = Core.root(best)
+	return best, if bestRoot then bestRoot.Position else nil
+end
+
+local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now: number)
+	if not Combat.canAct(enemy.model) or Combat.isDisrupted(enemy.model) then
+		humanoid:MoveTo(root.Position)
+		return
+	end
+	local target, targetPosition = nearestTarget(enemy, root.Position)
+	if targetPosition == nil then
+		if (root.Position - enemy.home.Position).Magnitude > 6 then
+			humanoid:MoveTo(enemy.home.Position)
+		end
+		return
+	end
+	local distance = (targetPosition - root.Position).Magnitude
+	if distance > BANDIT_REACH - 1 then
+		humanoid:MoveTo(targetPosition)
+	end
+	if target and distance <= BANDIT_REACH and now >= enemy.nextAttack then
+		enemy.nextAttack = now + BANDIT_ATTACK_TIME
+		Core.fx({
+			kind = "Slash",
+			origin = root.Position,
+			direction = (targetPosition - root.Position).Unit,
+			range = BANDIT_REACH,
+			color = Color3.fromRGB(255, 80, 80),
+		})
+		local miss = if Combat.Status.has(enemy.model, "Disoriented") then 0.1 else 0
+		if math.random() >= miss then
+			Combat.enemyHit(enemy.model, target, BANDIT_DAMAGE)
+		end
+	end
+end
+
+local function think(now: number)
+	for _, enemy in enemies do
+		local humanoid = Core.humanoid(enemy.model)
+		local root = Core.root(enemy.model)
+		if humanoid == nil or root == nil or humanoid.Health <= 0 then
+			continue
+		end
+		if humanoid.Health < enemy.lastHealth then
+			enemy.lastHurt = now
+		end
+		enemy.lastHealth = humanoid.Health
+		if enemy.kind == "Bandit" then
+			banditThink(enemy, humanoid, root, now)
+		elseif now - enemy.lastHurt > DUMMY_REGEN_DELAY then
+			if humanoid.Health < humanoid.MaxHealth then
+				humanoid.Health = humanoid.MaxHealth
+				enemy.lastHealth = humanoid.MaxHealth
+			end
+			if (root.Position - enemy.home.Position).Magnitude > 4 then
+				enemy.model:PivotTo(enemy.home + Vector3.new(0, 4, 0))
+			end
+		end
+	end
+end
+
+local function spawnFromTag(tag: string, kind: Kind)
+	local function onTagged(instance: Instance)
+		if not instance:IsA("BasePart") then
+			return
+		end
+		if tag == "BanditCamp" then
+			local radius = instance:GetAttribute("Radius")
+			local spread = math.min(if type(radius) == "number" then radius * 0.4 else 12, 20)
+			for index = 1, BANDITS_PER_CAMP do
+				local angle = index / BANDITS_PER_CAMP * math.pi * 2
+				spawnEnemy(kind, instance.CFrame + Vector3.new(math.cos(angle) * spread, 0, math.sin(angle) * spread))
+			end
+		else
+			spawnEnemy(kind, instance.CFrame)
+		end
+	end
+	for _, instance in CollectionService:GetTagged(tag) do
+		task.spawn(onTagged, instance)
+	end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(onTagged)
+end
+
+function Enemies.start()
+	spawnFromTag("TrainingDummySpawn", "Dummy")
+	spawnFromTag("BossDummySpawn", "Boss")
+	spawnFromTag("BanditSpawn", "Bandit")
+	spawnFromTag("BanditCamp", "Bandit")
+	task.spawn(function()
+		while true do
+			task.wait(AI_TICK)
+			think(os.clock())
+		end
+	end)
+end
+
+return Enemies
