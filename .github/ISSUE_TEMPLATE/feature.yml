@@ -1,0 +1,38 @@
+name: Feature
+description: A new system or a change to one (one issue per task, assigned to whoever builds it)
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Add an `area:` label and assign yourself. Only the assignee edits this system's files.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What the player gets
+      description: One or two sentences, from the player's side.
+    validations:
+      required: true
+  - type: textarea
+    id: server
+    attributes:
+      label: Server rules
+      description: What the server decides and validates (remotes and their checks, numbers, ownership). How would a cheater abuse it?
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System folder
+      description: e.g. src/server/Systems/Pets and src/client/Systems/Pets
+  - type: textarea
+    id: world
+    attributes:
+      label: Shared place changes
+      description: Parts, tags or terrain needed in Test, and who builds them. "None" if nothing.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How we check it works in a playtest from a cold join.
+    validations:
+      required: true
