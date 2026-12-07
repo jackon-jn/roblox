@@ -1,0 +1,73 @@
+{
+  "evergreen": "1.0",
+  "name": "roblox-agent-studio",
+  "kind": "skill",
+  "main": "SKILL.md",
+  "files": {
+    "research": "RESEARCH.md",
+    "changelog": "CHANGELOG.md",
+    "learnings": "LEARNINGS.md",
+    "tests": "TESTS.md"
+  },
+  "protocol": "plugin",
+  "source": null,
+  "topic": "Connecting AI agents to Roblox Studio through its built-in MCP server: Roblox official agent plugin, manual stdio entries, tool list, playtest loop, sandbox and connection pitfalls, community servers",
+  "tier": "fast",
+  "interval_days": 6.22,
+  "last_checked": "2026-11-15",
+  "next_due": "2026-11-21",
+  "verify_at_use": false,
+  "volatile_claims": [],
+  "contradiction": null,
+  "events": [],
+  "streak": {
+    "quiet": 0,
+    "pinned_min": 0,
+    "pinned_max": 0,
+    "vau_quiet": 0
+  },
+  "history": [
+    {
+      "date": "2026-10-10",
+      "m": null,
+      "interval_after": 14,
+      "note": "created"
+    },
+    {
+      "date": "2026-10-11",
+      "m": 0.6,
+      "interval_after": 14,
+      "note": "execute_luau sandbox rolled back by staff 2026-10-02; contradiction settled"
+    },
+    {
+      "date": "2026-10-30",
+      "m": 0.4,
+      "interval_after": 9.33,
+      "note": "StudioMCP 401 token enforcement bug (DevForum 4960526) added; cost: searches 3 · fetches 1 · tool calls 12"
+    },
+    {
+      "date": "2026-11-15",
+      "m": 0.4,
+      "interval_after": 6.22,
+      "note": "open_cloud_invoke + permission levels + 3 Roblox skills (R-20261115-1); cost: searches ~3 · fetches ~1 · tool calls ~6"
+    }
+  ],
+  "counts": {
+    "learnings": 5,
+    "changes": 5,
+    "research": 10,
+    "tests": 4
+  },
+  "consolidate_every": 25,
+  "tests": {
+    "last_run": "2026-10-11T18:00",
+    "harness": "evergreen-tester subagents",
+    "env": "dev-machine, no Studio",
+    "cases": 2,
+    "passed": 2,
+    "failed": 0,
+    "failing": [],
+    "last_failure": null,
+    "research_after_days": null
+  }
+}

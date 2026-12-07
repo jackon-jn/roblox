@@ -1,0 +1,32 @@
+# Project place file
+/Roblox.rbxlx
+
+# Roblox Studio lock files
+/*.rbxlx.lock
+/*.rbxl.lock
+
+sourcemap.json
+
+# Local tool files
+globalTypes.d.luau
+.claude/settings.local.json
+
+# Blender backup files
+*.blend1
+.DS_Store
+
+# secrets
+.env
+.env.*
+
+# Python caches
+__pycache__/
+
+# Claude Code and secrets (2026-11-27)
+*.rbxl
+*.rbxlx
+*.blend@
+CLAUDE.local.md
+!.env.example
+*.pem
+*.key
