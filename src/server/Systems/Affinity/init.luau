@@ -250,7 +250,7 @@ local provider: Provider = {
 		if root then
 			for other, otherState in runtimes do
 				local otherRoot = Core.root(other.Character)
-				if otherRoot then
+				if other ~= player and otherRoot and Core.alive(other.Character) then
 					for _, effect in otherState.effects do
 						if
 							effect.p == "AllyAura"
@@ -463,6 +463,9 @@ local function activate(player: Player, id: string)
 end
 
 local function onEquip(player: Player, id: string)
+	if not Core.alive(player.Character) then
+		return
+	end
 	if Combat.inCombat(player) then
 		Core.notice(player, "You can't change affinity in combat")
 		return

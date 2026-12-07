@@ -1,6 +1,7 @@
 --!strict
 -- Avatar system: players never use their own avatar. On first ever join they pick a boy or girl default human
 -- (saved); every spawn uses that body plus the look of their active affinity, built from welded parts.
+-- Changing affinity re-dresses the living character in place (no respawn, no free heal).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +18,9 @@ local Avatar = {}
 
 local OUTFITS = { Boy = 131929496, Girl = 131929497 }
 local RESPAWN_DELAY = 3
+local SPAWN_ATTEMPTS = 4
+-- Test build: players may switch body later from the Test panel. Turn off for release (first choice is final).
+local TEST_MODE = true
 local FETCH_ATTEMPTS = 3
 local SHIRT_PARTS = { "UpperTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm" }
 local PANTS_PARTS =
@@ -26,7 +30,7 @@ local SKIN_PARTS = { "Head", "LeftHand", "RightHand" }
 local baseDescriptions: { [string]: HumanoidDescription } = {}
 local spawning: { [Player]: boolean } = {}
 
-local function fetchDescription(body: string): HumanoidDescription
+local function fetchDescription(body: string): HumanoidDescription?
 	for attempt = 1, FETCH_ATTEMPTS do
 		local ok, result = pcall(function()
 			return Players:GetHumanoidDescriptionFromOutfitIdAsync(OUTFITS[body])
@@ -37,14 +41,15 @@ local function fetchDescription(body: string): HumanoidDescription
 		warn(`[Avatar] outfit for {body} failed (attempt {attempt}): {result}`)
 		task.wait(attempt)
 	end
-	return Instance.new("HumanoidDescription")
+	return nil
 end
 
 local function descriptionFor(body: string): HumanoidDescription
-	local cached = baseDescriptions[body]
-	local base: HumanoidDescription = if cached then cached else fetchDescription(body)
-	baseDescriptions[body] = base
-	local description = base:Clone()
+	local fetched: HumanoidDescription? = baseDescriptions[body] or fetchDescription(body)
+	if fetched then
+		baseDescriptions[body] = fetched
+	end
+	local description = if fetched then fetched:Clone() else Instance.new("HumanoidDescription")
 	local look = Looks.bodies[body]
 	if look and look.skin then
 		description.HeadColor = look.skin
@@ -120,9 +125,13 @@ local function dress(player: Player, character: Model)
 		end
 	end
 
+	local old = character:FindFirstChild("AffinityLook")
+	if old then
+		old:Destroy()
+	end
 	local folder = Instance.new("Model")
 	folder.Name = "AffinityLook"
-	local skin, shirt, pants, eyes, transparency = nil, nil, nil, nil, nil
+	local skin, shirt, pants, eyes, transparency = nil, nil, nil, nil, 0
 	for _, look in layers do
 		for _, piece in look.pieces do
 			weldPiece(character, folder, piece, piece.offset)
@@ -145,7 +154,7 @@ local function dress(player: Player, character: Model)
 	if pants then
 		paint(character, PANTS_PARTS, pants)
 	end
-	if transparency then
+	do
 		for _, part in character:GetChildren() do
 			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
 				part.Transparency = transparency
@@ -173,13 +182,20 @@ local function spawnCharacter(player: Player, keepPivot: CFrame?)
 		return
 	end
 	spawning[player] = true
-	local description = descriptionFor(body)
-	local ok, err = pcall(function()
-		player:LoadCharacterWithHumanoidDescriptionAsync(description)
-	end)
+	local loaded = false
+	for attempt = 1, SPAWN_ATTEMPTS do
+		local ok, err = pcall(function()
+			player:LoadCharacterWithHumanoidDescriptionAsync(descriptionFor(body))
+		end)
+		if ok or player.Parent ~= Players then
+			loaded = ok
+			break
+		end
+		warn(`[Avatar] spawn failed for {player.Name} (attempt {attempt}): {err}`)
+		task.wait(attempt * 2)
+	end
 	spawning[player] = nil
-	if not ok then
-		warn(`[Avatar] spawn failed for {player.Name}: {err}`)
+	if not loaded then
 		return
 	end
 	local character = player.Character
@@ -216,19 +232,25 @@ local function onPlayerAdded(player: Player)
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if character and humanoid and humanoid.Health > 0 then
-			spawnCharacter(player, character:GetPivot())
+			dress(player, character)
 		end
 	end)
 end
 
 local function onChooseBody(player: Player, body: string)
 	local data = PlayerData.get(player)
-	if data == nil or data.Avatar.Body ~= "" then
+	if data == nil or data.Avatar.Body == body then
 		return
+	end
+	local character = player.Character
+	if data.Avatar.Body ~= "" then
+		if not TEST_MODE or player:GetAttribute("InCombat") == true then
+			return
+		end
 	end
 	data.Avatar.Body = body
 	player:SetAttribute("Body", body)
-	spawnCharacter(player, nil)
+	spawnCharacter(player, if character then character:GetPivot() else nil)
 end
 
 function Avatar.start()

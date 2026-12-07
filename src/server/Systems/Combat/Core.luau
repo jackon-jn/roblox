@@ -34,6 +34,7 @@ export type ModelState = {
 	speedBoost: number,
 	speedBoostUntil: number,
 	dodgeUntil: number,
+	nextDot: number,
 	lastAttacker: Player?,
 }
 
@@ -48,6 +49,7 @@ export type Hit = {
 	techniqueId: string?,
 	crit: boolean?,
 	position: Vector3?,
+	bonus: number?,
 }
 
 export type Stats = {
@@ -185,6 +187,7 @@ function Core.state(model: Model): ModelState
 		speedBoost = 0,
 		speedBoostUntil = 0,
 		dodgeUntil = 0,
+		nextDot = 0,
 		lastAttacker = nil,
 	}
 	Core.states[model] = created
@@ -394,18 +397,19 @@ function Core.damage(target: Model, hit: Hit): number
 	local amount = hit.flat or (hit.coef or 0) * Core.power(source)
 
 	if source and (hit.kind == "Direct" or hit.kind == "Basic" or hit.kind == "Summon") then
-		local bonus = math.clamp(Core.provider.outgoing(source, target, hit), -0.5, Core.MAX_OUTGOING_BONUS)
+		local bonus =
+			math.clamp((hit.bonus or 0) + Core.provider.outgoing(source, target, hit), -0.5, Core.MAX_OUTGOING_BONUS)
 		amount *= 1 + bonus
 		if hit.kind ~= "Summon" and math.random() < Core.BASE_CRIT + Core.statsOf(source).crit then
 			amount *= Core.CRIT_MULT
 			hit.crit = true
 		end
 	end
-	if source and hit.kind == "Reaction" then
-		amount = reactionAllowance(state, source, amount)
-	end
 	if state.statuses.Fractured then
 		amount *= 1.1
+	end
+	if source and hit.kind == "Reaction" then
+		amount = reactionAllowance(state, source, amount)
 	end
 
 	local targetPlayer = Players:GetPlayerFromCharacter(target)

@@ -16,8 +16,6 @@ local MAX_SPEED_BONUS = 0.25
 local ENEMY_BASE_SPEED = 14
 local DEBUFF_KINDS = { Dot = true, Slow = true, Root = true, Mark = true, Stagger = true, Lift = true, Control = true }
 
-local nextDot: { [Model]: number } = {}
-
 --[[
 	Rebuilds the replicated status list of a model.
 ]]
@@ -189,7 +187,8 @@ end
 ]]
 function Status.shove(target: Model, displacement: Vector3)
 	local root = Core.root(target)
-	if root == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) or displacement.Magnitude < 0.1 then
+	local magnitude = displacement.Magnitude
+	if root == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) or not (magnitude >= 0.1) then
 		return
 	end
 	local duration = 0.2
@@ -252,8 +251,8 @@ local function tickModel(target: Model, state: Core.ModelState, now: number)
 	end
 	Core.expireShield(target, state)
 
-	if (nextDot[target] or 0) <= now then
-		nextDot[target] = now + 1
+	if state.nextDot <= now then
+		state.nextDot = now + 1
 		for id, record in state.statuses do
 			local data = StatusData.byId[id]
 			if data and data.dot then
@@ -292,7 +291,6 @@ function Status.start()
 		for target, state in Core.states do
 			if target.Parent == nil then
 				Core.states[target] = nil
-				nextDot[target] = nil
 			else
 				tickModel(target, state, now)
 			end

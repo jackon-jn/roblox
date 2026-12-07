@@ -51,12 +51,12 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?): number
 	local player = cast.player
 	local damaging = not options.nonDamaging
 	local coef = cast.coef * (coefScale or 1)
-
+	local bonus = 0
 	if options.bonusVs and Status.has(target, options.bonusVs.status) then
-		coef *= options.bonusVs.mult
+		bonus += options.bonusVs.mult - 1
 	end
 	if options.rearBonus and fromBehind(target, cast.origin) then
-		coef *= 1 + options.rearBonus
+		bonus += options.rearBonus
 	end
 
 	local reaction, reactionStatus = nil, nil
@@ -74,6 +74,7 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?): number
 			castId = cast.id,
 			techniqueId = cast.technique.id,
 			position = cast.origin,
+			bonus = bonus,
 		})
 	end
 
@@ -95,7 +96,7 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?): number
 			Status.shove(target, direction * options.push)
 		end
 		if options.pull then
-			Status.shove(target, -direction * math.min(options.pull, away.Magnitude - 2))
+			Status.shove(target, -direction * math.clamp(away.Magnitude - 2, 0, options.pull))
 		end
 	end
 	if options.lift then

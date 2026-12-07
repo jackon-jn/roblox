@@ -14,7 +14,18 @@ local Hit = require(script.Parent.Hit)
 local ReactionEngine = require(script.Parent.ReactionEngine)
 local Status = require(script.Parent.Status)
 
-export type Kind = "Field" | "Cloud" | "Trap" | "Wall" | "Summon" | "Decoy" | "Gate" | "Anchor" | "Lane" | "Mud"
+export type Kind =
+	"Field"
+	| "Trail"
+	| "Cloud"
+	| "Trap"
+	| "Wall"
+	| "Summon"
+	| "Decoy"
+	| "Gate"
+	| "Anchor"
+	| "Lane"
+	| "Mud"
 
 export type Entity = {
 	kind: Kind,
@@ -182,7 +193,7 @@ local function reactionPopup(position: Vector3, name: string)
 	Core.popup(position + Vector3.new(0, 3, 0), name, REACTION_COLOR)
 end
 
-function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life: number)
+function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life: number, kind: Kind?)
 	local options = cast.options
 	local transparency = if options.cloud then 0.45 else 0.65
 	local part = disc(position, radius, domainColor(cast.domain), transparency)
@@ -192,7 +203,7 @@ function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life:
 		part.CFrame = CFrame.new(position + Vector3.new(0, radius * 0.3, 0))
 		part.Material = Enum.Material.ForceField
 	end
-	local entity = newEntity("Field", cast.player, part, life, cast.domain, radius)
+	local entity = newEntity(kind or "Field", cast.player, part, life, cast.domain, radius)
 	entity.cast = cast
 	entity.living = options.living == true
 	entity.cloud = options.cloud == true
@@ -624,7 +635,7 @@ local function update(now: number)
 			continue
 		end
 		entity.nextTick = now + 1
-		if kind == "Field" then
+		if kind == "Field" or kind == "Trail" then
 			fieldAct(entity, now)
 		elseif kind == "Cloud" and entity.domain == "Water" then
 			for _, enemy in enemiesIn(entity.part.Position, entity.radius) do

@@ -18,7 +18,7 @@ local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 
 type Runtime = {
 	loadout: { string },
-	cooldowns: { [number]: number },
+	cooldowns: { [string]: number },
 	castLock: number,
 	basicReady: number,
 	dodgeReady: number,
@@ -142,7 +142,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		end
 	end
 	local now = os.clock()
-	if (state.cooldowns[slot] or 0) > now or state.castLock > now then
+	if (state.cooldowns[technique.id] or 0) > now or state.castLock > now then
 		return
 	end
 	local frame = Frames.byId[technique.frame]
@@ -158,7 +158,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	local refund = math.clamp(Core.provider.onCast(player, technique.id), 0, 0.5)
 	local reduction = math.min(stats.cooldown + refund, 1 - COOLDOWN_FLOOR)
 	local cooldown = math.max(frame.cooldown * (1 - reduction), 1)
-	state.cooldowns[slot] = now + cooldown
+	state.cooldowns[technique.id] = now + cooldown
 	Net.fire("Combat.Cooldown", player, slot, cooldown)
 
 	local haste = numberAttribute(character, "HasteUntil") > workspace:GetServerTimeNow()
@@ -205,7 +205,7 @@ local function onDodge(player: Player, direction: Vector3)
 	local character, root = liveCharacter(player)
 	local state = runtime(player)
 	local now = os.clock()
-	if character == nil or root == nil or state.dodgeReady > now then
+	if character == nil or root == nil or state.dodgeReady > now or not Core.canAct(character) then
 		return
 	end
 	local stamina = numberAttribute(character, "Stamina")
@@ -231,7 +231,10 @@ local function onSetSlot(player: Player, slot: number, techniqueId: string)
 		end
 	end
 	state.loadout[slot] = techniqueId
-	state.cooldowns[slot] = nil
+	local remaining = (state.cooldowns[techniqueId] or 0) - os.clock()
+	if remaining > 0 then
+		Net.fire("Combat.Cooldown", player, slot, remaining)
+	end
 	local data = PlayerData.get(player)
 	if data then
 		data.Abilities.Loadout[slot] = techniqueId
@@ -302,9 +305,7 @@ local function setupCharacter(player: Player, character: Model)
 	character:SetAttribute("Stagger", 0)
 	character:SetAttribute("Statuses", "")
 	Core.state(character)
-	local state = runtime(player)
-	state.cooldowns = {}
-	state.castLock = 0
+	runtime(player).castLock = 0
 	humanoid.Died:Once(function()
 		Entities.clearOwner(player)
 		FrameRunner.clear(character)

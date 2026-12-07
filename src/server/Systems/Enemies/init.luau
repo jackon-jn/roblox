@@ -65,7 +65,7 @@ local function build(kind: Kind, at: CFrame): Model?
 	description.LeftLegColor = settings.pants
 	description.RightLegColor = settings.pants
 	local ok, model = pcall(function()
-		return Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
+		return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
 	end)
 	if not ok or model == nil then
 		warn(`[Enemies] could not build {kind}: {model}`)
@@ -97,13 +97,13 @@ local function build(kind: Kind, at: CFrame): Model?
 	return model
 end
 
-local function spawnEnemy(kind: Kind, at: CFrame)
+local function spawnEnemy(kind: Kind, at: CFrame): boolean
 	if #enemies >= MAX_ENEMIES then
-		return
+		return false
 	end
 	local model = build(kind, at)
 	if model == nil then
-		return
+		return false
 	end
 	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
 	local enemy: Enemy =
@@ -116,8 +116,11 @@ local function spawnEnemy(kind: Kind, at: CFrame)
 			table.remove(enemies, index)
 		end
 		model:Destroy()
-		spawnEnemy(kind, at)
+		while not spawnEnemy(kind, at) do
+			task.wait(RESPAWN_TIME)
+		end
 	end)
+	return true
 end
 
 local function nearestTarget(enemy: Enemy, position: Vector3): (Model?, Vector3?)
@@ -185,9 +188,14 @@ local function think(now: number)
 		enemy.lastHealth = humanoid.Health
 		if enemy.kind == "Bandit" then
 			banditThink(enemy, humanoid, root, now)
-		elseif now - enemy.lastHurt > DUMMY_REGEN_DELAY and humanoid.Health < humanoid.MaxHealth then
-			humanoid.Health = humanoid.MaxHealth
-			enemy.lastHealth = humanoid.MaxHealth
+		elseif now - enemy.lastHurt > DUMMY_REGEN_DELAY then
+			if humanoid.Health < humanoid.MaxHealth then
+				humanoid.Health = humanoid.MaxHealth
+				enemy.lastHealth = humanoid.MaxHealth
+			end
+			if (root.Position - enemy.home.Position).Magnitude > 4 then
+				enemy.model:PivotTo(enemy.home + Vector3.new(0, 4, 0))
+			end
 		end
 	end
 end

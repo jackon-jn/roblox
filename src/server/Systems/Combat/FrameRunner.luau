@@ -22,7 +22,7 @@ local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
 overlap.FilterDescendantsInstances = { Core.enemyFolder }
 
-local guards: { [Model]: { expiry: number, cast: Hit.Cast } } = {}
+local guards: { [Model]: { expiry: number, cast: Hit.Cast } } = setmetatable({}, { __mode = "k" }) :: any
 
 local function colorOf(cast: Hit.Cast): Color3
 	return Domains.byId[cast.domain].color
@@ -182,7 +182,7 @@ local function dash(cast: Hit.Cast, character: Model, root: BasePart, aim: Vecto
 			local trailCast = table.clone(cast)
 			trailCast.coef = cast.coef * 0.5
 			for step = 1, 3 do
-				Entities.field(trailCast, start + direction * (frame.range * step / 3), 2.5, 2)
+				Entities.field(trailCast, start + direction * (frame.range * step / 3), 2.5, 2, "Trail")
 			end
 		end
 	end
@@ -310,7 +310,11 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3)
 			end
 		end
 		if options.delayed then
-			task.delay(options.delayed, burst, cast, point, frame.radius)
+			task.delay(options.delayed, function()
+				if cast.player.Parent and Core.alive(character) then
+					burst(cast, point, frame.radius)
+				end
+			end)
 		else
 			burst(cast, point, frame.radius)
 		end
