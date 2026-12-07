@@ -1,37 +1,70 @@
 --!strict
 -- Dresses the server's persistent combat parts (fields, storms, cages, domes, traps, walls, summons, gates ...
--- in workspace.CombatEntities) with a low-rate look: the part's EntityKind gives the shape and its domain the
--- material. Each one gets an invisible local twin under the camera that follows it and carries the emitters;
--- on the server part only LocalTransparencyModifier is written, which stays on this client (a plain plate under
--- a storm or an aura is made fainter; a hidden trap is made fainter for everyone but its owner).
+-- in workspace.CombatEntities): the part's EntityKind gives the shape and its domain the material. Each one gets
+-- a local twin under the camera that follows it and carries the look: emitters (a rune seal or a soft pool on the
+-- ground, flames, haze), and for a summon a small figure built from a few local parts. The server's plain neon
+-- plate or block is made nearly invisible on this client. On the server part only LocalTransparencyModifier is
+-- written, which stays on this client (a hidden trap is made fainter for everyone but its owner).
+-- The emitters run on their own Rate: they are decoration, so the engine may thin them out on a weak phone.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
+local Figures = require(script.Parent.Figures)
 local Kits = require(script.Parent.Kits)
 local Pool = require(script.Parent.Pool)
+local T = require(script.Parent.Textures)
 
 local EntityFx = {}
 
 local FOLDER_NAME = "CombatEntities"
 local MAX_DRESSED = 24
+local MAX_ALIVE = 40 -- particles alive on one entity
+local RICH = if UserInputService.TouchEnabled then 1 else 2.2 -- PC draws this many times the phone's particles
+local ORBIT_SPEED = 3 -- radians per second
+local SUMMON_NOTE = 3 -- seconds a noted summon cast waits for its part
 
 -- at: where the particles appear. nil = anywhere inside the part, "point" = its centre, "surface" = on the
--- shell of a ball.
-type Layer = { spec: Kits.Spec, rate: number, scale: number, at: ("point" | "surface")? }
+-- shell of a ball, "rim" = on the edge of a disc.
+type Layer = { spec: Kits.Spec, rate: number, scale: number, at: ("point" | "surface" | "rim")? }
 
-type Feed = { emitter: ParticleEmitter, rate: number, carry: number }
--- shell: it emits from its skin, so the twin keeps the part's full size. pad: studs added round the part.
-type Twin = { part: Part, feeds: { Feed }, shell: boolean, pad: Vector3 }
+type Twin = {
+	part: Part,
+	kind: string,
+	flat: boolean, -- the part is a disc lying on the ground: the twin stands upright on it
+	shell: boolean, -- it emits from its skin, so the twin keeps the part's full size
+	pad: Vector3, -- studs added round the part
+	rim: { Attachment }, -- these jump round the disc's edge
+	figure: Figures.Figure?, -- a summon's body
+	owner: number?, -- orbit stones: whose they are
+}
 
 -- Cage ice is Glass, which hides particles behind it: its sparkle and mist sit just outside the pane.
 local SEGMENT_PAD = Vector3.new(1, 1.5, 2.5)
--- These kinds are carried by their particles: the server's plain neon plate under them is made fainter.
-local FAINT_PLATE = { Aura = 0.6, Storm = 0.6, Cage = 0.4 }
+-- The look is carried by the twin: the server's plain plate under it is made this much fainter (1 = hidden).
+local FAINT_PLATE: { [string]: number } = {
+	Field = 0.9,
+	Trail = 0.9,
+	HazardLine = 0.93,
+	Aura = 0.93,
+	Storm = 0.9,
+	Cage = 0.85,
+	Regrowth = 0.85,
+	Mud = 0.7,
+	Lane = 0.7,
+	Cloud = 0.6,
+	Summon = 1,
+	OrbitStone = 1,
+}
+local LIQUID = { Water = true, Poison = true, Blood = true }
 
 local dressed: { [BasePart]: Twin } = {}
 local dressedCount = 0
+local orbits: { [number]: { BasePart } } = {} -- the orbit stones each player has left, by UserId
+local summonNotes: { [number]: { kind: string, at: number } } = {}
 
 local domainByColor: { [string]: string } = {}
 for _, domain in Domains.list do
@@ -48,85 +81,153 @@ local function domainOf(part: BasePart, kind: string): string
 	return domainByColor[part.Color:ToHex()] or (if kind == "Decoy" then "Illusion" else "Basic")
 end
 
-local function layersFor(kind: string, kit: Kits.Kit, radius: number): { Layer }
+local function layersFor(kind: string, kit: Kits.Kit, radius: number, domain: string): { Layer }
 	local shared = Kits.shared
 	local area = math.clamp(radius / 5, 0.6, 1.6)
-	if kind == "Storm" then -- a spinning funnel over the disc
+	if kind == "Storm" then -- a spinning funnel over the disc, walled by streaks that shoot up from its rim
 		return {
-			{ spec = shared.funnel, rate = 9, scale = area, at = "point" },
-			{ spec = kit.bits, rate = 8, scale = 0.9 },
-			{ spec = kit.haze, rate = 3, scale = area },
+			{ spec = shared.funnel, rate = 10, scale = area, at = "point" },
+			{ spec = shared.updraft, rate = 12, scale = area, at = "rim" },
+			{ spec = kit.bits, rate = 6, scale = 0.9 },
 		}
-	elseif kind == "Aura" then -- the domain's material burning around the caster, inside a ring
+	elseif kind == "Aura" then -- a ring of the domain's material burning round the caster, on a rune seal
 		return {
-			{ spec = kit.core, rate = 26, scale = 1.3 },
-			{ spec = kit.bits, rate = 10, scale = 0.8 },
-			{ spec = shared.beat, rate = 3, scale = radius, at = "point" },
+			{ spec = shared.seal, rate = 1.25, scale = radius, at = "point" },
+			{ spec = kit.core, rate = 16, scale = 1.5, at = "rim" },
+			{ spec = kit.bits, rate = 5, scale = 0.8 },
 		}
 	elseif kind == "HazardLine" then -- a wall of the domain's material along the line
 		return {
-			{ spec = kit.core, rate = 30, scale = 1.25 },
-			{ spec = kit.bits, rate = 10, scale = 0.9 },
-			{ spec = kit.haze, rate = 3, scale = 1 },
+			{ spec = kit.core, rate = 14, scale = 1.7 },
+			{ spec = shared.blaze, rate = 5, scale = 1 },
+			{ spec = kit.bits, rate = 5, scale = 0.9 },
 		}
-	elseif kind == "Cage" then -- the chilled floor inside the ring: mist and glints
-		return { { spec = kit.haze, rate = 5, scale = area }, { spec = kit.bits, rate = 5, scale = 0.9 } }
+	elseif kind == "Cage" then -- the chilled floor inside the ring: a seal, mist and glints
+		return {
+			{ spec = shared.seal, rate = 1.25, scale = radius, at = "point" },
+			{ spec = kit.haze, rate = 3, scale = area },
+			{ spec = kit.bits, rate = 4, scale = 0.9 },
+		}
 	elseif kind == "Segment" then -- cage ice: 8 of these stand at once, so each one is cheap
-		return { { spec = kit.bits, rate = 3, scale = 0.9 }, { spec = kit.haze, rate = 1.5, scale = 0.7 } }
+		return { { spec = kit.bits, rate = 2, scale = 0.9 }, { spec = kit.haze, rate = 1, scale = 0.7 } }
 	elseif kind == "Node" then -- crackling sparks
 		return {
-			{ spec = Kits.byDomain.Lightning.core, rate = 5, scale = 0.7, at = "point" },
-			{ spec = kit.bits, rate = 8, scale = 0.6, at = "point" },
+			{ spec = Kits.byDomain.Lightning.core, rate = 4, scale = 0.7, at = "point" },
+			{ spec = kit.bits, rate = 5, scale = 0.6, at = "point" },
 		}
 	elseif kind == "Tripwire" then -- glints running along the wire
-		return { { spec = shared.sheen, rate = 9, scale = 0.7 }, { spec = kit.bits, rate = 3, scale = 0.4 } }
+		return { { spec = shared.sheen, rate = 6, scale = 0.7 }, { spec = kit.bits, rate = 2, scale = 0.4 } }
 	elseif kind == "Snare" then
 		return {
 			{ spec = shared.beat, rate = 1.5, scale = radius, at = "point" },
-			{ spec = kit.bits, rate = 4, scale = 0.6 },
+			{ spec = kit.bits, rate = 3, scale = 0.6 },
 		}
 	elseif kind == "Dome" then -- glints on the bubble's skin and a slow pulse inside it
 		return {
-			{ spec = Kits.byDomain.Light.bits, rate = 18, scale = 1.2, at = "surface" },
+			{ spec = Kits.byDomain.Light.bits, rate = 12, scale = 1.2, at = "surface" },
 			{ spec = shared.dome, rate = 1.5, scale = radius * 0.8, at = "point" },
 		}
 	elseif kind == "OrbitStone" then
 		return {
-			{ spec = shared.glow, rate = 14, scale = 1, at = "point" },
-			{ spec = kit.bits, rate = 3, scale = 0.5, at = "point" },
+			{ spec = shared.glow, rate = 10, scale = 1, at = "point" },
+			{ spec = kit.bits, rate = 2, scale = 0.5, at = "point" },
 		}
 	elseif kind == "Image" or kind == "Decoy" then -- a ghostly afterimage
-		return { { spec = shared.ghost, rate = 6, scale = 0.9 }, { spec = kit.bits, rate = 3, scale = 0.6 } }
+		return { { spec = shared.ghost, rate = 4, scale = 0.9 }, { spec = kit.bits, rate = 2, scale = 0.6 } }
 	elseif kind == "GrappleAnchor" then
 		return {
 			{ spec = shared.magnet, rate = 2.5, scale = 1, at = "point" },
-			{ spec = kit.bits, rate = 5, scale = 0.6, at = "point" },
+			{ spec = kit.bits, rate = 4, scale = 0.6, at = "point" },
 		}
-	elseif kind == "Regrowth" then -- a healing patch: soft glints rising inside a slow ring
+	elseif kind == "Regrowth" then -- a healing patch: soft glints rising from a rune seal
 		return {
-			{ spec = Kits.reaction.heal.spec, rate = 7, scale = 0.7 },
-			{ spec = kit.bits, rate = 5, scale = 0.7 },
-			{ spec = shared.beat, rate = 1.5, scale = radius, at = "point" },
+			{ spec = shared.seal, rate = 1.25, scale = radius, at = "point" },
+			{ spec = Kits.reaction.heal.spec, rate = 4, scale = 0.7 },
+			{ spec = kit.bits, rate = 3, scale = 0.7 },
 		}
 	elseif kind == "Mud" or kind == "Lane" then -- a slick surface
 		return {
-			{ spec = shared.sheen, rate = 7 * area, scale = 1 },
-			{ spec = kit.haze, rate = 3 * area, scale = area },
+			{ spec = shared.sheen, rate = 5 * area, scale = 1 },
+			{ spec = kit.haze, rate = 2 * area, scale = area },
 		}
-	elseif kind == "Field" or kind == "Cloud" or kind == "Trail" then
+	elseif kind == "Field" or kind == "Trail" then
+		-- a soft pool of the domain's colour; a liquid one is glossy (glints on its surface), any other hazy
 		return {
-			{ spec = kit.haze, rate = 6 * area, scale = area * 1.3 },
-			{ spec = kit.bits, rate = 7 * area, scale = 0.8 },
+			{ spec = shared.pool, rate = 1.25, scale = radius, at = "point" },
+			if LIQUID[domain]
+				then { spec = shared.sheen, rate = 5 * area, scale = 1.1 }
+				else { spec = kit.haze, rate = 3 * area, scale = area * 1.3 },
+			{ spec = if LIQUID[domain] then kit.core else kit.bits, rate = 4 * area, scale = 0.8 },
+		}
+	elseif kind == "Cloud" then
+		return {
+			{ spec = kit.haze, rate = 4 * area, scale = area * 1.3 },
+			{ spec = kit.bits, rate = 4 * area, scale = 0.8 },
 		}
 	elseif kind == "Trap" or kind == "Anchor" then
 		return { { spec = kit.bits, rate = 4, scale = 0.6 } }
 	elseif kind == "Wall" then
-		return { { spec = kit.bits, rate = 8, scale = 0.7 }, { spec = kit.haze, rate = 2, scale = 0.8 } }
+		return { { spec = kit.bits, rate = 5, scale = 0.7 }, { spec = kit.haze, rate = 1.5, scale = 0.8 } }
 	elseif kind == "Gate" then
-		return { { spec = shared.vortex, rate = 1.5, scale = radius }, { spec = kit.bits, rate = 5, scale = 0.7 } }
+		return { { spec = shared.vortex, rate = 1.5, scale = radius }, { spec = kit.bits, rate = 4, scale = 0.7 } }
 	end
-	-- summons and any kind added later
-	return { { spec = kit.core, rate = 4, scale = 0.6 }, { spec = kit.bits, rate = 5, scale = 0.6 } }
+	-- summons (the figure is the look) and any kind added later
+	return { { spec = kit.bits, rate = 3, scale = 0.6 } }
+end
+
+-- A seal or pool is one or two long-lived particles: PC gets no more of those, only more of the lively layers.
+local function rateOf(layer: Layer): number
+	return if layer.spec.locked then layer.rate else layer.rate * RICH
+end
+
+-- A wall of fire stands on a strip of light along its line (the one Beam an entity may have).
+local function groundStrip(twin: Part, part: BasePart, color: Color3)
+	local half = part.Size.X / 2
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	-- flat on the ground: a beam's width runs along its attachments' Y axis, here across the line
+	local low = -part.Size.Y / 2 + 0.1
+	a0.CFrame = CFrame.fromMatrix(Vector3.new(-half, low, 0), Vector3.yAxis, Vector3.zAxis)
+	a1.CFrame = CFrame.fromMatrix(Vector3.new(half, low, 0), Vector3.yAxis, Vector3.zAxis)
+	local beam = Instance.new("Beam")
+	beam.Attachment0, beam.Attachment1 = a0, a1
+	beam.FaceCamera = false
+	beam.Texture = T.ray
+	beam.TextureMode = Enum.TextureMode.Wrap
+	beam.TextureLength = 7
+	beam.TextureSpeed = 0.6
+	beam.Width0, beam.Width1 = part.Size.Z * 2.2, part.Size.Z * 2.2
+	beam.Color = ColorSequence.new(color)
+	beam.LightEmission = 0.6
+	beam.LightInfluence = 0
+	beam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.12, 0.25),
+		NumberSequenceKeypoint.new(0.88, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	a0.Parent, a1.Parent, beam.Parent = twin, twin, twin
+end
+
+-- Which body a summon gets. The server part only says block or ball, so the technique that was just cast by its
+-- owner (EntityFx.noteSummon) decides; without one (joined late), the shape and the domain do.
+local function figureKind(part: BasePart, domain: string): string
+	local owner = part:GetAttribute("OwnerId")
+	local note = if type(owner) == "number" then summonNotes[owner] else nil
+	local summon = if note and os.clock() - note.at < SUMMON_NOTE then note.kind else nil
+	if summon == nil then
+		local block = part:IsA("Part") and part.Shape == Enum.PartType.Block
+		summon = if block
+			then "Melee"
+			elseif domain == "Nature" then "Plant"
+			elseif domain == "Construct" then "Turret"
+			else "Ranged"
+	end
+	if summon == "Melee" then
+		return if domain == "Undead" then "Skeleton" else "Golem"
+	elseif summon == "Plant" or summon == "Turret" then
+		return summon
+	end
+	return "Drone"
 end
 
 local function undress(part: BasePart)
@@ -135,6 +236,11 @@ local function undress(part: BasePart)
 		dressed[part] = nil
 		dressedCount -= 1
 		twin.part:Destroy()
+		local stones = if twin.owner then orbits[twin.owner] else nil
+		local index = if stones then table.find(stones, part) else nil
+		if stones and index then
+			table.remove(stones, index)
+		end
 	end
 end
 
@@ -157,41 +263,86 @@ local function dress(part: Instance)
 	local twin = Pool.part("Entity" .. kind)
 	local domain = domainOf(part, kind)
 	twin:SetAttribute("Domain", domain)
-	local feeds: { Feed } = {}
-	for _, layer in layersFor(kind, Kits.byDomain[domain], radius) do
+	local layers = layersFor(kind, Kits.byDomain[domain], radius, domain)
+	local alive = 0
+	for _, layer in layers do
+		alive += rateOf(layer) * layer.spec.life[2]
+	end
+	local thin = math.min(1, MAX_ALIVE / alive)
+	local rim: { Attachment } = {}
+	for _, layer in layers do
 		local emitter = Pool.make(layer.spec, color, layer.scale)
-		-- a disc lies on its side (its X axis points up), so "up" for its particles is the Right face
-		emitter.EmissionDirection = if flat then Enum.NormalId.Right else Enum.NormalId.Top
-		if layer.at == "point" then
-			local centre = Instance.new("Attachment")
-			centre.Parent = twin
-			emitter.Parent = centre
+		emitter.Rate = rateOf(layer) * thin
+		if layer.at == "point" or layer.at == "rim" then
+			local anchor = Instance.new("Attachment")
+			anchor.Parent = twin
+			emitter.Parent = anchor
+			if layer.at == "rim" then
+				table.insert(rim, anchor)
+			end
 		else
 			local shell = layer.at == "surface"
-			emitter.Shape = if shell then Enum.ParticleEmitterShape.Sphere else Enum.ParticleEmitterShape.Box
+			emitter.Shape = if shell
+				then Enum.ParticleEmitterShape.Sphere
+				elseif flat then Enum.ParticleEmitterShape.Disc
+				else Enum.ParticleEmitterShape.Box
 			emitter.ShapeStyle = if shell
 				then Enum.ParticleEmitterShapeStyle.Surface
 				else Enum.ParticleEmitterShapeStyle.Volume
 			emitter.Parent = twin
 		end
-		table.insert(feeds, { emitter = emitter, rate = layer.rate, carry = 0 })
+		emitter.Enabled = true
 	end
-	part.LocalTransparencyModifier = FAINT_PLATE[kind] or 0
-	dressed[part] = {
+
+	local entry: Twin = {
 		part = twin,
-		feeds = feeds,
+		kind = kind,
+		flat = flat,
 		shell = kind == "Dome",
 		pad = if kind == "Segment" then SEGMENT_PAD else Vector3.zero,
+		rim = rim,
 	}
+	if kind == "HazardLine" then
+		groundStrip(twin, part, color)
+	elseif kind == "Summon" then
+		entry.figure = Figures.build(figureKind(part, domain), color, part.Size.Y / 2.4, twin)
+	elseif kind == "OrbitStone" then
+		-- the server's stone is hidden: this twin is the stone, and it circles its owner (see step)
+		twin.Shape = Enum.PartType.Ball
+		twin.Material = Enum.Material.Slate
+		twin.Color = color
+		twin.Transparency = 0
+		local owner = part:GetAttribute("OwnerId")
+		if type(owner) == "number" then
+			entry.owner = owner
+			local stones = orbits[owner] or {}
+			orbits[owner] = stones
+			table.insert(stones, part)
+		end
+	end
+	part.LocalTransparencyModifier = FAINT_PLATE[kind] or 0
+	dressed[part] = entry
 	dressedCount += 1
 end
 
---[[
-	Keeps every twin on its part (summons walk, clouds drift, fields grow) and feeds its emitters; call once
-	per frame. Fed by hand, not by Rate: the engine thins Rate out at low graphics quality until an aura is
-	a particle or two. The rates here are the whole budget (about 6 to 14 live particles per entity).
-]]
-function EntityFx.step(dt: number)
+-- An orbit stone's place: evenly spread with the others its owner has left, circling the owner's root.
+local function orbitCFrame(part: BasePart, owner: number): CFrame?
+	local player = Players:GetPlayerByUserId(owner)
+	local character = if player then player.Character else nil
+	local root = if character then character.PrimaryPart else nil
+	local stones = orbits[owner]
+	local index = if stones then table.find(stones, part) else nil
+	if root == nil or stones == nil or index == nil then
+		return nil
+	end
+	local reach = ((part.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+	local angle = os.clock() * ORBIT_SPEED + index * (2 * math.pi / #stones)
+	local distance = math.clamp(reach, 3, 6)
+	return CFrame.new(root.Position + Vector3.new(math.cos(angle) * distance, 0.5, math.sin(angle) * distance))
+end
+
+-- Keeps every twin on its part (summons walk, clouds drift, fields grow); call once per frame.
+function EntityFx.step()
 	for part, entry in dressed do
 		local twin = entry.part
 		if part.Parent == nil then
@@ -202,19 +353,35 @@ function EntityFx.step(dt: number)
 			dress(part)
 			continue
 		end
-		twin.CFrame = part.CFrame
-		-- a round shape emits from the square that fits inside it, so nothing appears outside the edge
 		local size = part.Size
-		local round = part:IsA("Part") and part.Shape ~= Enum.PartType.Block and not entry.shell
-		twin.Size = if round then Vector3.new(size.X, size.Y * 0.7, size.Z * 0.7) else size + entry.pad
-		for _, feed in entry.feeds do
-			feed.carry += feed.rate * dt
-			local amount = math.floor(feed.carry)
-			if amount > 0 then
-				feed.carry -= amount
-				feed.emitter:Emit(amount)
+		if entry.owner then
+			twin.Size = size
+			twin.CFrame = orbitCFrame(part, entry.owner) or part.CFrame
+		elseif entry.flat then
+			-- a disc lies on its side (its X axis points up): the twin stands upright on it, so "up" is up
+			twin.Size = Vector3.new(size.Y, size.X, size.Z)
+			twin.CFrame = CFrame.new(part.Position)
+			for _, anchor in entry.rim do
+				local angle = math.random() * 2 * math.pi
+				anchor.Position = Vector3.new(math.cos(angle), 0, math.sin(angle)) * (size.Y / 2 * 0.85)
 			end
+		else
+			twin.Size = if entry.shell then size else size + entry.pad
+			twin.CFrame = part.CFrame
 		end
+		if entry.figure then
+			Figures.place(entry.figure, part.CFrame)
+		end
+	end
+end
+
+-- A summon technique was cast: its part arrives a moment later and takes its body from this.
+function EntityFx.noteSummon(caster: Model, techniqueId: string)
+	local player = Players:GetPlayerFromCharacter(caster)
+	local technique = Techniques.byId[techniqueId]
+	local kind = if technique then technique.options.summon else nil
+	if player and type(kind) == "string" then
+		summonNotes[player.UserId] = { kind = kind, at = os.clock() }
 	end
 end
 
@@ -239,6 +406,10 @@ function EntityFx.start()
 	for _, child in workspace:GetChildren() do
 		watch(child)
 	end
+	Players.PlayerRemoving:Connect(function(player)
+		orbits[player.UserId] = nil
+		summonNotes[player.UserId] = nil
+	end)
 end
 
 return EntityFx

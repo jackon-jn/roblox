@@ -19,6 +19,7 @@ local PUNCH_EASE = 0.1
 local PUNCH_FOV = 4 -- degrees narrower
 local MAX_FLASHES = 4
 local FLASH_SECONDS = 0.12
+local IMPACT_GAP = 0.4 -- seconds before the next impact frame may show
 
 local trauma = 0
 local punchAge = math.huge
@@ -26,6 +27,7 @@ local baseFov = 70
 local freeFlashes: { Highlight } = {}
 local liveFlashes = 0
 local impact: ColorCorrectionEffect? = nil
+local impactAt = 0
 local white: Frame? = nil
 
 function Feel.shake(amount: number)
@@ -74,19 +76,21 @@ function Feel.flash(target: Model)
 end
 
 --[[
-	An impact frame for a heavy hit the local player lands: the picture snaps to high contrast and low colour
+	An impact frame for a reaction or a critical hit: the picture gains a little contrast and loses some colour
 	for about three frames, then eases back. One post effect under the camera; off with Reduced Motion.
 ]]
 function Feel.impactFrame()
 	local camera = workspace.CurrentCamera
-	if camera == nil or GuiService.ReducedMotionEnabled then
+	local now = os.clock()
+	if camera == nil or GuiService.ReducedMotionEnabled or now - impactAt < IMPACT_GAP then
 		return
 	end
+	impactAt = now
 	local effect = if impact and impact.Parent == camera then impact else Instance.new("ColorCorrectionEffect")
 	effect.Name = "ImpactFrame"
 	effect.Parent = camera
 	impact = effect
-	effect.Contrast, effect.Saturation, effect.Brightness = 0.6, -0.7, 0.08
+	effect.Contrast, effect.Saturation, effect.Brightness = 0.3, -0.4, 0.03
 	effect.Enabled = true
 	local ease = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.05)
 	TweenService:Create(effect, ease, { Contrast = 0, Saturation = 0, Brightness = 0 }):Play()

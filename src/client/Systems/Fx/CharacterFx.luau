@@ -1,5 +1,6 @@
 --!strict
--- What a player character shows by itself: the idle aura of its affinity family (player attribute Affinity),
+-- What a player character shows by itself: the idle aura of its affinity family (player attribute Affinity)
+-- with a soft glow on the ground under it,
 -- and the looks of the character attributes Blocking (a shield glow in front), Phasing (ghostly, see-through)
 -- and Concealed (half see-through for yourself, almost gone for everyone else). Local decoration only: the
 -- only things written on a character are LocalTransparencyModifier and, while it is concealed from this
@@ -7,6 +8,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Kits = require(script.Parent.Kits)
@@ -15,8 +17,11 @@ local Pool = require(script.Parent.Pool)
 local CharacterFx = {}
 
 local AURA_RANGE = 80 -- studs from the camera; no aura particles beyond it
-local AURA_ALIVE = 4 -- particles alive around one character
-local AURA_STRONG = 1.4 -- tier 3 and hybrids: 5.6 alive, still under the cap of 6
+-- particles alive around one character: 4 on a touch device, 12 on PC
+local AURA_ALIVE = if UserInputService.TouchEnabled then 4 else 12
+local AURA_STRONG = 1.35 -- tier 3 and hybrids: 5.4 alive on touch, 16 on PC
+local GLOW_RATE = 2.5 -- ground glows per second (each lives 0.8 s, so two overlap)
+local FEET = Vector3.new(0, -2.85, 0) -- from the root of a standing character to just above the ground
 local AURA_WIDTH = 1.6 -- studs to each side of the root
 local PHASE_FADE = 0.6
 local CONCEAL_SELF = 0.5
@@ -26,7 +31,15 @@ local GHOST_COLOR = Color3.fromRGB(215, 235, 255)
 -- in front of the chest, with the emitter's up axis pointing forward (the shield disc faces that way)
 local SHIELD_OFFSET = CFrame.new(0, 0.3, -2.2) * CFrame.Angles(-math.pi / 2, 0, 0)
 
-type Feed = { attachment: Attachment, emitter: ParticleEmitter, aura: Kits.Aura, rate: number, carry: number }
+-- ground: the glow under the feet, not a particle around the body
+type Feed = {
+	attachment: Attachment,
+	emitter: ParticleEmitter,
+	aura: Kits.Aura,
+	rate: number,
+	carry: number,
+	ground: boolean,
+}
 type Entry = {
 	character: Model,
 	affinity: any, -- the Affinity attribute the feeds were built for
@@ -76,6 +89,22 @@ local function buildFeeds(entry: Entry, id: any, parent: Part)
 			aura = aura,
 			rate = alive / aura.spec.life[2], -- rate x longest life = particles alive
 			carry = math.random(),
+			ground = false,
+		})
+	end
+	local first = Kits.auras[families[1]]
+	if first then
+		local attachment = Instance.new("Attachment")
+		local emitter = Pool.make(Kits.shared.footGlow, first.spec.tint or GHOST_COLOR, 1)
+		emitter.Parent = attachment
+		attachment.Parent = parent
+		table.insert(entry.feeds, {
+			attachment = attachment,
+			emitter = emitter,
+			aura = first,
+			rate = GLOW_RATE,
+			carry = 1,
+			ground = true,
 		})
 	end
 end
@@ -214,7 +243,9 @@ function CharacterFx.step(dt: number)
 			feed.carry += feed.rate * dt
 			if feed.carry >= 1 then
 				feed.carry -= 1
-				feed.attachment.WorldPosition = around(root, feed.aura.low, feed.aura.high)
+				feed.attachment.WorldPosition = if feed.ground
+					then root.Position + FEET
+					else around(root, feed.aura.low, feed.aura.high)
 				feed.emitter:Emit(1)
 			end
 		end

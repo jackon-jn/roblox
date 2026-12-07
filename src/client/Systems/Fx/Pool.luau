@@ -14,6 +14,8 @@ local MAX_EMITTERS = 40
 local MAX_BEAMS = 10
 local MAX_TRAILS = 12
 local MAX_LIGHTS = 4
+local BEAM_TILE = 9 -- studs of beam one copy of the strip texture covers
+local BEAM_FLOW = 2.5 -- TextureSpeed of a cored beam
 
 export type Unit = {
 	attachment: Attachment,
@@ -27,7 +29,9 @@ export type Unit = {
 export type BeamUnit = {
 	a0: Attachment,
 	a1: Attachment,
-	beam: Beam,
+	beam: Beam, -- the outer layer, in the effect's colour
+	inner: Beam, -- the thin white core; switched off for a look without one
+	core: number, -- the core's share of the width (0 = no core)
 	age: number,
 	life: number,
 	sweep: Vector3,
@@ -152,7 +156,8 @@ function Pool.make(spec: Kits.Spec, color: Color3, scale: number): ParticleEmitt
 	if spec.rotSpeed then
 		emitter.RotSpeed = NumberRange.new(spec.rotSpeed[1], spec.rotSpeed[2])
 	end
-	emitter.LightEmission = spec.emission or 1
+	emitter.LightEmission = spec.emission or 0.6
+	emitter.LockedToPart = spec.locked == true
 	emitter.LightInfluence = 0
 	emitter.Brightness = 1.5
 	emitter.Orientation = spec.orient or Enum.ParticleOrientation.FacingCamera
@@ -269,10 +274,30 @@ function Pool.stream(spec: Kits.Spec, cframe: CFrame, color: Color3, scale: numb
 	return unit
 end
 
+-- Sets how see-through a live beam is (0 = solid) and, if given, its width. A cored beam fades out at both ends.
+function Pool.shapeBeam(unit: BeamUnit, alpha: number, width: number?)
+	local fade = NumberSequence.new(alpha)
+	if unit.core > 0 then
+		fade = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.07, alpha),
+			NumberSequenceKeypoint.new(0.93, alpha),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		unit.inner.Transparency = fade
+	end
+	unit.beam.Transparency = fade
+	if width then
+		unit.beam.Width0, unit.beam.Width1 = width, width
+		unit.inner.Width0, unit.inner.Width1 = width * unit.core, width * unit.core
+	end
+end
+
 --[[
 	A textured beam from one CFrame to another that fades out over `life` seconds. `sweep` moves it (studs per
 	second). A flat beam lies in the plane of its ends. `shape` replaces the fade: it is called every frame and
-	may move the ends, change the width or set the transparency (aim lines, tethers, channelled beams).
+	may move the ends or call Pool.shapeBeam (aim lines, tethers, channelled beams). A look with a core is drawn
+	as two Beam instances on the same pair of ends; it still counts as one beam.
 ]]
 function Pool.beam(
 	from: CFrame,
@@ -293,32 +318,58 @@ function Pool.beam(
 	if pooledBeam then
 		unit = pooledBeam
 	else
-		local beam = Instance.new("Beam")
-		beam.TextureMode = Enum.TextureMode.Stretch
-		beam.TextureLength = 1
-		beam.TextureSpeed = 0
-		beam.LightEmission = 1
-		beam.LightInfluence = 0
-		beam.Brightness = 2
-		beam.Segments = 10
 		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
-		beam.Attachment0, beam.Attachment1 = a0, a1
-		a0.Parent, a1.Parent, beam.Parent = parent, parent, parent
-		unit = { a0 = a0, a1 = a1, beam = beam, age = 0, life = life, sweep = Vector3.zero, serial = 0 }
+		a0.Parent, a1.Parent = parent, parent
+		local function layer(emission: number): Beam
+			local beam = Instance.new("Beam")
+			beam.LightEmission = emission
+			beam.LightInfluence = 0
+			beam.Brightness = 2
+			beam.Segments = 10
+			beam.Attachment0, beam.Attachment1 = a0, a1
+			beam.Parent = parent
+			return beam
+		end
+		local inner = layer(1)
+		inner.Color = ColorSequence.new(WHITE)
+		inner.ZOffset = 0.05
+		inner.TextureMode, inner.TextureLength, inner.TextureSpeed = Enum.TextureMode.Wrap, BEAM_TILE, BEAM_FLOW
+		unit = {
+			a0 = a0,
+			a1 = a1,
+			beam = layer(0.6),
+			inner = inner,
+			core = 0,
+			age = 0,
+			life = life,
+			sweep = Vector3.zero,
+			serial = 0,
+		}
 	end
-	local beam = unit.beam
+	local beam, inner = unit.beam, unit.inner
+	local core = look.core or 0
 	unit.a0.WorldCFrame, unit.a1.WorldCFrame = from, to
 	unit.age, unit.life, unit.sweep = 0, life, sweep or Vector3.zero
 	unit.shape = shape
+	unit.core = core
 	unit.serial += 1
 	beam.Texture = look.texture
-	beam.Width0, beam.Width1 = look.width, look.width
+	-- a cored beam is a strip of light that flows toward its far end; any other texture is stretched once
+	beam.TextureMode = if core > 0 then Enum.TextureMode.Wrap else Enum.TextureMode.Stretch
+	beam.TextureLength = if core > 0 then BEAM_TILE else 1
+	beam.TextureSpeed = if core > 0 then BEAM_FLOW else 0
 	beam.CurveSize0 = (math.random() * 2 - 1) * look.jitter
 	beam.CurveSize1 = (math.random() * 2 - 1) * look.jitter
 	beam.FaceCamera = not flat
-	beam.Color = ColorSequence.new(color:Lerp(WHITE, 0.5), color)
-	beam.Transparency = NumberSequence.new(0)
+	beam.Color = ColorSequence.new(color:Lerp(WHITE, 0.2), color)
 	beam.Enabled = true
+	inner.Enabled = core > 0
+	if core > 0 then
+		inner.Texture = look.texture
+		inner.CurveSize0, inner.CurveSize1 = beam.CurveSize0, beam.CurveSize1
+		inner.FaceCamera = not flat
+	end
+	Pool.shapeBeam(unit, 0, look.width)
 	count("Beams", 1)
 	table.insert(liveBeams, unit)
 	return unit
@@ -326,8 +377,10 @@ end
 
 -- Feeds the streams and fades and moves the live beams; call once per frame.
 function Pool.step(dt: number)
+	-- after a frame hitch a stream catches up by at most 0.1 s, not with one big burst in one spot
+	local streamDt = math.min(dt, 0.1)
 	for _, unit in streams do
-		unit.carry += unit.rate * dt
+		unit.carry += unit.rate * streamDt
 		local amount = math.floor(unit.carry)
 		if amount > 0 then
 			unit.carry -= amount
@@ -339,6 +392,7 @@ function Pool.step(dt: number)
 		unit.age += dt
 		if unit.age >= unit.life then
 			unit.beam.Enabled = false
+			unit.inner.Enabled = false
 			table.remove(liveBeams, index)
 			count("Beams", -1)
 			table.insert(freeBeams, unit)
@@ -347,7 +401,7 @@ function Pool.step(dt: number)
 			if shape then
 				shape(unit, unit.age / unit.life)
 			else
-				unit.beam.Transparency = NumberSequence.new((unit.age / unit.life) ^ 2)
+				Pool.shapeBeam(unit, (unit.age / unit.life) ^ 2)
 			end
 			if unit.sweep ~= Vector3.zero then
 				local move = unit.sweep * dt
@@ -358,7 +412,7 @@ function Pool.step(dt: number)
 	end
 end
 
--- A moving point that leaves a ribbon behind it (bolts). Move `part`; give it back with Pool.dropTrail.
+-- A moving point that leaves a soft streak of light behind it (bolts). Move `part`; give it back with Pool.dropTrail.
 function Pool.trail(position: Vector3, color: Color3, width: number, life: number): TrailUnit?
 	local parent = Pool.folder()
 	if live.Trails >= MAX_TRAILS then
@@ -374,11 +428,14 @@ function Pool.trail(position: Vector3, color: Color3, width: number, life: numbe
 		local trail = Instance.new("Trail")
 		trail.Attachment0, trail.Attachment1 = a0, a1
 		trail.FaceCamera = true
-		trail.LightEmission = 1
+		trail.Texture = Kits.RAY
+		trail.TextureMode = Enum.TextureMode.Stretch
+		trail.TextureLength = 1
+		trail.LightEmission = 0.6
 		trail.LightInfluence = 0
 		trail.Brightness = 2
-		trail.Transparency = NumberSequence.new(0.3, 1)
-		trail.WidthScale = NumberSequence.new(1, 0)
+		trail.Transparency = NumberSequence.new(0.2, 1)
+		trail.WidthScale = NumberSequence.new(1, 0.35)
 		a0.Parent, a1.Parent, trail.Parent = part, part, part
 		unit = { part = part, trail = trail }
 	end
@@ -389,7 +446,7 @@ function Pool.trail(position: Vector3, color: Color3, width: number, life: numbe
 	(trail.Attachment0 :: Attachment).Position = Vector3.new(0, width / 2, 0);
 	(trail.Attachment1 :: Attachment).Position = Vector3.new(0, -width / 2, 0)
 	trail.Lifetime = life
-	trail.Color = ColorSequence.new(color:Lerp(WHITE, 0.6), color)
+	trail.Color = ColorSequence.new(color:Lerp(WHITE, 0.25), color)
 	unit.part.Parent = parent
 	trail.Enabled = true
 	count("Trails", 1)

@@ -18,14 +18,17 @@ export type Spec = {
 	drag: number?,
 	rot: { number }?, -- start rotation min, max
 	rotSpeed: { number }?,
-	emission: number?, -- LightEmission (default 1: glows; 0 for smoke, rock, blood)
+	emission: number?, -- LightEmission (default 0.6: glows but keeps its colour; 1 = white-hot; 0 = smoke, rock)
 	orient: Enum.ParticleOrientation?,
 	rate: number?, -- particles per second when used as a stream (default 20)
 	shades: { number }?, -- colour keypoints: mix toward white (+) or black (-); default 0.6, 0, -0.3
 	tint: Color3?, -- fixed colour instead of the domain colour
+	locked: boolean?, -- LockedToPart: the particle rides its emitter (ground seals under a moving field)
 }
 
-export type BeamLook = { texture: string, width: number, jitter: number }
+-- core: a white inner beam this fraction of the width (the outer beam keeps the domain colour); such a beam
+-- also scrolls its texture and fades out at both ends.
+export type BeamLook = { texture: string, width: number, jitter: number, core: number? }
 export type Kit = { core: Spec, bits: Spec, haze: Spec, beam: BeamLook }
 
 type Props = { [string]: any }
@@ -55,7 +58,7 @@ local M: { [string]: Props } = {
 		speed = { 5, 11 },
 		spread = 40,
 		accel = UP * 14,
-		shades = { 0.8, 0, -0.5 },
+		shades = { 0.45, 0, -0.5 },
 	},
 	wisps = {
 		texture = T.wisp,
@@ -75,7 +78,7 @@ local M: { [string]: Props } = {
 		speed = { 9, 20 },
 		accel = UP * 7,
 		drag = 3,
-		shades = { 0.8, 0.2, -0.2 },
+		shades = { 0.5, 0.1, -0.2 },
 	},
 	drops = {
 		texture = T.dot,
@@ -116,7 +119,8 @@ local M: { [string]: Props } = {
 		rot = { 0, 90 },
 		rotSpeed = { -120, 120 },
 		alpha = { 0, 0, 0.5 },
-		shades = { 0.9, 0.5, 0 },
+		emission = 1,
+		shades = { 0.7, 0.3, 0 },
 	},
 	flares = {
 		texture = T.flare,
@@ -124,7 +128,8 @@ local M: { [string]: Props } = {
 		life = { 0.14, 0.24 },
 		speed = { 0, 1 },
 		rot = { 0, 360 },
-		shades = { 0.9, 0.3, 0 },
+		emission = 1,
+		shades = { 0.6, 0.15, 0 },
 	},
 	puffs = {
 		texture = T.smoke,
@@ -180,7 +185,8 @@ local M: { [string]: Props } = {
 		life = { 0.07, 0.15 },
 		speed = { 0, 3 },
 		rot = { 0, 360 },
-		shades = { 0.9, 0.5, 0.2 },
+		emission = 1,
+		shades = { 0.8, 0.4, 0.1 },
 		alpha = { 0, 0, 0.6 },
 	},
 	sigils = {
@@ -207,17 +213,19 @@ local M: { [string]: Props } = {
 		speed = { 2, 8 },
 		drag = 2,
 		rotSpeed = { -90, 90 },
+		emission = 1,
 	},
 }
 
--- A streak beam is drawn as a solid bar of light (no texture): the streak image is a hairline that is bright
+-- A streak beam is a soft strip of light in two layers (see Pool.beam): the streak image is a hairline, bright
 -- only in its middle, so a beam textured with it all but vanishes when it is seen from behind the caster.
-local BAR = ""
-local BAR_WIDTH = 0.3 -- of the nominal width: a bar is solid across, a streak was mostly glow
+local RAY = T.ray
+local RAY_WIDTH = 0.8 -- of the nominal width: the strip is soft, so it reads thinner than it is
+local RAY_CORE = 0.4
 
 local function beam(texture: string, width: number, jitter: number?): BeamLook
 	if texture == T.streak then
-		return { texture = BAR, width = width * BAR_WIDTH, jitter = jitter or 0 }
+		return { texture = RAY, width = width * RAY_WIDTH, jitter = jitter or 0, core = RAY_CORE }
 	end
 	return { texture = texture, width = width, jitter = jitter or 0 }
 end
@@ -270,7 +278,7 @@ kit(
 kit(
 	"Frost",
 	M.shards,
-	{ shades = { 1, 0.4, 0 } },
+	{ shades = { 0.6, 0.15, 0 } },
 	M.glints,
 	nil,
 	M.puffs,
@@ -282,7 +290,7 @@ kit(
 	M.arcs,
 	nil,
 	M.shards,
-	{ size = { 1.1, 0.8, 0.2 }, speed = { 25, 45 }, life = { 0.12, 0.26 }, shades = { 1, 0.6, 0.2 } },
+	{ size = { 1.1, 0.8, 0.2 }, speed = { 25, 45 }, life = { 0.12, 0.26 }, shades = { 0.8, 0.4, 0.1 }, emission = 1 },
 	M.flares,
 	{ size = { 0.6, 1.8, 1 } },
 	beam(T.bolt, 3.4, 2.5)
@@ -533,17 +541,31 @@ local shared = {
 		life = { 0.06, 0.08 },
 		speed = { 0, 0 },
 		rate = 40,
-		alpha = { 0.45, 0.8 },
-		shades = { 0.35, 0 },
+		alpha = { 0.3, 0.75 },
+		shades = { 0.15, 0 },
 	}),
+	-- the white-hot point at the front of a bolt: under a third of the orb round it
+	head = spec("head", {
+		texture = T.dot,
+		size = { 1, 0.7 },
+		life = { 0.05, 0.07 },
+		speed = { 0, 0 },
+		rate = 40,
+		emission = 1,
+		alpha = { 0, 0.5 },
+		tint = Color3.new(1, 1, 1),
+		shades = { 0 },
+	}),
+	-- the glow on a caster's hands: about 2.2 studs across at scale 1, and clearly the domain's colour
 	charge = spec("charge", {
 		texture = T.dot,
-		size = { 1.6, 2.6, 1.6 },
+		size = { 1.4, 2.2, 1.4 },
 		life = { 0.2, 0.28 },
 		speed = { 0, 0 },
 		rate = 16,
-		alpha = { 0.7, 0.45, 1 },
-		shades = { 0.6, 0.3, 0 },
+		emission = 0.5,
+		alpha = { 0.45, 0.2, 1 },
+		shades = { 0.15, 0, -0.1 },
 	}),
 	-- hit impact: white-hot spikes
 	impact = spec("impact", {
@@ -552,6 +574,7 @@ local shared = {
 		life = { 0.1, 0.16 },
 		speed = { 0, 1 },
 		rot = { 0, 360 },
+		emission = 1,
 		shades = { 1, 0.7, 0.3 },
 	}),
 	dome = spec("dome", {
@@ -663,6 +686,7 @@ local shared = {
 		speed = { 0, 0 },
 		spread = 0,
 		alpha = { 0.15, 1 },
+		emission = 1,
 		shades = { 0.8, 0.2 },
 	}),
 	-- storm funnel: flat swirls that rise and widen (sizes for a 5-stud storm)
@@ -674,9 +698,98 @@ local shared = {
 		spread = 4,
 		orient = FLAT,
 		rotSpeed = { 320, 440 },
-		emission = 0.8,
-		alpha = { 0, 0, 0.3, 1 },
-		shades = { 0.6, 0.2, -0.15 },
+		emission = 0.5,
+		alpha = { 0.1, 0, 0.25, 1 },
+		shades = { 0.5, 0.1, -0.3 },
+	}),
+	-- the wall of a storm funnel: streaks that shoot up from its rim
+	updraft = spec("updraft", {
+		texture = T.streak,
+		size = { 2.5, 4, 2 },
+		life = { 0.45, 0.7 },
+		speed = { 12, 18 },
+		spread = 8,
+		orient = PARALLEL,
+		alpha = { 0.3, 0.1, 1 },
+		shades = { 0.6, 0.2, -0.2 },
+	}),
+	-- a rune circle lying on the ground under a field; it rides the field (diameter 2 x scale)
+	seal = spec("seal", {
+		texture = T.seal,
+		size = { 2.1, 2.1 },
+		life = { 1.6, 1.6 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		rotSpeed = { 25, 25 },
+		rate = 1.25,
+		locked = true,
+		alpha = { 1, 0.25, 0.25, 1 },
+		shades = { 0.4, 0.4 },
+	}),
+	-- the body of a field on the ground: a soft disc of its colour (diameter 2 x scale)
+	pool = spec("pool", {
+		texture = T.disc,
+		size = { 2.1, 2.1 },
+		life = { 1.6, 1.6 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		rot = { 0, 360 },
+		rotSpeed = { -12, 12 },
+		rate = 1.25,
+		locked = true,
+		emission = 0.35,
+		alpha = { 1, 0.4, 0.4, 1 },
+		shades = { 0.1, 0.1 },
+	}),
+	-- a wall of fire's glowing body: big soft blobs of flame behind the tongues
+	blaze = spec("blaze", {
+		texture = T.fire,
+		size = { 2.5, 4, 3 },
+		life = { 0.5, 0.8 },
+		speed = { 1, 3 },
+		spread = 20,
+		accel = UP * 5,
+		rot = { 0, 360 },
+		rotSpeed = { -60, 60 },
+		emission = 0.7,
+		alpha = { 1, 0.45, 1 },
+		shades = { 0.3, 0, -0.4 },
+	}),
+	-- the soft glow on the ground under a character with an affinity aura (re-emitted, so it keeps up)
+	footGlow = spec("footGlow", {
+		texture = T.disc,
+		size = { 5, 5.4 },
+		life = { 0.8, 0.8 },
+		speed = { 0.01, 0.01 },
+		spread = 0,
+		orient = FLAT,
+		rot = { 0, 360 },
+		emission = 0.5,
+		alpha = { 1, 0.7, 0.7, 1 },
+		shades = { 0, 0 },
+	}),
+	-- a column of dust thrown up by a charged strike
+	column = spec("column", M.puffs, {
+		size = { 1.5, 3.2, 4.2 },
+		life = { 0.7, 1.1 },
+		speed = { 9, 20 },
+		spread = 12,
+		drag = 2.5,
+		emission = 0,
+		tint = Color3.fromRGB(165, 145, 115),
+		alpha = { 0.35, 0.5, 1 },
+	}),
+	-- speed lines behind a dodge
+	lines = spec("lines", M.shards, {
+		size = { 2.6, 2, 0.6 },
+		life = { 0.15, 0.25 },
+		speed = { 14, 26 },
+		spread = 14,
+		drag = 3,
+		alpha = { 0.4, 0.6, 1 },
+		tint = Color3.new(1, 1, 1),
 	}),
 	-- glints lying flat on a slick surface (ice lane, mud)
 	sheen = spec("sheen", {
@@ -722,6 +835,16 @@ local reaction: { [string]: Family } = {
 		life = { 0.5, 0.8 },
 		alpha = { 0, 0, 1 },
 	}, 16, Color3.fromRGB(190, 240, 255)),
+	-- Shatter: heavy ice shards that burst out and fall
+	shatter = family("shatter", M.shards, {
+		size = { 2.6, 2.2, 1.2 },
+		speed = { 16, 32 },
+		drag = 2,
+		accel = UP * -45,
+		life = { 0.5, 0.9 },
+		emission = 0.8,
+		alpha = { 0, 0, 1 },
+	}, 14, Color3.fromRGB(175, 232, 255)),
 	chain = family("chain", M.arcs, { size = { 3.5, 5, 4 }, life = { 0.1, 0.22 } }, 6, Color3.fromRGB(255, 240, 150)),
 	cloud = family("cloud", M.puffs, {
 		size = { 2.5, 6, 8 },
@@ -780,7 +903,8 @@ local reaction: { [string]: Family } = {
 }
 
 -- Affinity idle auras: one cheap emitter per family in its own colour. `low`/`high` = where around the body it
--- appears (studs from the root). CharacterFx feeds them so that about 4 to 6 particles are alive per character.
+-- appears (studs from the root). CharacterFx feeds them: 4 to 6 particles alive per character on touch, 12 to 16
+-- on PC, plus one soft glow on the ground in the family colour (the spec's tint).
 export type Aura = { spec: Spec, low: number, high: number }
 
 local function aura(name: string, base: Props, override: Props, low: number, high: number): Aura
@@ -793,7 +917,7 @@ local auras: { [string]: Aura } = {
 	-- soft golden motes that rise
 	Celestial = aura("Celestial", M.glints, {
 		tint = Color3.fromRGB(255, 225, 140),
-		size = { 0, 0.7, 0 },
+		size = { 0, 0.85, 0 },
 		life = { 1.3, 1.7 },
 		speed = { 0.4, 1 },
 		spread = 30,
@@ -803,7 +927,7 @@ local auras: { [string]: Aura } = {
 	-- embers lifting off the shoulders
 	Infernal = aura("Infernal", M.embers, {
 		tint = Color3.fromRGB(255, 110, 40),
-		size = { 0.3, 0.22, 0 },
+		size = { 0.65, 0.5, 0 },
 		life = { 1.1, 1.5 },
 		speed = { 1, 2.2 },
 		spread = 35,
@@ -813,7 +937,7 @@ local auras: { [string]: Aura } = {
 	-- moon dust that sinks slowly
 	Sylvan = aura("Sylvan", M.motes, {
 		tint = Color3.fromRGB(190, 225, 255),
-		size = { 0, 0.55, 0 },
+		size = { 0, 0.8, 0 },
 		life = { 1.5, 1.9 },
 		speed = { 0.2, 0.7 },
 		accel = UP * -0.5,
@@ -822,7 +946,7 @@ local auras: { [string]: Aura } = {
 	-- pollen drifting sideways
 	Verdant = aura("Verdant", M.embers, {
 		tint = Color3.fromRGB(200, 235, 110),
-		size = { 0, 0.3, 0.2, 0 },
+		size = { 0, 0.6, 0.5, 0 },
 		life = { 1.5, 1.9 },
 		speed = { 0.5, 1.2 },
 		accel = Vector3.new(0.5, 0.3, 0),
@@ -843,7 +967,7 @@ local auras: { [string]: Aura } = {
 	-- ember scales: small flame tongues flicking up
 	Draconic = aura("Draconic", M.flames, {
 		tint = Color3.fromRGB(255, 150, 50),
-		size = { 0.5, 0.4, 0 },
+		size = { 0.9, 0.7, 0 },
 		life = { 0.9, 1.2 },
 		speed = { 0.8, 1.8 },
 		spread = 25,
@@ -878,5 +1002,6 @@ return {
 	reaction = reaction,
 	GOLD = GOLD,
 	SLASH = T.slash,
-	BAR = BAR, -- the beam "texture" of aim lines, rails, corridors and channelled rays
+	RAY = RAY, -- the beam texture of aim lines, rails, corridors, channelled rays and bolt trails
+	RAY_CORE = RAY_CORE,
 }

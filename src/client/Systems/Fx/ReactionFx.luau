@@ -1,6 +1,7 @@
 --!strict
 -- The world effect of a reaction (combo): a gold ring and flare, clearly bigger than a normal hit, the
--- signature burst of the reaction's family, and a large label with its name. The screen banner is not here
+-- signature burst of the reaction's family (more and bigger pieces for a stronger reaction), and a large label
+-- with its name. The screen banner is not here
 -- (the Combos system draws it).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,7 +21,9 @@ local liveLabels = 0
 
 -- The family is read from what the reaction does (Reactions.luau), most specific result first.
 function ReactionFx.familyOf(reaction: Reactions.Reaction): string
-	if reaction.pull then
+	if reaction.name == "Shatter" then
+		return "shatter" -- ice breaking: its own shards, not the plain stagger flare
+	elseif reaction.pull then
 		return "pull"
 	elseif reaction.freeze then
 		return "freeze"
@@ -49,6 +52,16 @@ end
 local function radiusOf(reaction: Reactions.Reaction): number
 	local area = reaction.splash or reaction.cloud or reaction.pull or reaction.arc
 	return if area then area.radius else 6
+end
+
+-- 0.8 (a status swap) to 1.6 (the hardest hitters), from the damage and stagger the reaction deals.
+function ReactionFx.strengthOf(reaction: Reactions.Reaction): number
+	local power = (reaction.damage or 0)
+		+ (if reaction.splash then reaction.splash.coef else 0)
+		+ (if reaction.arc then reaction.arc.coef else 0)
+		+ (if reaction.delayed then reaction.delayed.coef else 0)
+		+ (reaction.stagger or 0) / 50
+	return math.clamp(0.8 + power * 0.4, 0.8, 1.6)
 end
 
 local function label(name: string, position: Vector3)
@@ -94,11 +107,13 @@ function ReactionFx.play(name: string, position: Vector3, floor: Vector3)
 	local reaction = Reactions.byName[name]
 	local family = Kits.reaction[if reaction then ReactionFx.familyOf(reaction) else "stagger"]
 	local radius = if reaction then radiusOf(reaction) else 6
+	local strength = if reaction then ReactionFx.strengthOf(reaction) else 1
 	local at = CFrame.new(position)
 
 	Pool.burst(Kits.shared.ring, CFrame.new(floor), Kits.GOLD, radius * 1.2, 1, 0.5)
-	Pool.burst(Kits.shared.impact, at, Kits.GOLD, 2.6, 2)
-	Pool.burst(family.spec, at, family.color, math.clamp(radius / 7, 0.8, 1.4), family.count)
+	Pool.burst(Kits.shared.impact, at, Kits.GOLD, 2.2 * strength, 2)
+	local count = if family.count > 1 then math.min(math.ceil(family.count * strength), 24) else 1
+	Pool.burst(family.spec, at, family.color, math.clamp(radius / 7, 0.8, 1.4) * strength, count)
 	Pool.flash(position, Kits.GOLD, radius * 2)
 	label(name, position)
 end
