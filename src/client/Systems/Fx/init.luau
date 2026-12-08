@@ -43,6 +43,7 @@ local HOLD_STAGES = 3 -- a held charge steps up this many times before it is ful
 local FOLLOW_BEAT = 0.2 -- seconds between the rings of a mark that follows a model
 local CHANNEL_GAP = 0.45 -- a channelled beam lives this long after its last tick (ticks come every 0.2 s)
 local SLASH_WIDTH = 9 -- studs: the widest a slash crescent is drawn, however far the strike reaches
+local CHARGE_WIDEN = 9 -- degrees a rank 3 wind-up widens the caster's view
 local HITSTOP_LIGHT = 0.045 -- seconds both bodies freeze on a hit
 local HITSTOP_STRONG = 0.11
 local SLASH_TILT = math.rad(25) -- a crescent is rolled this far off level, to either side
@@ -551,6 +552,9 @@ function handlers.Cast(fx, color, kit, big)
 		else (if technique then MoveBook.byTechnique[technique.id] else nil) or MoveBook.byFrame[fx.frame]
 	if move then
 		Moves.play(caster, move, windup + channel)
+	end
+	if technique and technique.rank == 3 and caster == Players.LocalPlayer.Character and fx.recast ~= true then
+		Feel.charge(CHARGE_WIDEN, windup) -- a big move's wind-up pulls the view wide; the release snaps it back
 	end
 	endCast(caster)
 	local root = caster.PrimaryPart

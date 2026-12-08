@@ -30,6 +30,9 @@ local MAX_HITSTOP = 0.15 -- seconds
 local trauma = 0
 local punchAge = math.huge
 local baseFov = 70
+local chargeFrom, chargeUntil, chargeWiden = 0, 0, 0 -- a wind-up's slow widening, released with a snap
+local CHARGE_SNAP = 0.12 -- seconds the widened view takes to snap back at the release
+local fovTouched = false -- this module moved the field of view and has not put it back yet
 local freeFlashes: { Highlight } = {}
 local liveFlashes = 0
 local impact: ColorCorrectionEffect? = nil
@@ -43,12 +46,32 @@ function Feel.shake(amount: number)
 	trauma = math.min(TRAUMA_MAX, trauma + amount)
 end
 
+local function fovIdle(now: number): boolean
+	return punchAge > PUNCH_HOLD + PUNCH_EASE and now > chargeUntil + CHARGE_SNAP
+end
+
 function Feel.punch()
 	local camera = workspace.CurrentCamera
-	if camera and punchAge > PUNCH_HOLD + PUNCH_EASE then
+	if camera and fovIdle(os.clock()) then
 		baseFov = camera.FieldOfView
 	end
 	punchAge = 0
+end
+
+--[[
+	A big move's wind-up on the caster's own screen: the view slowly widens by `degrees` over `seconds`, then
+	snaps back at the release (pair it with a shake). Off with Reduced Motion.
+]]
+function Feel.charge(degrees: number, seconds: number)
+	local camera = workspace.CurrentCamera
+	local now = os.clock()
+	if camera == nil or GuiService.ReducedMotionEnabled then
+		return
+	end
+	if fovIdle(now) then
+		baseFov = camera.FieldOfView
+	end
+	chargeFrom, chargeUntil, chargeWiden = now, now + math.max(seconds, 0.1), degrees
 end
 
 -- White flash over a model, fading in 0.12 s. At most 4 at once; more are skipped.
@@ -210,10 +233,18 @@ local function step(dt: number)
 			)
 		end
 	end
-	if punchAge <= PUNCH_HOLD + PUNCH_EASE then
+	local now = os.clock()
+	if not fovIdle(now) then
 		punchAge += dt
-		local left = 1 - math.clamp((punchAge - PUNCH_HOLD) / PUNCH_EASE, 0, 1)
-		camera.FieldOfView = baseFov - PUNCH_FOV * left
+		local punch = 1 - math.clamp((punchAge - PUNCH_HOLD) / PUNCH_EASE, 0, 1)
+		local charge = if now <= chargeUntil
+			then ((now - chargeFrom) / (chargeUntil - chargeFrom)) ^ 2
+			else 1 - math.clamp((now - chargeUntil) / CHARGE_SNAP, 0, 1)
+		camera.FieldOfView = baseFov - PUNCH_FOV * punch + chargeWiden * charge
+		fovTouched = true
+	elseif fovTouched then
+		camera.FieldOfView = baseFov -- both just ended: land exactly on the player's own view
+		fovTouched = false
 	end
 end
 
