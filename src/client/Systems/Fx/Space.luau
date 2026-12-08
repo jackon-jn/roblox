@@ -78,6 +78,24 @@ function Space.hand(caster: Model, twoHanded: boolean): Vector3?
 	return if root then root.Position else nil
 end
 
+-- Characters and enemies whose root is within `range` studs of `position` (for silhouettes and reactions).
+function Space.bodiesNear(position: Vector3, range: number): { Model }
+	local found: { Model } = {}
+	local candidates: { Instance } = CollectionService:GetTagged(ENEMY_TAG)
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(candidates, player.Character)
+		end
+	end
+	for _, model in candidates do
+		local root = if model:IsA("Model") then model.PrimaryPart else nil
+		if root and (root.Position - position).Magnitude <= range then
+			table.insert(found, model :: Model)
+		end
+	end
+	return found
+end
+
 -- True if the local player's character is within `range` studs of `position`.
 function Space.nearMe(position: Vector3, range: number): boolean
 	local character = Players.LocalPlayer.Character

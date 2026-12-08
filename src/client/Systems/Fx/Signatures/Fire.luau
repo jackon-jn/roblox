@@ -706,7 +706,7 @@ signatures["Fire.InfernoPillar"] = {
 		local at = Space.ground(fx.position)
 		-- the hard anime cut only for those in it (no strobe for every bystander), softer further out
 		if Space.nearMe(at, 25) and Quality.extras() then
-			Feel.impactFrame(true)
+			Feel.impactFrame(true, Space.bodiesNear(at, radius * 1.6))
 			Feel.blur(12, 0.35)
 		elseif Space.nearMe(at, 60) then
 			Feel.impactFrame()

@@ -107,11 +107,28 @@ function Feel.flash(target: Model)
 	end)
 end
 
+-- White silhouettes drawn over everything for a hard impact frame's black beats (pooled, at most MAX_FLASHES).
+local function silhouettes(bodies: { Model }, seconds: number)
+	for index, body in bodies do
+		if index > MAX_FLASHES then
+			break
+		end
+		local highlight = Instance.new("Highlight")
+		highlight.FillColor, highlight.OutlineColor = Color3.new(1, 1, 1), Color3.new(1, 1, 1)
+		highlight.FillTransparency, highlight.OutlineTransparency = 0, 0
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.Adornee = body
+		highlight.Parent = Pool.folder()
+		task.delay(seconds, highlight.Destroy, highlight)
+	end
+end
+
 --[[
-	An impact frame for a reaction or a critical hit: the picture gains a little contrast and loses some colour
-	for about three frames, then eases back. One post effect under the camera; off with Reduced Motion.
+	An impact frame. Soft (reactions, critical hits): a little contrast for about three frames. Hard (a big
+	move's release): the anime cut, two beats of black-and-white with the bodies in it as white silhouettes, one
+	beat of white, then the colour comes back. One post effect under the camera; off with Reduced Motion.
 ]]
-function Feel.impactFrame(hard: boolean?)
+function Feel.impactFrame(hard: boolean?, bodies: { Model }?)
 	local camera = workspace.CurrentCamera
 	local now = os.clock()
 	if camera == nil or GuiService.ReducedMotionEnabled or now - impactAt < IMPACT_GAP then
@@ -138,6 +155,9 @@ function Feel.impactFrame(hard: boolean?)
 	end
 	-- the anime cut: two beats of hard black-and-white, one beat of white, then the colour comes back
 	effect.Contrast, effect.Saturation, effect.Brightness = 2.5, -1, -0.15
+	if bodies then
+		silhouettes(bodies, FRAME * 2)
+	end
 	task.delay(FRAME * 2, function()
 		effect.Contrast, effect.Saturation, effect.Brightness = 0.6, -1, 0.55
 		task.delay(FRAME, function()
