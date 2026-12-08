@@ -5,10 +5,11 @@
 	a pale disc, and the circle follows the mouse (on touch: the last finger, else the screen centre), held inside
 	the zone. Pressing the technique again, or clicking, dives at
 	the circle (Hud sends the recast through SkyAim.fire); at the end of the hover it dives by itself.
-	The default camera keeps running underneath, so the view eases back to where the player left it.
+	The camera is taken over (Scriptable) for the aim: the default camera reads its own last angle each frame, so
+	leaving it running would keep the view pointing down afterwards. The player's view (relative to their body) is
+	saved at the start and handed back exactly when the view has eased back.
 ]]
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -18,7 +19,8 @@ local Space = require(script.Parent.Space)
 
 local SkyAim = {}
 
-local BLEND = 0.3 -- seconds to ease into the view, and back out after the dive
+local BLEND = 0.3 -- seconds to ease into the view, and back out after the dive (also with Reduced Motion: the
+-- view is how the ability is aimed)
 local HEIGHT = 35 -- studs above the caster, looking straight down: the whole strike zone fits on screen
 local FOV = 70
 
@@ -34,6 +36,8 @@ type Aim = {
 	point: Vector3,
 	floor: number, -- the ground height under the caster when they took off
 	zone: Part,
+	home: CFrame, -- the player's camera at the start, relative to the caster's position (rotation kept)
+	fov: number,
 	parts: { Part },
 }
 
@@ -74,6 +78,11 @@ function SkyAim.aim(technique: string, root: BasePart, rise: number, seconds: nu
 	line.Color = Color3.fromRGB(235, 250, 255)
 	line.Transparency = 0.6
 	table.insert(parts, line)
+	local home = if camera then camera.CFrame - root.Position else CFrame.new(0, 8, 14)
+	local fov = if camera then camera.FieldOfView else FOV
+	if camera then
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
 	local ground = Space.ground(root.Position)
 	local zone = Pool.part("SkyAimZone")
 	zone.Shape = Enum.PartType.Cylinder
@@ -96,6 +105,8 @@ function SkyAim.aim(technique: string, root: BasePart, rise: number, seconds: nu
 		point = ground,
 		floor = ground.Y,
 		zone = zone,
+		home = home,
+		fov = fov,
 		parts = parts,
 	}
 end
@@ -130,6 +141,13 @@ function SkyAim.stop()
 	if current then
 		for _, part in current.parts do
 			part:Destroy()
+		end
+		local camera = workspace.CurrentCamera
+		if camera and camera.CameraType == Enum.CameraType.Scriptable then
+			-- hand the player's own view back exactly as it was
+			camera.CFrame = current.home + current.root.Position
+			camera.FieldOfView = current.fov
+			camera.CameraType = Enum.CameraType.Custom
 		end
 	end
 end
@@ -187,14 +205,12 @@ local function step()
 			return
 		end
 	end
-	if GuiService.ReducedMotionEnabled then
-		weight *= 0.5 -- a calmer, partial lift of the view
-	end
 	weight = weight * weight * (3 - 2 * weight)
-	-- straight down, the caster's forward at the top of the screen
+	-- straight down, the caster's forward at the top of the screen, eased from and back to the player's own view
 	local eye = root.Position + Vector3.new(0, HEIGHT, 0)
-	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, eye - Vector3.new(0, 10, 0), current.look), weight)
-	camera.FieldOfView = camera.FieldOfView + (FOV - camera.FieldOfView) * weight
+	local home = current.home + root.Position
+	camera.CFrame = home:Lerp(CFrame.lookAt(eye, eye - Vector3.new(0, 10, 0), current.look), weight)
+	camera.FieldOfView = current.fov + (FOV - current.fov) * weight
 	if current.fired then
 		return
 	end
