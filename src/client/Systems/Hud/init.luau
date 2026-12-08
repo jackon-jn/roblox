@@ -259,6 +259,125 @@ local function dodgeDirection(): Vector3
 end
 
 local TAP = 0.3 -- a Hold key let go sooner than this latches the charge instead of firing it
+-- What each mouse button does to a charge, shown by the cursor while charging (like an alt-fire prompt). A Hold
+-- technique not listed only has the left: let it go.
+local CLICK_HINTS: { [string]: { string } } = {
+	["Fire.EmberBolt"] = { "THROW", "LOB" },
+}
+
+-- What the second press of a Recast technique does: the word its slot shows while the window is open, and the
+-- prompt shown by the cursor for a moment when the window opens (then only the slot word stays, so a long window,
+-- like a summon's, never nags). Combo keeps its hit count.
+local RECASTS: { [string]: { string } } = {
+	Fuse = { "BLOW", "Blow up the fuse" },
+	Charges = { "DASH", "Dash again" },
+	Swap = { "SWAP", "Swap places with the marked target" },
+	Grapple = { "PULL", "Pull yourself to the anchor" },
+	SkyDrop = { "STRIKE", "Click to strike the circle" },
+	Recall = { "RETURN", "Return to your anchor" },
+	Minion = { "SEND", "Send your summon where you point" },
+	Horde = { "SEND", "Send the pack where you point" },
+}
+local RECAST_PROMPT = 2.5 -- seconds the recast prompt stays by the cursor
+local recastPrompt: { slot: number, until_: number }? = nil
+
+type ClickHint = {
+	gui: ScreenGui,
+	root: Frame,
+	right: Frame,
+	leftText: TextLabel,
+	rightText: TextLabel,
+	recast: Frame, -- the recast prompt: a key cap and what that press does
+	recastKey: TextLabel,
+	recastText: TextLabel,
+}
+
+-- A small mouse drawn in UI with one button lit (left or right), and what that button does next to it.
+local function mouseChip(parent: Instance, lit: "left" | "right", order: number): (Frame, TextLabel)
+	local mouseRow = Theme.box(parent, { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38) })
+	mouseRow.LayoutOrder = order
+	Theme.list(mouseRow, Enum.FillDirection.Horizontal, 6).VerticalAlignment = Enum.VerticalAlignment.Center
+	local body = Theme.box(mouseRow, {
+		Size = UDim2.fromOffset(26, 36),
+		BackgroundTransparency = 0.25,
+		BackgroundColor3 = Theme.color.ink,
+		ClipsDescendants = true,
+	})
+	Theme.corner(body, 12)
+	Theme.stroke(body, Theme.color.text, 1.5)
+	for _, side in { "left", "right" } do
+		local button = Theme.box(body, {
+			Position = UDim2.fromScale(if side == "left" then 0 else 0.5, 0),
+			Size = UDim2.fromScale(0.5, 0.45),
+			BackgroundTransparency = if side == lit then 0 else 1,
+			BackgroundColor3 = Theme.color.gold,
+		})
+		Theme.stroke(button, Theme.color.text, 1)
+	end
+	local text = Theme.label(mouseRow, "", {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 36),
+		TextWrapped = false,
+		FontFace = Theme.font.bold,
+		TextSize = Theme.size.heading,
+		TextStrokeTransparency = 0.4,
+	})
+	return mouseRow, text
+end
+
+local function buildClickHint(): ClickHint
+	local gui = Theme.screen("ChargeHint", 2)
+	gui.IgnoreGuiInset = true -- placed by the mouse position, which counts the top bar
+	gui.Enabled = false
+	-- a dark plate, so it reads over fire and sky
+	local root = Theme.box(gui, {
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 0.35,
+		BackgroundColor3 = Theme.color.ink,
+	})
+	Theme.corner(root, 8)
+	Theme.pad(root, 6)
+	Theme.list(root, Enum.FillDirection.Horizontal, 14)
+	local left, leftText = mouseChip(root, "left", 1)
+	local right, rightText = mouseChip(root, "right", 2)
+	local recast = Theme.box(root, { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38) })
+	recast.LayoutOrder = 3
+	Theme.list(recast, Enum.FillDirection.Horizontal, 8).VerticalAlignment = Enum.VerticalAlignment.Center
+	local cap = Theme.box(recast, {
+		Size = UDim2.fromOffset(30, 30),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = Theme.color.gold,
+	})
+	Theme.corner(cap, 6)
+	Theme.stroke(cap, Theme.color.text, 1.5)
+	local recastKey = Theme.label(cap, "", {
+		Size = UDim2.fromScale(1, 1),
+		FontFace = Theme.font.bold,
+		TextSize = Theme.size.heading,
+		TextColor3 = Theme.color.ink,
+	})
+	local recastText = Theme.label(recast, "", {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 36),
+		TextWrapped = false,
+		FontFace = Theme.font.bold,
+		TextSize = Theme.size.heading,
+		TextStrokeTransparency = 0.4,
+	})
+	left:SetAttribute("Charge", true)
+	right:SetAttribute("Charge", true)
+	return {
+		gui = gui,
+		root = root,
+		right = right,
+		leftText = leftText,
+		rightText = rightText,
+		recast = recast,
+		recastKey = recastKey,
+		recastText = recastText,
+	}
+end
 
 -- Lets go of a charging Hold technique: `lob` (right click) throws it close in an arc instead of straight.
 local function letGo(slot: number, useMouse: boolean, lob: boolean)
@@ -429,13 +548,17 @@ end
 
 -- How to use a Hold or Recast technique, said once per session when the first one is equipped.
 local function teach(slot: number, technique: Techniques.Technique, mechanic: Mechanics.Mechanic)
-	if mechanic.input == "Tap" or taught[mechanic.input] then
+	-- each kind of recast says what it does once; a Hold says how to charge once
+	local lesson = if mechanic.input == "Recast" then mechanic.id else mechanic.input
+	if mechanic.input == "Tap" or taught[lesson] then
 		return
 	end
-	taught[mechanic.input] = true
+	taught[lesson] = true
 	local key = if TOUCH then "the button" else KEY_NAMES[slot]
 	local how = if mechanic.input == "Recast"
-		then `{if TOUCH then "tap it" else `press {key}`} again within {mechanic.recastWindow or 1} s`
+		then `recast it ({if TOUCH then "tap it" else `press {key}`} again): {string.lower(
+			(RECASTS[mechanic.id] or { "", "it goes again" })[2]
+		)}`
 		elseif mechanic.id == "Block" then `hold {key} to block`
 		else `tap {key} to charge as you move, then click to throw (right click: lob it close)`
 	showNotice(`{technique.name}: {how}`, TEACH_SECONDS)
@@ -460,7 +583,7 @@ local function refreshLoadout(initial: boolean?)
 		view.tag.Text = if not mechanic
 			then ""
 			elseif mechanic.input == "Hold" then "HOLD"
-			elseif mechanic.input == "Recast" then "AGAIN"
+			elseif mechanic.input == "Recast" then "RECAST"
 			elseif mechanic.move then MOVE_GLYPH
 			else ""
 		view.tag.TextSize = if view.tag.Text == MOVE_GLYPH then 13 else 9
@@ -672,7 +795,10 @@ local function drawSlot(view: SlotView, now: number)
 	if recastLeft > 0 then
 		view.seconds.TextSize = if mechanic and mechanic.id == "Combo" then Theme.size.heading else 13
 		view.seconds.TextColor3 = Theme.color.gold
-		view.seconds.Text = if mechanic and mechanic.id == "Combo" then `x{view.recastCount + 1}` else "AGAIN"
+		local word = if mechanic then RECASTS[mechanic.id] else nil
+		view.seconds.Text = if mechanic and mechanic.id == "Combo"
+			then `x{view.recastCount + 1}`
+			else if word then word[1] else "AGAIN"
 		view.meterFill.Size = UDim2.fromScale(math.clamp(recastLeft / view.recastTotal, 0, 1), 1)
 		view.meterFill.BackgroundColor3 = view.color
 		view.stroke.Color = view.color:Lerp(Theme.color.text, pulse)
@@ -899,7 +1025,44 @@ function Hud.start()
 	-- One loop reads the current character every frame, so nothing needs rebinding on respawn.
 	local shownHealth, shownShield = -1, -1
 	local primedAt = 0
+	local clickHint = if TOUCH then nil else buildClickHint()
 	RunService.RenderStepped:Connect(function()
+		if clickHint then
+			-- by the cursor: while a Hold technique charges, what each mouse button does; for a moment after a
+			-- Recast window opens, which key to press again and what it does
+			local now = os.clock()
+			local charging = chargingSlot()
+			local prompt = recastPrompt
+			local recastSlot = if prompt
+					and now < prompt.until_
+					and slots[prompt.slot].recastFinish > now
+				then prompt.slot
+				else nil
+			local recastMechanic = if recastSlot then slots[recastSlot].mechanic else nil
+			local recastWords = if recastMechanic then RECASTS[recastMechanic.id] else nil
+			if charging == nil and recastWords == nil then
+				clickHint.gui.Enabled = false
+			else
+				clickHint.gui.Enabled = true
+				for _, part in clickHint.root:GetChildren() do
+					if part:IsA("Frame") and part:GetAttribute("Charge") then
+						part.Visible = charging ~= nil
+					end
+				end
+				clickHint.recast.Visible = charging == nil
+				if charging then
+					local labels = CLICK_HINTS[slots[charging].technique] or { "RELEASE" }
+					clickHint.leftText.Text = labels[1]
+					clickHint.rightText.Text = labels[2] or ""
+					clickHint.right.Visible = labels[2] ~= nil
+				elseif recastSlot and recastWords then
+					clickHint.recastKey.Text = KEY_NAMES[recastSlot]
+					clickHint.recastText.Text = recastWords[2]
+				end
+				local mouse = UserInputService:GetMouseLocation()
+				clickHint.root.Position = UDim2.fromOffset(mouse.X + 28, mouse.Y + 24)
+			end
+		end
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		gui.Enabled = humanoid ~= nil
@@ -956,6 +1119,9 @@ function Hud.start()
 			return
 		end
 		if seconds > 0 then
+			if view.recastFinish <= os.clock() then
+				recastPrompt = { slot = slot, until_ = os.clock() + RECAST_PROMPT } -- a window just opened
+			end
 			view.recastFinish = os.clock() + seconds
 			view.recastTotal = seconds
 			view.recastCount += 1
