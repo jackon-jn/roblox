@@ -141,6 +141,7 @@ return {
 	AID_SHIELD = 0.5,
 	BASIC_ATTACK = 0.4,
 	BASIC_RECOVERY = 0.65,
+	SLOTS = 10, -- techniques a player equips, cast with the number keys 1-9 and 0 (user, 2026-12-08)
 	DODGE_DISTANCE = 12, -- the client runs the dodge on key press (prediction); the server checks and pays it
 	DODGE_TIME = 0.25,
 }

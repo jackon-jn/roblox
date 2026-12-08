@@ -44,7 +44,7 @@ Combat.Status = Status
 Combat.Entities = Entities
 Combat.FrameRunner = FrameRunner
 
-local SLOTS = 4
+local SLOTS = Frames.SLOTS
 local MAX_ID_LENGTH = 64
 local ENERGY_MAX = 100
 local STAMINA_MAX = 100
@@ -108,7 +108,7 @@ local function runtime(player: Player): Runtime
 		return existing
 	end
 	local created: Runtime = {
-		loadout = { "", "", "", "" },
+		loadout = table.create(SLOTS, ""),
 		cooldowns = {},
 		castLock = 0,
 		basicReady = 0,

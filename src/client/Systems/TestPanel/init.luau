@@ -1,5 +1,5 @@
 --!strict
--- Test panel (button on the left edge or key T): equip any affinity, put any technique in the 4 ability slots,
+-- Test panel (button on the left edge or key T): equip any affinity, put any technique in the 10 ability slots,
 -- and read the Combos guide (all 36 reactions: recipe, effect, who sets up the status).
 -- It only sends requests (Affinity.Equip, Combat.SetSlot); the server decides and replicates the result.
 
@@ -11,6 +11,7 @@ local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Attributes = require(ReplicatedStorage.Shared.Affinity.Attributes)
 local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Reactions = require(ReplicatedStorage.Shared.Abilities.Reactions)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
@@ -35,7 +36,7 @@ local HINT = 16 -- height of one hint line on the Abilities tab (how-to, then th
 local TAB = if TOUCH then 72 else 100 -- width of a tab button
 local TAB_GAP = if TOUCH then 4 else 6
 local TABS = 3 * (TAB + TAB_GAP) -- width of the three tabs
-local KEY_NAMES = { "Q", "E", "R", "F" }
+local KEY_NAMES = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
 local CHIP = 22 -- height of a recipe chip on the Combos tab
 
 local player = Players.LocalPlayer
@@ -518,17 +519,18 @@ function TestPanel.start()
 			end
 			card.Activated:Connect(function()
 				Net.fireServer("Combat.SetSlot", selectedSlot, technique.id)
-				selectedSlot = selectedSlot % 4 + 1 -- the next tap fills the next slot
+				selectedSlot = selectedSlot % Frames.SLOTS + 1 -- the next tap fills the next slot
 				renderSlots()
 			end)
 		end
 	end
 
-	for slot = 1, 4 do
+	local slotWidth = 0.78 / Frames.SLOTS -- the slots share the row's first 78% (then the move count, Clear)
+	for slot = 1, Frames.SLOTS do
 		local button = Theme.button(slotRow, "", {
 			Name = `Slot{slot}`,
-			Position = UDim2.fromScale((slot - 1) * 0.195, 0),
-			Size = UDim2.new(0.195, -TAB_GAP, 1, 0),
+			Position = UDim2.fromScale((slot - 1) * slotWidth, 0),
+			Size = UDim2.new(slotWidth, -TAB_GAP, 1, 0),
 			ClipsDescendants = true,
 		})
 		Theme.fitText(button, Theme.size.body)

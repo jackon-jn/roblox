@@ -15,7 +15,7 @@ local STORE_NAME = if IS_SANDBOX then `PlayerData_Dev_{game.PlaceId}` else "Play
 local TEMPLATE = {
 	Avatar = { Body = "", Look = nil :: any, Outfits = {} :: { [string]: boolean } },
 	Affinity = { Active = "Unbound" },
-	Abilities = { Loadout = { "", "", "", "" } },
+	Abilities = { Loadout = { "", "", "", "", "", "", "", "", "", "" } }, -- Frames.SLOTS
 }
 
 export type Data = typeof(TEMPLATE)
