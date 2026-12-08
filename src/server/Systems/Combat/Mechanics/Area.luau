@@ -13,6 +13,7 @@ local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Projectiles = require(script.Parent.Parent.Projectiles)
 local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
@@ -642,11 +643,21 @@ end
 
 local function summon(cast: Cast, _character: Model, _root: BasePart, aim: Vector3, context: any): boolean
 	local p = params(cast)
+	if context.phase == "Recast" then
+		-- a press while the summon lives is a command: strike the enemy at the aim, or go there
+		if not Entities.command(cast.player, aim) then
+			context.closeRecast()
+		end
+		return true
+	end
 	local options = cast.options
 	local kind = p.summon or options.summon or "Melee"
 	local entity = Entities.summon(cast, aim, kind, options.slots or 1, p.life or SUMMON.life)
 	entity.prefer = p.prefer
 	entity.living = options.living == true
+	if Mechanics.byId[cast.technique.mechanic].input == "Recast" then
+		context.openRecast() -- the window lasts the summon's life: each press is a command
+	end
 	if p.heal then
 		local power = Core.power(cast.player)
 		entity.act = every(1, true, function(self)

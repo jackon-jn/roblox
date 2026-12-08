@@ -289,6 +289,20 @@ P.landing = {
 	rFoot = { 0.6, 0, 0.9 },
 }
 
+-- Skystride: a coiled kick off the ground, then flat out on the wind, arms spread
+P.glide = {
+	drop = 0.1,
+	root = { -65, 0, 0 },
+	waist = { 10, 0, 0 },
+	neck = { 55, 0, 0 },
+	rHand = { 1.9, 0.2, 0.4 },
+	lHand = { -1.9, 0.2, 0.4 },
+	rWrist = { 0, 0, -20 },
+	lWrist = { 0, 0, 20 },
+	lFoot = { -0.3, 0.6, 0.9 },
+	rFoot = { 0.3, 0.3, 1.2 },
+}
+
 -- reactions ----------------------------------------------------------------------------------------------------------
 P.flinch = {
 	drop = 0.2,
@@ -434,6 +448,65 @@ MoveBook.chase = move({
 	{ s = 0.9, pose = P.landing, ease = "linear" },
 	{ s = 1.2, pose = P.ready, ease = "inOut" },
 })
+
+-- Skystride: kick off, then the glide held for as long as it lasts
+MoveBook.glide = move({
+	{ w = 0, pose = P.dashCrouch },
+	{ s = 0.08, pose = P.skyThrust, ease = "snap" },
+	{ s = 0.4, pose = P.glide, ease = "inOut" },
+	{ s = 1.6, pose = P.glide, ease = "linear" },
+	{ s = 1.9, pose = P.ready, ease = "inOut" },
+})
+
+-- a recast with its own body language (else MoveBook.recast): Skystride's dive into the slam
+MoveBook.recastBy = {
+	["Wind.Skystride"] = move({
+		{ w = 0, pose = P.glide },
+		{ w = 1, pose = P.chaseReach, ease = "out" },
+		{ s = 0.05, pose = P.dive, ease = "snap" },
+		{ s = 0.25, pose = P.dive, ease = "linear" },
+		{ s = 0.3, pose = P.landing, ease = "snap" },
+		{ s = 0.7, pose = P.landing, ease = "linear" },
+		{ s = 1.0, pose = P.ready, ease = "inOut" },
+	}),
+}
+
+-- summons -----------------------------------------------------------------------------------------------------------
+-- climbing out of the ground: one hand claws up, the other heaves, then it straightens and roars
+MoveBook.emerge = move({
+	{ w = 0, pose = P.skyThrust },
+	{ s = 0.35, pose = P.chaseReach, ease = "inOut" },
+	{ s = 0.7, pose = P.powerCrouch, ease = "out" },
+	{ s = 0.85, pose = P.powerCrouch, ease = "linear" },
+	{ s = 0.92, pose = P.powerRoar, ease = "snap" },
+	{ s = 1.4, pose = P.powerRoar, ease = "linear" },
+	{ s = 1.7, pose = P.ready, ease = "inOut" },
+})
+-- a hunched stalk (played again while it keeps moving)
+MoveBook.stalk = move({
+	{ w = 0, pose = P.ready },
+	{ s = 0.18, pose = P.jab, ease = "inOut" },
+	{ s = 0.36, pose = P.cross, ease = "inOut" },
+	{ s = 0.5, pose = P.ready, ease = "inOut" },
+}, 1)
+-- its strike: a wide raking swipe
+MoveBook.summonStrike = strike(P.swipeCoil, P.swipeStrike, 0.12)
+-- the commanded strike ends in a two-handed grab that holds the target up
+MoveBook.summonGrab = move({
+	{ w = 0, pose = P.swipeCoil },
+	{ s = 0.05, pose = P.swipeStrike, ease = "snap" },
+	{ s = 0.2, pose = P.carry, ease = "snap" },
+	{ s = 1.3, pose = P.carry, ease = "linear" },
+	{ s = 1.6, pose = P.ready, ease = "inOut" },
+})
+-- the owner pointed: it snaps its head round and charges
+MoveBook.summonCommand = move({
+	{ w = 0, pose = P.ready },
+	{ s = 0.05, pose = P.dashCrouch, ease = "snap" },
+	{ s = 0.15, pose = P.dashLean, ease = "snap" },
+	{ s = 0.7, pose = P.dashLean, ease = "linear" },
+	{ s = 0.9, pose = P.ready, ease = "inOut" },
+}, 0.6)
 
 -- a dodge that cancels a cast: a quick duck out of the pose
 MoveBook.cancel = move({

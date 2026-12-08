@@ -167,6 +167,15 @@ local LIST: { Mechanic } = {
 	),
 	m("Jump", "Dash", 0.25, 0.4, "Leave the landing circle", "Leap to a point", { move = true }),
 	m("Air", "Dash", 0.15, 0.3, "Anti-air", "Launch up and forward", { move = true }),
+	m(
+		"Glide",
+		"Dash",
+		0.15,
+		0.3,
+		"Hit the glider; leave the landing circle",
+		"Launch up, glide where you steer, press again to dive and slam",
+		{ move = true, input = "Recast", recastWindow = 1.7 }
+	),
 	m("PhaseStep", "Dash", 0.15, 0.4, "Hit the end point", "Pass through; projectiles miss", { move = true }),
 	m(
 		"Recall",
@@ -202,7 +211,15 @@ local LIST: { Mechanic } = {
 	m("Ward", "Aid", 0.3, 0.3, "Break the construct", "Reinforce or shield"),
 	-- Constructs (Wall, Summon, Trap frames)
 	m("Wall", "Wall", 0.4, 0.3, "Go around, break it", "Barrier with HP"),
-	m("Minion", "Summon", 0.4, 0.3, "Kill it", "Summons a fighter"),
+	m(
+		"Minion",
+		"Summon",
+		0.4,
+		0.3,
+		"Kill it",
+		"Summons a fighter; press again to send it at an enemy or a spot",
+		{ input = "Recast", recastWindow = 12 }
+	),
 	m("Turret", "Summon", 0.4, 0.3, "Kill it", "Fixed shooter"),
 	m("Healer", "Summon", 0.4, 0.3, "Kill it", "Heals or repairs near it"),
 	m("Decoy", "Summon", 0.3, 0.3, "Find the real one", "Fake target"),

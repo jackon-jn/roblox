@@ -41,7 +41,18 @@ local PARAMS: { [string]: { [string]: number } } = {
 	["Lightning.Flashstep"] = { distance = 8, time = 0.15 },
 	["Metal.MagnetAnchor"] = { dragRadius = 6, drag = 5, pullSpeed = 45 },
 	["Beast.PredatorLeap"] = { time = 0.5, height = 6, huntedRange = 1.5, land = 0.85, radius = 4 },
-	["Wind.Skystride"] = { forward = 16, up = 18, time = 0.7, watch = 1.4 },
+	["Wind.Skystride"] = {
+		forward = 12,
+		up = 16,
+		time = 0.45,
+		glide = 1.2, -- seconds of steered glide after the launch
+		speed = 26, -- glide speed, studs/s
+		sink = 0.22, -- glide descent per stud forward
+		reach = 32, -- the dive goes at most this far
+		dive = 0.2,
+		radius = 8,
+		coefScale = 1.2,
+	},
 	["Gravity.Lightfall"] = { rise = 12, float = 1, crash = 0.2, radius = 6, coefScale = 1.35 },
 	["Spirit.SpectralStep"] = { distance = 14, time = 0.3 },
 }
@@ -441,6 +452,61 @@ function handlers.Air(cast, character, root, aim, context)
 			end
 		end)
 	end)
+	return true
+end
+
+--[[
+	Skystride: launch up and forward (what you pass is lifted), then glide where the player steers; a recast in the
+	air dives at the aim point and slams, lifting what it hits (a launch the chase can follow).
+]]
+function handlers.Glide(cast, character, root, aim, context)
+	local p = PARAMS[cast.technique.id]
+	if p == nil then
+		return false
+	end
+	local kit = context.kit
+	if context.phase == "Recast" then
+		context.closeRecast();
+		(context.recast :: any).data.dived = true
+		local offset = (aim - root.Position) * FLAT
+		local target = if offset.Magnitude > p.reach then root.Position + offset.Unit * p.reach else aim
+		local landing = kit.groundBelow(target + Vector3.new(0, 4, 0), character)
+		local dive = landing + STAND - root.Position
+		Core.state(character).dodgeUntil = os.clock() + p.dive
+		Net.fire("Combat.Move", cast.player, dive.Unit, dive.Magnitude, p.dive, false)
+		fx(cast, kit, { kind = "Telegraph", position = landing, radius = p.radius, duration = p.dive })
+		task.delay(p.dive + LAG * 0.5, function()
+			if not Core.alive(character) then
+				return
+			end
+			Core.fx({
+				kind = "Slam",
+				caster = character,
+				position = landing,
+				color = kit.colorOf(cast),
+				domain = cast.domain,
+			})
+			for _, enemy in ReactionEngine.enemiesNear(landing, p.radius, nil) do
+				Hit.apply(cast, enemy, p.coefScale) -- Skystride's options lift: the slam launches them
+			end
+		end)
+		return true
+	end
+	local look = kit.flatLook(root, aim)
+	local flight = { dived = false }
+	local launch = look * clearDistance(character, root.Position, look, p.forward) + Vector3.new(0, p.up, 0)
+	travel(cast, character, root, launch.Unit, launch.Magnitude, p.time, function(enemy)
+		Hit.apply(cast, enemy)
+	end, false)
+	Core.fx({ kind = "Glide", caster = character, seconds = p.time + p.glide, color = kit.colorOf(cast) })
+	task.delay(p.time, function()
+		if Core.alive(character) and not flight.dived then
+			-- a steered glide: the client turns the horizontal part with the player's input, the sink stays
+			local glide = (look + Vector3.new(0, -p.sink, 0)).Unit
+			Net.fire("Combat.Move", cast.player, glide, p.speed * p.glide, p.glide, true)
+		end
+	end)
+	context.openRecast(flight)
 	return true
 end
 

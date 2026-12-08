@@ -15,7 +15,7 @@ local MAX_HOLD = 1.5 -- hard cap, seconds
 local OWNER_BACK = 0.4 -- after a throw the holder keeps simulating briefly, so the throw is smooth on their screen
 
 export type Handle = {
-	holder: Model,
+	holder: Model?,
 	victim: Model,
 	grip: Attachment,
 	pin: Attachment,
@@ -72,10 +72,11 @@ end
 
 --[[
 	Pins `victim` to a point `offset` in front of `holder` (holder's root space) for up to `seconds`.
+	`holderPart` replaces the holder's root for a holder without one (a summon is a single part).
 	Returns nil if the victim cannot be held (a boss, a player, armored, already held, or dead).
 ]]
-function Hold.grab(holder: Model, victim: Model, seconds: number, offset: Vector3?): Handle?
-	local holderRoot, victimRoot = Core.root(holder), Core.root(victim)
+function Hold.grab(holder: Model?, victim: Model, seconds: number, offset: Vector3?, holderPart: BasePart?): Handle?
+	local holderRoot, victimRoot = holderPart or Core.root(holder), Core.root(victim)
 	local humanoid = Core.humanoid(victim)
 	if
 		holderRoot == nil
@@ -112,7 +113,7 @@ function Hold.grab(holder: Model, victim: Model, seconds: number, offset: Vector
 	turn.Parent = victimRoot
 	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 	Core.state(victim).heldUntil = os.clock() + duration
-	local player = Players:GetPlayerFromCharacter(holder)
+	local player = if holder then Players:GetPlayerFromCharacter(holder) else nil
 	if player then
 		setOwner(victimRoot, player)
 	end
@@ -123,7 +124,7 @@ function Hold.grab(holder: Model, victim: Model, seconds: number, offset: Vector
 	humanoid.Died:Once(function()
 		Hold.release(handle, nil)
 	end)
-	local holderHumanoid = Core.humanoid(holder)
+	local holderHumanoid = if holder then Core.humanoid(holder) else nil
 	if holderHumanoid then
 		holderHumanoid.Died:Once(function()
 			Hold.release(handle, nil)

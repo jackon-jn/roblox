@@ -476,6 +476,7 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 	state.basicReady = state.castLock
 	state.basicStep = 0
 	local color = if Domains.byId[state.lastDomain] then Domains.byId[state.lastDomain].color else Color3.new(1, 1, 1)
+	Core.state(target).liftedBy = nil -- one chase per launch
 	local offset = targetRoot.Position + Vector3.new(0, 1.5, 0) - root.Position
 	Core.state(character).dodgeUntil = os.clock() + CHASE_TIME -- untouchable while flying in
 	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), CHASE_TIME)
@@ -528,15 +529,16 @@ local function onBasic(player: Player, aim: Vector3)
 	local character, root = liveCharacter(player)
 	local state = runtime(player)
 	local now = os.clock()
-	if character == nil or root == nil or not Core.canAct(character) or state.basicReady > now then
+	if character == nil or root == nil or not Core.canAct(character) then
 		return
 	end
-	if state.castLock > now then
-		return
-	end
+	-- the chase cancels the launcher's own recovery: that is the follow-up's whole point
 	local target = chaseTarget(player, root)
-	if target then
+	if target and Core.pendingCasts[character] == nil and state.holding == nil then
 		chase(player, character, root, target)
+		return
+	end
+	if state.basicReady > now or state.castLock > now then
 		return
 	end
 	state.basicStep = if now - state.basicAt > STRING_RESET then 1 else state.basicStep % #STRING_RECOVERY + 1

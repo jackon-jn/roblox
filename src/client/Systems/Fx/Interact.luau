@@ -5,9 +5,11 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Cine = require(script.Parent.Cine)
 local Debris = require(script.Parent.Debris)
+local EntityFx = require(script.Parent.EntityFx)
 local Feel = require(script.Parent.Feel)
 local Kits = require(script.Parent.Kits)
 local MoveBook = require(script.Parent.MoveBook)
@@ -77,6 +79,92 @@ function handlers.Chase(fx, color)
 	if mine(caster) then
 		hidePrompt()
 		Cine.play("slam", root, CHASE_SHOT)
+	end
+end
+
+-- Skystride's flight: a cyclone kicks off the ground, then wind streams off the body while it glides.
+function handlers.Glide(fx, color)
+	local caster = fx.caster
+	local root = rootOf(caster)
+	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.2, 3) else 1.5
+	if root == nil then
+		return
+	end
+	Moves.play(caster, MoveBook.glide, 0)
+	local at = Space.ground(root.Position)
+	Sfx.play("whoosh_heavy", at)
+	Shapes.play("twister", {
+		cframe = CFrame.new(at),
+		base = true,
+		from = Vector3.new(3, 2, 3),
+		to = Vector3.new(7, 14, 7),
+		color = color,
+		life = 0.45,
+		spin = 900,
+		alpha = { 0.1, 0.3, 1 },
+	})
+	Shapes.play("ring", {
+		cframe = CFrame.new(at),
+		base = true,
+		from = Vector3.new(3, 0.8, 3),
+		to = Vector3.new(16, 0.1, 16),
+		color = WHITE,
+		life = 0.35,
+		alpha = { 0, 1 },
+	})
+	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), WHITE, 1.2, 6)
+	local streams = {
+		Pool.stream(Kits.shared.lines, CFrame.new(root.Position), color, 1.2, 26),
+		Pool.stream(Kits.shared.ghost, CFrame.new(root.Position), WHITE, 1.1, 22),
+	}
+	local ends = os.clock() + seconds
+	local connection: RBXScriptConnection
+	connection = RunService.Heartbeat:Connect(function()
+		local done = os.clock() > ends or root.Parent == nil
+		for _, unit in streams do
+			if unit then
+				if done then
+					Pool.finish(unit)
+				else
+					unit.attachment.WorldPosition = root.Position
+				end
+			end
+		end
+		if done then
+			connection:Disconnect()
+		end
+	end)
+end
+
+-- A summon strikes: its body rakes (or grabs, after a command) and the hit flares on the target.
+function handlers.SummonStrike(fx, color)
+	local rig = if typeof(fx.summon) == "Instance" then EntityFx.rigOf(fx.summon) else nil
+	local targetRoot = rootOf(fx.target)
+	if rig then
+		Moves.play(rig, if fx.grab == true then MoveBook.summonGrab else MoveBook.summonStrike, 0)
+	end
+	if targetRoot then
+		Sfx.play(if fx.grab == true then "hit_heavy" else "whoosh_light", targetRoot.Position)
+		Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, if fx.grab == true then 2 else 1.2, 1)
+		local kit = Kits.byDomain[fx.domain] or Kits.byDomain.Basic
+		Pool.burst(kit.bits, CFrame.new(targetRoot.Position), color, 0.8, 6)
+	end
+end
+
+-- The owner sent a summon: a mark on what it was sent at, and the summon lunges off.
+function handlers.SummonCommand(fx, color)
+	local rig = if typeof(fx.summon) == "Instance" then EntityFx.rigOf(fx.summon) else nil
+	if rig then
+		Moves.play(rig, MoveBook.summonCommand, 0)
+	end
+	local targetRoot = rootOf(fx.target)
+	local at = if targetRoot then targetRoot.Position elseif typeof(fx.point) == "Vector3" then fx.point else nil
+	if at then
+		Pool.burst(Kits.shared.ring, CFrame.new(Space.ground(at)), color, 3.5, 1)
+		Pool.burst(Kits.shared.impact, CFrame.new(at), color, 1.3, 1)
+	end
+	if typeof(fx.summon) == "Instance" and fx.summon:IsA("BasePart") then
+		Sfx.play("whoosh_heavy", fx.summon.Position)
 	end
 end
 
@@ -227,7 +315,11 @@ function Interact.handle(fx: any): boolean
 	if handler == nil then
 		return false
 	end
-	if typeof(fx.caster) ~= "Instance" and fx.kind ~= "WallSlam" and fx.kind ~= "Slam" then
+	local needsCaster = fx.kind ~= "WallSlam"
+		and fx.kind ~= "Slam"
+		and fx.kind ~= "SummonStrike"
+		and fx.kind ~= "SummonCommand"
+	if needsCaster and typeof(fx.caster) ~= "Instance" then
 		return true
 	end
 	if fx.kind == "Slam" and typeof(fx.position) ~= "Vector3" then

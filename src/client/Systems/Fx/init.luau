@@ -560,7 +560,7 @@ function handlers.Cast(fx, color, kit, big)
 	-- the body acts the cast out: the technique's own move, else its frame's; a recast is a quick snap
 	local technique = if type(fx.technique) == "string" then Techniques.byId[fx.technique] else nil
 	local move = if fx.recast == true
-		then MoveBook.recast
+		then (if technique then MoveBook.recastBy[technique.id] else nil) or MoveBook.recast
 		else (if technique then MoveBook.byTechnique[technique.id] else nil) or MoveBook.byFrame[fx.frame]
 	if move then
 		Moves.play(caster, move, windup + channel)

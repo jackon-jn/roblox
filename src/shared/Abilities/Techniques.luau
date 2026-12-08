@@ -339,8 +339,8 @@ t(
 	"Wind.Skystride",
 	"Skystride",
 	3,
-	"Air",
-	"Launch up and forward; airborne 1.5 s.",
+	"Glide",
+	"Launch up and forward, glide where you steer; press again to dive and slam, launching what you hit.",
 	"Force knocks lifted targets down (R16).",
 	{ lift = true }
 )

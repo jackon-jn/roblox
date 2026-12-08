@@ -323,7 +323,10 @@ function move(direction: any, distance: any, duration: any, steer: any)
 	current = attachment
 	local steering = if steer == true
 		then RunService.RenderStepped:Connect(function()
-			velocity.VectorVelocity = dodgeDirection() * speed -- movement input, or the camera's look
+			-- movement input (or the camera's look) turns the horizontal part; a glide keeps its sink
+			local unit = if vertical then direction.Unit else flat.Unit
+			local across = Vector3.new(unit.X, 0, unit.Z).Magnitude
+			velocity.VectorVelocity = dodgeDirection() * speed * across + Vector3.new(0, unit.Y * speed, 0)
 		end)
 		else nil
 	task.delay(duration, function()

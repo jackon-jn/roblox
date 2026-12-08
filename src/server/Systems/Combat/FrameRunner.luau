@@ -492,6 +492,7 @@ end
 
 local STRING_STEP = 2.5 -- each hit of the string steps the attacker forward (studs)
 local STRING_KNOCKBACK = 14 -- the last hit
+local STRING_REACH = 3.2 -- the string stops stepping this close to an enemy
 local WALL_SLAM_STAGGER = 30
 local stringWall = RaycastParams.new()
 stringWall.FilterType = Enum.RaycastFilterType.Exclude
@@ -507,7 +508,23 @@ function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3, step: n
 	local mantle = character:GetAttribute("Mantle")
 	local domain = if type(mantle) == "string" and Domains.byId[mantle] then mantle else nil
 	local finisher = step == last
-	Net.fire("Combat.Move", player, look, STRING_STEP, 0.1, false)
+	-- step in, but stop at arm's length from the nearest enemy ahead (never run into or past it)
+	local stepLength = STRING_STEP
+	local ahead = workspace:GetPartBoundsInBox(
+		CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -5),
+		Vector3.new(6, 7, 10),
+		overlap
+	)
+	for _, enemy in enemiesInParts(ahead) do
+		local enemyRoot = Core.root(enemy)
+		if enemyRoot then
+			local gap = ((enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+			stepLength = math.min(stepLength, math.max(gap - STRING_REACH, 0))
+		end
+	end
+	if stepLength > 0.2 then
+		Net.fire("Combat.Move", player, look, stepLength, 0.1, false)
+	end
 	Core.fx({
 		kind = "Slash",
 		origin = root.Position,
@@ -522,6 +539,7 @@ function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3, step: n
 	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -3.5)
 	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(6, 7, 7), overlap)
 	for _, enemy in enemiesInParts(parts) do
+		Entities.assist(player, enemy)
 		Core.damage(
 			enemy,
 			{ source = player, kind = "Basic", coef = Frames.BASIC_ATTACK * (if finisher then 1.6 else 1) }
