@@ -193,6 +193,10 @@ local function aim(useMouse: boolean): (Instance?, Vector3)
 end
 
 local function aimPoint(useMouse: boolean): Vector3
+	local sky = Fx.SkyAim.point()
+	if sky then
+		return sky -- Skystride: the circle on the ground is the aim
+	end
 	local _, point = aim(useMouse)
 	return point
 end
@@ -259,6 +263,19 @@ local function cast(slot: number, useMouse: boolean)
 		refreshHint()
 	end
 	Net.fireServer("Combat.Cast", slot, aimPoint(useMouse))
+	if view.technique ~= "" and view.technique == Fx.SkyAim.technique() then
+		Fx.SkyAim.dived() -- that press was the dive
+	end
+end
+
+-- The slot holding a technique, if equipped.
+local function slotOf(technique: string): number?
+	for slot, view in slots do
+		if view.technique == technique then
+			return slot
+		end
+	end
+	return nil
 end
 
 -- The end of a hold (key or button up). Only Hold techniques listen for it.
@@ -272,6 +289,12 @@ local function release(slot: number, useMouse: boolean)
 end
 
 local function basic(useMouse: boolean)
+	local sky = Fx.SkyAim.technique()
+	local skySlot = if sky then slotOf(sky) else nil
+	if skySlot then
+		cast(skySlot, useMouse) -- aiming from the sky: a click dives
+		return
+	end
 	Net.fireServer("Combat.Basic", aimPoint(useMouse))
 end
 
@@ -883,6 +906,12 @@ function Hud.start()
 		end
 	end)
 	Net.onClient("Combat.Move", move)
+	Fx.SkyAim.fire = function(technique: string)
+		local slot = slotOf(technique)
+		if slot then
+			cast(slot, true)
+		end
+	end
 	Net.onClient("Combat.Halt", function()
 		-- the server refused a dodge: stop the dodge this client predicted, never a glide, dive or dash
 		local dodging = predicted

@@ -20,13 +20,12 @@ type Params = {
 	width: number?, -- studs across (default twice the Strike frame's radius)
 	coef: number?, -- damage scale on the Strike coefficient (clamp: at most 1.35 in total per cast)
 	options: { [string]: any }?, -- Hit options added for this technique
-	embers: number?, -- seconds a burning patch stays in front of the caster
+	embers: number?, -- seconds the burning patches left by the swing stay
 	chain: number?, -- arcs on to this many more enemies
 	status: string?, -- extra control status on every enemy hit
 	energySteal: number?, -- energy taken from the first enemy hit
 	wallSlam: number?, -- stagger added when the push would drive the target into a wall
 	delay: number?, -- the real hit lands this long after the visible slash
-	lunge: number?, -- studs the caster steps in before the swing (stops short of the nearest enemy)
 	spike: boolean?, -- a Lifted enemy caught by the swing is kicked down into the ground
 }
 
@@ -34,7 +33,6 @@ local STRIKE = Frames.byId.Strike
 
 local PARAMS: { [string]: Params } = {
 	-- Sweep
-	["Fire.FlameSweep"] = { embers = 1.5, lunge = 5, spike = true },
 	["Water.Wavebreak"] = { width = 10 }, -- push 8 comes from its options
 	["Lightning.ArcPalm"] = { chain = 1 },
 	["Light.LuminousEdge"] = { status = "Blinded" }, -- reveal comes from its options
@@ -53,6 +51,7 @@ local PARAMS: { [string]: Params } = {
 	["Wind.RisingGust"] = { width = 5 }, -- lift option
 	["Metal.SteelRend"] = {},
 	["Poison.ToxicCut"] = { reach = 7 },
+	["Fire.FlameSweep"] = { reach = 10, embers = 2, spike = true, options = { push = 8 } }, -- Spin
 	["Earth.TectonicFist"] = {},
 	["Gravity.GravityPalm"] = { reach = 4, width = 4, options = { pull = false, stagger = 30 } },
 	["Mind.FocusBreak"] = { status = "Silenced" },
@@ -187,6 +186,31 @@ local function strike(
 	return hit
 end
 
+-- A launched enemy caught by the swing is kicked straight down into the ground.
+local function spikeDown(cast: Hit.Cast, character: Model, kit: any, swept: { Model })
+	for _, enemy in swept do
+		local enemyRoot = Core.root(enemy)
+		if enemyRoot and not Core.isBoss(enemy) and Status.has(enemy, "Lifted") and Core.airborne(enemy) then
+			enemyRoot.AssemblyLinearVelocity = Vector3.new(0, -90, 0)
+			local ground = kit.groundBelow(enemyRoot.Position, character)
+			task.delay(math.clamp((enemyRoot.Position.Y - ground.Y) / 90, 0.05, 0.6), function()
+				Core.fx({
+					kind = "Slam",
+					caster = character,
+					target = enemy,
+					position = ground,
+					color = kit.colorOf(cast),
+					domain = cast.domain,
+				})
+				if Core.alive(enemy) then
+					Hit.apply(cast, enemy, 0.6)
+					Core.addStagger(enemy, 30)
+				end
+			end)
+		end
+	end
+end
+
 local handlers: { [string]: Handler } = {}
 
 function handlers.Sweep(cast, character, root, aim, context)
@@ -218,58 +242,7 @@ function handlers.Sweep(cast, character, root, aim, context)
 		end)
 		return true
 	end
-	if params.lunge then
-		-- a lunging kick: step in first (stopping short of the nearest enemy), then sweep
-		local look2 = kit.flatLook(root, aim)
-		local reachOut = params.lunge
-		local ahead = kit.enemiesInParts(
-			workspace:GetPartBoundsInBox(
-				CFrame.lookAt(root.Position, root.Position + look2) * CFrame.new(0, 0, -(params.lunge + 3) / 2),
-				Vector3.new(6, 7, params.lunge + 3),
-				kit.overlap
-			)
-		)
-		for _, enemy in ahead do
-			local enemyRoot = Core.root(enemy)
-			if enemyRoot then
-				local gap = ((enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
-				reachOut = math.min(reachOut, math.max(gap - 3, 0))
-			end
-		end
-		if reachOut > 0.3 then
-			Net.fire("Combat.Move", cast.player, look2, reachOut, 0.12, false)
-		end
-	end
-	local swept = strike(cast, character, root, aim, kit)
-	if params.spike then
-		-- a launched enemy in the sweep is kicked straight down into the ground
-		for _, enemy in swept do
-			local enemyRoot = Core.root(enemy)
-			if enemyRoot and not Core.isBoss(enemy) and Status.has(enemy, "Lifted") and Core.airborne(enemy) then
-				enemyRoot.AssemblyLinearVelocity = Vector3.new(0, -90, 0)
-				local ground = kit.groundBelow(enemyRoot.Position, character)
-				task.delay(math.clamp((enemyRoot.Position.Y - ground.Y) / 90, 0.05, 0.4), function()
-					Core.fx({
-						kind = "Slam",
-						caster = character,
-						target = enemy,
-						position = ground,
-						color = kit.colorOf(cast),
-						domain = cast.domain,
-					})
-					if Core.alive(enemy) then
-						Hit.apply(cast, enemy, 0.6)
-						Core.addStagger(enemy, 30)
-					end
-				end)
-			end
-		end
-	end
-	if params.embers then
-		local embers = table.clone(cast)
-		embers.coef = cast.coef * 0.5
-		Entities.field(embers, kit.groundBelow(root.Position + look * 4, character), 3.5, params.embers, "Trail")
-	end
+	strike(cast, character, root, aim, kit)
 	return true
 end
 
@@ -369,21 +342,51 @@ function handlers.Combo(cast, character, root, aim, context)
 	return true
 end
 
--- Toxic Cut: a slash all around the caster.
-function handlers.Spin(cast, character, root, _aim, context)
+-- Toxic Cut: slash all around. Flame Sweep: a spinning kick that throws a ring of fire out to its reach, knocks
+-- everything away, spikes a launched enemy down and leaves a ring of embers.
+function handlers.Spin(cast, character, root, aim, context)
 	local params = paramsOf(cast)
 	local kit = context.kit
+	cast = withOptions(cast, params.options)
 	local reach = params.reach or 7
-	for quarter = 0, 3 do
-		local look = CFrame.Angles(0, quarter * math.pi / 2, 0):VectorToWorldSpace(root.CFrame.LookVector)
-		slashFx(cast, kit, root.Position, look * Vector3.new(1, 0, 1), reach)
+	if params.embers then
+		Core.fx({
+			kind = "Slash",
+			origin = root.Position,
+			direction = kit.flatLook(root, aim),
+			range = reach,
+			spin = true, -- one ring all the way round, and the caster's body spins with it
+			caster = character,
+			color = kit.colorOf(cast),
+			domain = cast.domain,
+			technique = cast.technique.id,
+		})
+	else
+		for quarter = 0, 3 do
+			local look = CFrame.Angles(0, quarter * math.pi / 2, 0):VectorToWorldSpace(root.CFrame.LookVector)
+			slashFx(cast, kit, root.Position, look * Vector3.new(1, 0, 1), reach)
+		end
 	end
+	local swept = {}
 	local parts = workspace:GetPartBoundsInRadius(root.Position, reach, kit.overlap)
 	for index, enemy in kit.enemiesInParts(parts) do
 		Hit.apply(cast, enemy, params.coef or 1)
 		onStruck(cast, character, enemy, index == 1, kit)
+		table.insert(swept, enemy)
 	end
 	Entities.constructReactions(cast.domain, root.Position, reach, cast.player)
+	if params.spike then
+		spikeDown(cast, character, kit, swept)
+	end
+	if params.embers then
+		local embers = table.clone(cast)
+		embers.coef = cast.coef * 0.4
+		for index = 1, 4 do
+			local angle = index * math.pi / 2 + math.pi / 4
+			local at = root.Position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * reach * 0.6
+			Entities.field(embers, kit.groundBelow(at, character), 2.5, params.embers, "Trail")
+		end
+	end
 	return true
 end
 

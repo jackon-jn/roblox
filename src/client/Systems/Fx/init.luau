@@ -23,9 +23,9 @@ local Theme = require(script.Parent.Parent.Theme)
 local CharacterFx = require(script.CharacterFx)
 local Debris = require(script.Debris)
 local EntityFx = require(script.EntityFx)
-local Cine = require(script.Cine)
 local Feel = require(script.Feel)
 local Interact = require(script.Interact)
+local SkyAim = require(script.SkyAim)
 local Kits = require(script.Kits)
 local Pool = require(script.Pool)
 local MoveBook = require(script.MoveBook)
@@ -79,6 +79,7 @@ type Bolt = {
 	kit: Kits.Kit,
 	scale: number,
 	arc: number, -- peak height of a lob (0 = flies straight)
+	ball: { Part }?, -- BoltLook.ball: the solid shell and core flying with it
 	impact: ((at: Vector3, direction: Vector3, color: Color3, scale: number) -> ())?, -- a signature's own splash
 }
 type Cast = {
@@ -190,6 +191,11 @@ local function endBolt(id: any, impact: Vector3?)
 	if bolt.head then
 		Pool.finish(bolt.head)
 	end
+	if bolt.ball then
+		for _, part in bolt.ball do
+			part:Destroy()
+		end
+	end
 	if impact and bolt.impact then
 		bolt.impact(impact, bolt.direction, bolt.color, bolt.scale)
 	elseif impact then
@@ -264,6 +270,18 @@ function handlers.Bolt(fx, color, kit, big, _frame, technique)
 		bolt.orb = Pool.stream(look and look.orb or Kits.shared.orb, back, color, math.max(size * 1.4, 1.2))
 		bolt.head = Pool.stream(look and look.head or Kits.shared.head, back, color, math.max(size * 0.4, 0.35))
 		bolt.impact = if look then look.impact else nil
+		if look and look.ball then
+			-- a solid ball of fire: a white-hot core in an orange shell, the size the server gave the bolt
+			bolt.scale = math.clamp(size / 2, 0.5, 3)
+			local shell, core = Pool.part("BoltBall"), Pool.part("BoltCore")
+			shell.Shape, core.Shape = Enum.PartType.Ball, Enum.PartType.Ball
+			shell.Material, core.Material = Enum.Material.Neon, Enum.Material.Neon
+			shell.Color, core.Color = color, Color3.fromRGB(255, 248, 215)
+			shell.Transparency, core.Transparency = 0.25, 0
+			shell.Size, core.Size = Vector3.one * size, Vector3.one * size * 0.6
+			shell.CFrame, core.CFrame = CFrame.new(fx.origin), CFrame.new(fx.origin)
+			bolt.ball = { shell, core }
+		end
 	end
 	bolts[fx.id] = bolt
 	if technique and technique.mechanic == "Hook" and fx.speed > 0 then
@@ -670,6 +688,10 @@ local function onFx(fx: any)
 	local technique = if type(fx.technique) == "string" then Techniques.byId[fx.technique] else nil
 	if fx.kind == "CastEnd" then
 		endCast(fx.caster) -- a Hold technique was released: that caster's charge ends now
+		local ended = if technique then Signatures.byTechnique[technique.id] else nil
+		if ended and ended.CastEnd then
+			ended.CastEnd(fx, WHITE, Kits.byDomain.Basic, 1, technique)
+		end
 		return
 	end
 	local color = if typeof(fx.color) == "Color3" then fx.color else Theme.color.text
@@ -716,6 +738,7 @@ end
 
 -- A move this client started itself (the predicted dodge) gets the same dressing.
 Fx.dashed = onMove
+Fx.SkyAim = SkyAim -- Hud aims and sends Skystride's dive through it
 
 local function stepGlows(now: number)
 	for model, glow in glows do
@@ -776,6 +799,11 @@ local function step(dt: number)
 		end
 		if bolt.head then
 			bolt.head.attachment.WorldPosition = position
+		end
+		if bolt.ball then
+			for _, part in bolt.ball do
+				part.CFrame = CFrame.new(position) * CFrame.Angles(bolt.travelled * 0.3, bolt.travelled * 0.2, 0)
+			end
 		end
 	end
 
@@ -1061,8 +1089,8 @@ end
 function Fx.start()
 	Sfx.preload() -- so the first cast of the session is not silent while its sounds load
 	Feel.start()
-	Cine.start()
 	Interact.start()
+	SkyAim.start()
 	Moves.start()
 	EntityFx.start()
 	CharacterFx.start()

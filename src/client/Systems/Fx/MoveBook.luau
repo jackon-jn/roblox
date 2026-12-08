@@ -289,19 +289,53 @@ P.landing = {
 	rFoot = { 0.6, 0, 0.9 },
 }
 
--- Skystride: a coiled kick off the ground, then flat out on the wind, arms spread
-P.glide = {
+-- Skystride: hanging in the sky, arms spread, looking down at the ground it will dive on
+P.skyHover = {
 	drop = 0.1,
-	root = { -65, 0, 0 },
-	waist = { 10, 0, 0 },
-	neck = { 55, 0, 0 },
-	rHand = { 1.9, 0.2, 0.4 },
-	lHand = { -1.9, 0.2, 0.4 },
+	root = { -12, 0, 0 },
+	waist = { -10, 0, 0 },
+	neck = { -40, 0, 0 },
+	rHand = { 1.6, 0.5, 0.3 },
+	lHand = { -1.6, 0.5, 0.3 },
 	rWrist = { 0, 0, -20 },
 	lWrist = { 0, 0, 20 },
-	lFoot = { -0.3, 0.6, 0.9 },
-	rFoot = { 0.3, 0.3, 1.2 },
+	lFoot = { -0.2, 0.6, 0.4 },
+	rFoot = { 0.3, 0.2, 0.6 },
 }
+
+-- both hands cupped in front: holding a growing fireball
+P.cup = {
+	drop = 0.5,
+	root = { 0, -25, 0 },
+	waist = { -8, -10, 0 },
+	neck = { 0, 15, 0 },
+	rHand = { -0.3, 0.1, -1.6 },
+	lHand = { 0.6, 0.15, -1.5 },
+	lFoot = { -0.2, 0, -1.2 },
+	rFoot = { 0.3, 0, 1.0 },
+}
+
+-- Flame Sweep's spinning kick: the body turns a full circle with the leg out (three thirds of a turn)
+local function turned(pose: { [string]: any }, yaw: number): { [string]: any }
+	local copy = table.clone(pose)
+	local root = pose.root or { 0, 0, 0 }
+	copy.root = { root[1], yaw, root[3] }
+	return copy
+end
+P.spinKick = {
+	drop = 0.35,
+	root = { 10, 0, -8 },
+	waist = { 5, 0, 0 },
+	neck = { -5, 0, 0 },
+	rFoot = { 1.7, 1.3, -0.2 },
+	lFoot = { 0, 0, 0 },
+	rHand = { 1.2, 0.3, 0.6 },
+	lHand = { -1.6, 0.4, 0.2 },
+	lToe = -15,
+}
+P.spin1 = turned(P.spinKick, -120)
+P.spin2 = turned(P.spinKick, -240)
+P.spin3 = turned(P.spinKick, -355)
 
 -- reactions ----------------------------------------------------------------------------------------------------------
 P.flinch = {
@@ -391,10 +425,45 @@ MoveBook.byTechnique = {
 		{ s = 0.45, pose = P.powerRoar, ease = "linear" },
 		{ s = 0.75, pose = P.ready, ease = "inOut" },
 	}),
-	["Fire.CinderField"] = strike(P.slamRise, P.slamStrike, 0.3),
-	["Fire.FlameSweep"] = strike(P.swipeCoil, P.swipeStrike, 0.18),
-	["Fire.EmberBolt"] = strike(P.throwCoil, P.throwStrike, 0.2),
+	-- the hold techniques keep their hold pose for the whole charge; the throw is MoveBook.release
+	["Fire.CinderField"] = move({
+		{ w = 0, pose = P.ready },
+		{ w = 0.05, pose = P.slamRise, ease = "out" },
+		{ w = 1, pose = P.slamRise, ease = "linear" },
+	}),
+	["Fire.FlameSweep"] = strike(P.swipeCoil, P.swipeCoil, 0),
+	["Fire.EmberBolt"] = move({
+		{ w = 0, pose = P.ready },
+		{ w = 0.04, pose = P.cup, ease = "out" },
+		{ w = 1, pose = P.cup, ease = "linear" },
+	}),
 }
+
+-- the release of a held charge: a one-arm throw (a fireball) or a two-handed hurl from overhead (a meteor)
+MoveBook.release = {
+	throw = move({
+		{ w = 0, pose = P.throwCoil },
+		{ s = 0.04, pose = P.throwStrike, ease = "snap" },
+		{ s = 0.3, pose = P.throwStrike, ease = "linear" },
+		{ s = 0.55, pose = P.ready, ease = "inOut" },
+	}),
+	hurl = move({
+		{ w = 0, pose = P.slamRise },
+		{ s = 0.05, pose = P.slamStrike, ease = "snap" },
+		{ s = 0.35, pose = P.slamStrike, ease = "linear" },
+		{ s = 0.65, pose = P.ready, ease = "inOut" },
+	}),
+}
+
+-- Flame Sweep's spinning kick (played at the release, with the ring of fire)
+MoveBook.spinKick = move({
+	{ w = 0, pose = P.swipeCoil },
+	{ s = 0.05, pose = P.spin1, ease = "linear" },
+	{ s = 0.1, pose = P.spin2, ease = "linear" },
+	{ s = 0.15, pose = P.spin3, ease = "linear" },
+	{ s = 0.32, pose = P.spin3, ease = "linear" },
+	{ s = 0.55, pose = P.ready, ease = "inOut" },
+}, 0.8)
 
 -- the recast of a Recast technique (Fuse Run's detonation): a quick snap
 MoveBook.recast = move({
@@ -435,39 +504,44 @@ end
 
 MoveBook.string = { hit(P.jab, 0.08), hit(P.cross, 0.08), hit(P.elbow, 0.1), hit(P.kick, 0.22) }
 
--- the chase after a launch: fly up (0.18 s), grab and hang (0.12 s), dive (0.22 s), land in a crouch
+-- the chase after a launch: fly up (the windup = the flight), grab, hoist the body overhead (0.3 s), throw it down,
+-- then drop after it and land in a crouch (server timeline in Combat/init chase)
 MoveBook.chase = move({
 	{ w = 0, pose = P.dashCrouch },
-	{ s = 0.06, pose = P.chaseReach, ease = "snap" },
-	{ s = 0.18, pose = P.chaseReach, ease = "linear" },
-	{ s = 0.22, pose = P.carry, ease = "snap" },
-	{ s = 0.3, pose = P.carry, ease = "linear" },
-	{ s = 0.36, pose = P.dive, ease = "snap" },
-	{ s = 0.52, pose = P.dive, ease = "linear" },
-	{ s = 0.56, pose = P.landing, ease = "snap" },
-	{ s = 0.9, pose = P.landing, ease = "linear" },
-	{ s = 1.2, pose = P.ready, ease = "inOut" },
+	{ w = 0.25, pose = P.chaseReach, ease = "snap" },
+	{ w = 1, pose = P.chaseReach, ease = "linear" },
+	{ s = 0.04, pose = P.carry, ease = "snap" },
+	{ s = 0.14, pose = P.slamRise, ease = "inOut" },
+	{ s = 0.3, pose = P.slamRise, ease = "linear" },
+	{ s = 0.34, pose = P.slamStrike, ease = "snap" },
+	{ s = 0.48, pose = P.slamStrike, ease = "linear" },
+	{ s = 0.55, pose = P.dive, ease = "snap" },
+	{ s = 0.8, pose = P.dive, ease = "linear" },
+	{ s = 0.84, pose = P.landing, ease = "snap" },
+	{ s = 1.15, pose = P.landing, ease = "linear" },
+	{ s = 1.45, pose = P.ready, ease = "inOut" },
 })
 
--- Skystride: kick off, then the glide held for as long as it lasts
-MoveBook.glide = move({
+-- Skystride: a crouch, the rocket straight up (the windup = the rise), then hanging in the sky looking down
+MoveBook.skyLaunch = move({
 	{ w = 0, pose = P.dashCrouch },
-	{ s = 0.08, pose = P.skyThrust, ease = "snap" },
-	{ s = 0.4, pose = P.glide, ease = "inOut" },
-	{ s = 1.6, pose = P.glide, ease = "linear" },
-	{ s = 1.9, pose = P.ready, ease = "inOut" },
+	{ w = 0.15, pose = P.skyThrust, ease = "snap" },
+	{ w = 1, pose = P.skyThrust, ease = "linear" },
+	{ s = 0.3, pose = P.skyHover, ease = "inOut" },
+	{ s = 3.2, pose = P.skyHover, ease = "linear" },
+	{ s = 3.5, pose = P.ready, ease = "inOut" },
 })
 
--- a recast with its own body language (else MoveBook.recast): Skystride's dive into the slam
+-- a recast with its own body language (else MoveBook.recast): Skystride's dive-bomb into the slam
 MoveBook.recastBy = {
 	["Wind.Skystride"] = move({
-		{ w = 0, pose = P.glide },
+		{ w = 0, pose = P.skyHover },
 		{ w = 1, pose = P.chaseReach, ease = "out" },
 		{ s = 0.05, pose = P.dive, ease = "snap" },
-		{ s = 0.25, pose = P.dive, ease = "linear" },
-		{ s = 0.3, pose = P.landing, ease = "snap" },
-		{ s = 0.7, pose = P.landing, ease = "linear" },
-		{ s = 1.0, pose = P.ready, ease = "inOut" },
+		{ s = 0.4, pose = P.dive, ease = "linear" },
+		{ s = 0.45, pose = P.landing, ease = "snap" },
+		{ s = 0.85, pose = P.landing, ease = "linear" },
+		{ s = 1.15, pose = P.ready, ease = "inOut" },
 	}),
 }
 

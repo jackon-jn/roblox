@@ -12,10 +12,12 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
-local Cine = require(script.Parent.Parent.Cine)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Debris = require(script.Parent.Parent.Debris)
 local Feel = require(script.Parent.Parent.Feel)
 local Kits = require(script.Parent.Parent.Kits)
+local MoveBook = require(script.Parent.Parent.MoveBook)
+local Moves = require(script.Parent.Parent.Moves)
 local Pool = require(script.Parent.Parent.Pool)
 local Quality = require(script.Parent.Parent.Quality)
 local Sfx = require(script.Parent.Parent.Sfx)
@@ -34,7 +36,9 @@ local FLAT = Enum.ParticleOrientation.VelocityPerpendicular
 local PARALLEL = Enum.ParticleOrientation.VelocityParallel
 local FIELD_LIFE = Frames.byId.Field.life
 local PILLAR_RADIUS = Frames.byId.Burst.radius
-local DASH_FOLLOW = 0.35 -- ponytail: seconds the Blazing Step flames follow the caster; the server's dash time is not sent
+local RUN = 4.5 -- Blazing Step's sprint (the server's Movement PARAMS run); the Cast tell does not carry it
+local GROW = 1.2 -- seconds of holding to full size (the server's GROW_TIME in Ranged.ChargeBolt, Area.ChargeLob)
+local FIELD_RANGE = Frames.byId.Field.range
 
 local function spec(key: string, props: { [string]: any }): Kits.Spec
 	props.key = "Fire." .. key
@@ -356,116 +360,6 @@ local function burningGround(
 	}
 end
 
--- Techniques -----------------------------------------------------------------------------------------------------
-
-local lastMuzzle = { at = Vector3.zero, time = 0 }
-
-local signatures: { [string]: Signature } = {}
-
--- Ember Bolt: three spinning fireballs trailing smoke; each bursts where it lands.
-signatures["Fire.EmberBolt"] = {
-	Bolt = function(fx, _color, _kit, big)
-		local now = os.clock()
-		-- the three bolts of one cast arrive together: one muzzle flare for them
-		if
-			fx.direction.Magnitude > 0 and (now - lastMuzzle.time > 0.1 or (fx.origin - lastMuzzle.at).Magnitude > 2)
-		then
-			lastMuzzle.time, lastMuzzle.at = now, fx.origin
-			Sfx.play("fireball_launch", fx.origin)
-			Sfx.play("fire_ignite", fx.origin, { volume = 0.7 })
-			local direction = fx.direction.Unit
-			Pool.burst(LICK, Space.facing(fx.origin, direction), ORANGE, 0.8 * big, 6)
-			Pool.burst(STAR, CFrame.new(fx.origin), YELLOW, 0.6 * big, 1)
-			Shapes.play("cone", {
-				cframe = CFrame.lookAlong(fx.origin + direction * 1.2, -direction),
-				from = Vector3.new(0.8, 0.8, 1),
-				to = Vector3.new(2.6, 2.6, 3.2),
-				color = ORANGE,
-				life = 0.16,
-				alpha = { 0.1, 1 },
-			})
-		end
-		return nil -- the generic bolt flies, dressed by `bolt` below
-	end,
-	bolt = {
-		trailWidth = 0.35, -- a thin heat streak: the flames and smoke carry the look
-		core = FLAME_BALL,
-		orb = SMOKE_TRAIL,
-		head = HOT,
-		impact = function(at, direction, _color, scale)
-			Sfx.play("fire_explosion_small", at)
-			explode(at, scale, direction)
-			rumble(at, 0.25, 25)
-		end,
-	},
-	Hit = fireHit,
-}
-
--- Flame Sweep: a burning crescent cuts across the cone and flames roll along its edge, left to right.
-signatures["Fire.FlameSweep"] = {
-	Slash = function(fx, _color, _kit, big)
-		local flatDirection = Vector3.new(fx.direction.X, 0, fx.direction.Z)
-		if flatDirection.Magnitude < 0.01 then
-			return nil
-		end
-		local direction = flatDirection.Unit
-		local range = fx.range * big
-		Sfx.play("fire_whoosh", fx.origin)
-		Sfx.play("whoosh_heavy", fx.origin, { volume = 0.8 })
-		-- the swoosh lies flat across the cone (its width runs forward) and sweeps outward
-		local right = direction:Cross(UP).Unit
-		local mid = fx.origin + direction * range * 0.45
-		local half = math.min(range * 1.1, 6)
-		Pool.beam(
-			CFrame.fromMatrix(mid - right * half, right, direction),
-			CFrame.fromMatrix(mid + right * half, right, direction),
-			{ texture = T.swoosh, width = range * 0.9, jitter = 0 },
-			ORANGE,
-			0.2,
-			true,
-			direction * range * 1.5
-		)
-		local center = CFrame.lookAlong(fx.origin + direction * range * 0.5 + Vector3.new(0, 0.4, 0), direction)
-		Shapes.play("crescent", {
-			cframe = center * CFrame.Angles(0, math.rad(50), 0),
-			from = Vector3.new(range * 1.2, 1, range * 0.45),
-			to = Vector3.new(range * 2.2, 1.6, range * 0.9),
-			color = ORANGE,
-			life = 0.24,
-			alpha = { 0, 0.15, 1 },
-			spin = -450,
-			material = Enum.Material.ForceField,
-		})
-		Shapes.play("crescent", {
-			cframe = center * CFrame.Angles(0, math.rad(50), 0),
-			from = Vector3.new(range * 0.9, 0.3, range * 0.25),
-			to = Vector3.new(range * 1.8, 0.4, range * 0.4),
-			color = WHITE_HOT,
-			life = 0.14,
-			alpha = { 0.1, 1 },
-			spin = -450,
-		})
-		-- flames roll along the arc after the blade
-		local points = Quality.count(7)
-		for index = 1, points do
-			local share = if points > 1 then (index - 1) / (points - 1) else 0.5
-			local angle = math.rad(55 - 110 * share)
-			local along = CFrame.fromAxisAngle(UP, angle):VectorToWorldSpace(direction)
-			local point = Space.ground(fx.origin + along * range * 0.75)
-			task.delay(0.02 * index, function()
-				Pool.burst(LICK, CFrame.new(point), ORANGE, 0.9 * big, 2)
-				extra(BURST, CFrame.new(point + UP), ORANGE, 0.6 * big, 1)
-			end)
-		end
-		extra(SPARKS, Space.facing(fx.origin + direction * range * 0.6, direction), YELLOW, 1, 10)
-		rumble(fx.origin, 0.3, 30)
-		return true
-	end,
-	entity = burningGround,
-	Hit = fireHit,
-}
-
--- Cinder Field: the ground cracks open along the line and a wall of fire stands in it for its whole life.
 -- Where the local player's mouse (or screen centre on touch) meets the ground.
 local function pointerGround(): Vector3?
 	local camera = workspace.CurrentCamera
@@ -481,81 +375,431 @@ local function pointerGround(): Vector3?
 	return if hit then hit.Position else nil
 end
 
-local DRAW_MIN, DRAW_MAX = 6, 18 -- the server's limits (Area.DrawLine)
+-- Charging a ball of fire ---------------------------------------------------------------------------------------
 
-signatures["Fire.CinderField"] = {
-	-- the caster drags the line: a glowing guide from where they pressed to the pointer, until they let go
+type Charge = {
+	parts: { Part },
+	circle: Part?,
+	flames: Pool.Unit?,
+	embers: Pool.Unit?,
+	roar: Sfx.Handle,
+	connection: RBXScriptConnection,
+}
+local charging: { [Model]: Charge } = {}
+
+local function stopCharge(caster: Model)
+	local charge = charging[caster]
+	if charge == nil then
+		return
+	end
+	charging[caster] = nil
+	charge.connection:Disconnect()
+	charge.roar:stop(0.15)
+	if charge.flames then
+		Pool.finish(charge.flames)
+	end
+	if charge.embers then
+		Pool.finish(charge.embers)
+	end
+	for _, part in charge.parts do
+		part:Destroy()
+	end
+	if charge.circle then
+		charge.circle:Destroy()
+	end
+end
+
+--[[
+	A ball of fire grows at `where(diameter)` while the key is held: three steps, each with a pop and a deeper roar,
+	full at GROW (a white flash, then it throbs and shakes the caster's view until it is thrown). `small` / `full`:
+	its diameter at the start and at full size (the server's bolt or meteor size). `circle`: the caster's own client
+	shows where it would land, `circle(grown)` = the radius there.
+]]
+local function growBall(
+	fx: any,
+	where: (diameter: number) -> Vector3?,
+	small: number,
+	full: number,
+	circle: ((grown: number) -> number)?
+)
+	local caster: Model = fx.caster
+	stopCharge(caster)
+	local mechanic = Mechanics.byId[fx.mechanic]
+	local startAt = os.clock() + (if mechanic then mechanic.windup else 0.1)
+	local giveUp = os.clock() + math.clamp(fx.windup, 0.2, 6) + 0.5
+	local shell, core = Pool.part("ChargeShell"), Pool.part("ChargeCore")
+	for _, part in { shell, core } do
+		part.Shape = Enum.PartType.Ball
+		part.Material = Enum.Material.Neon
+	end
+	shell.Color, core.Color = ORANGE, WHITE_HOT
+	shell.Transparency, core.Transparency = 0.2, 0
+	local mine = caster == Players.LocalPlayer.Character
+	local ring: Part? = nil
+	if circle and mine then
+		local made = Pool.part("LandingCircle")
+		made.Shape = Enum.PartType.Cylinder
+		made.Material = Enum.Material.Neon
+		made.Color = ORANGE
+		made.Transparency = 0.65
+		ring = made
+	end
+	local at0 = where(small) or Vector3.zero
+	local charge: Charge = {
+		parts = { shell, core },
+		circle = ring,
+		flames = Pool.stream(LICK, CFrame.new(at0), ORANGE, 0.5, 30),
+		embers = Pool.stream(EMBER, CFrame.new(at0), YELLOW, 0.8, 14),
+		roar = Sfx.loop("flame_loop", shell, { volume = 0.8 }),
+		connection = nil :: any,
+	}
+	charging[caster] = charge
+	Sfx.play("charge_up", caster.PrimaryPart or at0, { volume = 0.8 })
+	local stage = 0
+	local nextShake = 0
+	charge.connection = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		if now > giveUp or caster.Parent == nil then
+			stopCharge(caster)
+			return
+		end
+		local grown = math.clamp((now - startAt) / GROW, 0, 1)
+		-- three visible steps (0.4, 0.8, 1.2 s), eased between
+		local step = math.min(math.floor(grown * 3 + 0.001), 3)
+		if step > stage then
+			stage = step
+			local here = shell.Position
+			Sfx.play("fire_ignite", here, { pitch = 0.9 + 0.15 * step })
+			Pool.burst(STAR, CFrame.new(here), YELLOW, 0.5 + 0.35 * step, 1)
+			extra(SPARKS, CFrame.new(here), YELLOW, 0.6, 6 + 4 * step)
+			if step == 3 then
+				-- full: white flash, a shockwave off the ball and a heavier roar
+				Sfx.play("fire_whoosh", here)
+				Pool.flash(here, ORANGE, 18)
+				Shapes.play("ring", {
+					cframe = CFrame.new(here) * CFrame.Angles(math.pi / 2, 0, 0),
+					from = Vector3.new(full, 0.3, full),
+					to = Vector3.new(full * 3, 0.1, full * 3),
+					color = WHITE_HOT,
+					life = 0.25,
+					alpha = { 0, 1 },
+				})
+			end
+		end
+		local throb = if stage >= 3 then 1 + 0.08 * math.sin(now * 22) else 1
+		local diameter = (small + (full - small) * (stage / 3 + (grown * 3 - stage) / 3 * 0.35)) * throb
+		local at = where(diameter)
+		if at == nil then
+			return
+		end
+		shell.Size = Vector3.one * diameter
+		core.Size = Vector3.one * diameter * 0.55
+		local spin = CFrame.Angles(now * 3, now * 5, 0)
+		shell.CFrame = CFrame.new(at) * spin
+		core.CFrame = CFrame.new(at) * spin
+		if charge.flames then
+			charge.flames.attachment.WorldPosition = at
+		end
+		if charge.embers then
+			charge.embers.attachment.WorldPosition = at
+		end
+		if mine and stage >= 3 and now >= nextShake then
+			nextShake = now + 0.25
+			Feel.shake(0.12)
+		end
+		local root = caster.PrimaryPart
+		if ring and circle and root then
+			local pointer = pointerGround() or root.Position
+			local offset = (pointer - root.Position) * Vector3.new(1, 0, 1)
+			if offset.Magnitude > FIELD_RANGE then
+				pointer = root.Position + offset.Unit * FIELD_RANGE
+			end
+			local radius = circle(grown)
+			local floor = Space.ground(pointer)
+			ring.Size = Vector3.new(0.15, radius * 2, radius * 2)
+			ring.CFrame = CFrame.new(floor + UP * 0.12) * CFrame.Angles(0, 0, math.pi / 2)
+		end
+	end)
+end
+
+-- Techniques -----------------------------------------------------------------------------------------------------
+
+local signatures: { [string]: Signature } = {}
+
+-- Ember Bolt: a fireball grows in the hand (three steps, full at 1.2 s, throbbing after), then flies as a solid
+-- ball of fire trailing smoke; it bursts where it lands, and a full one goes off in a big explosion.
+local SMALL_BALL, FULL_BALL = 0.9 * 1.6, 3.2 * 1.6 -- the server's bolt radius x 1.6 (Projectiles' fx size)
+
+signatures["Fire.EmberBolt"] = {
 	Cast = function(fx, _color, _kit, _big)
-		local caster = fx.caster
-		if caster ~= Players.LocalPlayer.Character or typeof(fx.point) ~= "Vector3" then
+		local caster: Model = fx.caster
+		if fx.recast == true then
 			return nil
 		end
-		local from = Space.ground(fx.point)
-		local guide = Pool.part("DrawGuide")
-		guide.Material = Enum.Material.Neon
-		guide.Color = ORANGE
-		guide.Transparency = 0.35
-		local ends = os.clock() + math.clamp(fx.windup, 0.2, 3)
-		local connection: RBXScriptConnection
-		connection = RunService.RenderStepped:Connect(function()
-			-- any key still down (the slot keys are the number keys) or a finger on the screen
-			local stillHeld = #UserInputService:GetKeysPressed() > 0 or UserInputService.TouchEnabled
-			if os.clock() > ends or not stillHeld then
-				connection:Disconnect()
-				guide:Destroy()
-				return
+		growBall(fx, function(diameter)
+			local hand = Space.hand(caster, false)
+			local root = caster.PrimaryPart
+			if hand == nil or root == nil then
+				return nil
 			end
-			local to = pointerGround() or from
-			local along = (to - from) * Vector3.new(1, 0, 1)
-			local length = math.clamp(along.Magnitude, DRAW_MIN, DRAW_MAX)
-			local direction = if along.Magnitude > 0.5 then along.Unit else Vector3.xAxis
-			guide.Size = Vector3.new(length, 0.15, 0.6)
-			guide.CFrame = CFrame.fromMatrix(from + direction * length / 2 + UP * 0.1, direction, UP)
-		end)
+			return hand + root.CFrame.LookVector * (diameter / 2 + 0.3)
+		end, SMALL_BALL, FULL_BALL)
+		return nil -- the generic pose and hand glow still play
+	end,
+	CastEnd = function(fx)
+		stopCharge(fx.caster)
+		Moves.play(fx.caster, MoveBook.release.throw, 0)
 		return nil
 	end,
-	entity = function(_twin, part, _color, kind, fresh)
-		if kind ~= "HazardLine" then
+	Bolt = function(fx, _color, _kit, big)
+		if fx.direction.Magnitude == 0 then
 			return nil
 		end
-		local layers: { Kits.Layer } = {
-			{ spec = WALL_FLAME, rate = 18, scale = 1 },
-			{ spec = LICK, rate = 6, scale = 0.7 },
-			{ spec = SMOKE_RISE, rate = 2, scale = 1 },
-			{ spec = EMBER, rate = 5, scale = 1 },
-		}
-		-- the wall roars for its whole life (also when it streams in again)
+		local size = if type(fx.size) == "number" then fx.size else SMALL_BALL
+		local power = math.clamp(size / FULL_BALL, 0.3, 1)
+		Sfx.play("fireball_launch", fx.origin, { pitch = 1.15 - 0.35 * power })
+		Sfx.play("fire_ignite", fx.origin, { volume = 0.7 })
+		local direction = fx.direction.Unit
+		Pool.burst(LICK, Space.facing(fx.origin, direction), ORANGE, (0.6 + power) * big, 6)
+		Pool.burst(STAR, CFrame.new(fx.origin), YELLOW, (0.4 + power) * big, 1)
+		Shapes.play("cone", {
+			cframe = CFrame.lookAlong(fx.origin + direction * 1.2, -direction),
+			from = Vector3.new(0.8, 0.8, 1) * (0.6 + power),
+			to = Vector3.new(2.6, 2.6, 3.2) * (0.6 + power),
+			color = ORANGE,
+			life = 0.16,
+			alpha = { 0.1, 1 },
+		})
+		if power > 0.9 then
+			rumble(fx.origin, 0.4, 20) -- the throw of a full one kicks back
+		end
+		return nil -- the generic bolt flies, dressed by `bolt` below
+	end,
+	bolt = {
+		trailWidth = 0.35, -- a thin heat streak: the flames and smoke carry the look
+		core = FLAME_BALL,
+		orb = SMOKE_TRAIL,
+		head = HOT,
+		ball = true,
+		impact = function(at, direction, _color, scale)
+			Sfx.play("fire_explosion_small", at)
+			explode(at, scale, direction)
+			rumble(at, 0.25, 25)
+		end,
+	},
+	-- a full fireball's explosion: a dome of fire, a shockwave and a scorched crater
+	Blast = function(fx, _color, _kit, _big)
+		local at = fx.position
+		local radius = fx.radius
+		Sfx.play("fire_explosion_big", at)
+		Sfx.play("bass_boom", at)
+		explode(at, 2.5, nil)
+		Shapes.play("dome", {
+			cframe = CFrame.new(Space.ground(at)),
+			base = true,
+			from = Vector3.new(radius * 0.5, radius * 0.4, radius * 0.5),
+			to = Vector3.new(radius * 2.2, radius * 1.4, radius * 2.2),
+			color = ORANGE,
+			life = 0.4,
+			alpha = { 0.1, 1 },
+		})
+		Shapes.play("ring", {
+			cframe = CFrame.new(Space.ground(at)),
+			base = true,
+			from = Vector3.new(radius, radius * 0.4, radius),
+			to = Vector3.new(radius * 3.5, 0.1, radius * 3.5),
+			color = YELLOW,
+			life = 0.35,
+			alpha = { 0, 1 },
+		})
+		Pool.burst(SHOCK, CFrame.new(Space.ground(at)), YELLOW, radius * 2, 1)
+		local floor = Space.floor(at)
+		if floor and (floor.position - at).Magnitude < 6 then
+			Debris.crater(floor, radius * 0.5, 10, 3)
+			Debris.fling(floor, 8, 35, 0.4)
+			Debris.mark(floor, T.scorch, radius * 2.4, 6, nil, 0.1)
+		end
+		if Space.nearMe(at, 30) then
+			Feel.impactFrame()
+		end
+		rumble(at, 0.9, 40)
+		return true
+	end,
+	Hit = fireHit,
+}
+
+-- Flame Sweep: a spinning kick; a ring of fire rolls out all the way round to its reach, flames burst up along
+-- its edge and blades of flame whirl with the body.
+signatures["Fire.FlameSweep"] = {
+	Slash = function(fx, _color, _kit, big)
+		if fx.spin ~= true then
+			return nil
+		end
+		local range = fx.range * big
+		local center = Space.ground(fx.origin)
+		local caster = fx.caster
+		if typeof(caster) == "Instance" and caster:IsA("Model") then
+			Moves.play(caster, MoveBook.spinKick, 0)
+		end
+		Sfx.play("fire_whoosh", fx.origin)
+		Sfx.play("whoosh_heavy", fx.origin, { volume = 0.9 })
+		task.delay(0.08, Sfx.play, "whoosh_heavy", fx.origin, { pitch = 1.2, volume = 0.6 })
+		-- the whirl: two flame crescents spinning round the body, a white-hot one inside
+		for index, angle in { 0, 180 } do
+			Shapes.play("crescent", {
+				cframe = CFrame.new(fx.origin) * CFrame.Angles(0, math.rad(angle), 0),
+				from = Vector3.new(range * 0.6, 1.2, range * 0.3),
+				to = Vector3.new(range * 1.9, 2, range * 0.8),
+				color = if index == 1 then ORANGE else YELLOW,
+				life = 0.3,
+				alpha = { 0, 0.2, 1 },
+				spin = -1300,
+				material = Enum.Material.ForceField,
+			})
+		end
+		Shapes.play("crescent", {
+			cframe = CFrame.new(fx.origin + UP * 0.3),
+			from = Vector3.new(range * 0.5, 0.4, range * 0.2),
+			to = Vector3.new(range * 1.4, 0.5, range * 0.45),
+			color = WHITE_HOT,
+			life = 0.18,
+			alpha = { 0.1, 1 },
+			spin = -1600,
+		})
+		-- the ring of fire rolls out to the reach
+		Shapes.play("ring", {
+			cframe = CFrame.new(center),
+			base = true,
+			from = Vector3.new(2, 2.5, 2),
+			to = Vector3.new(range * 2.1, 0.6, range * 2.1),
+			color = ORANGE,
+			life = 0.32,
+			alpha = { 0, 0.3, 1 },
+			ease = 4,
+		})
+		Pool.burst(SHOCK, CFrame.new(center), YELLOW, range * 1.4, 1)
+		-- flames burst up round the edge, chasing the spin
+		local points = Quality.count(12)
+		for index = 1, points do
+			local angle = index / points * math.pi * 2
+			local point = Space.ground(fx.origin + Vector3.new(math.cos(angle), 0, math.sin(angle)) * range * 0.85)
+			task.delay(0.015 * index, function()
+				Pool.burst(LICK, CFrame.new(point), ORANGE, 1.1 * big, 2)
+				extra(BURST, CFrame.new(point + UP), ORANGE, 0.7 * big, 1)
+			end)
+		end
+		extra(SPARKS, CFrame.new(fx.origin), YELLOW, 1.2, 16)
+		local floor = Space.floor(fx.origin)
+		if floor then
+			Debris.mark(floor, T.scorch, range * 1.6, 3, nil, 0.25)
+		end
+		rumble(fx.origin, 0.45, 30)
+		return true
+	end,
+	entity = burningGround,
+	Hit = fireHit,
+}
+
+-- Cinder Field: a meteor grows over the caster's head (both hands up) while the circle on the ground shows where
+-- it would land and how wide; thrown, it arcs down as a solid ball of fire and smashes a burning crater.
+local METEOR_SMALL, METEOR_FULL = 2, 7 -- the server's lob size (Area.ChargeLob)
+
+signatures["Fire.CinderField"] = {
+	Cast = function(fx, _color, _kit, _big)
+		local caster: Model = fx.caster
+		growBall(
+			fx,
+			function(diameter)
+				local head = caster:FindFirstChild("Head")
+				if head == nil or not head:IsA("BasePart") then
+					return nil
+				end
+				return head.Position + UP * (diameter / 2 + 1.6)
+			end,
+			METEOR_SMALL,
+			METEOR_FULL,
+			function(grown)
+				return 4 + 5 * grown -- the server's crater radius
+			end
+		)
+		return nil
+	end,
+	CastEnd = function(fx)
+		stopCharge(fx.caster)
+		Moves.play(fx.caster, MoveBook.release.hurl, 0)
+		return nil
+	end,
+	Bolt = function(fx, _color, _kit, _big)
+		Sfx.play("fireball_launch", fx.origin, { pitch = 0.8 })
+		Sfx.play("fire_whoosh", fx.origin)
+		return nil
+	end,
+	bolt = {
+		trailWidth = 0.5,
+		core = FLAME_BALL,
+		orb = SMOKE_TRAIL,
+		head = HOT,
+		ball = true,
+		impact = function() end, -- the server's Blast draws the landing
+	},
+	Blast = function(fx, _color, _kit, _big)
+		local radius = fx.radius
+		local at = Space.ground(fx.position)
+		Sfx.play("fire_explosion_big", at)
+		Sfx.play("bass_boom", at)
+		Sfx.play("ground_crack", at)
+		task.delay(0.3, Sfx.play, "rock_debris", at)
+		explode(at + UP, radius / 3, nil)
+		Shapes.play("dome", {
+			cframe = CFrame.new(at),
+			base = true,
+			from = Vector3.new(radius * 0.6, radius * 0.5, radius * 0.6),
+			to = Vector3.new(radius * 2.4, radius * 1.2, radius * 2.4),
+			color = ORANGE,
+			life = 0.4,
+			alpha = { 0.1, 1 },
+		})
+		Shapes.play("ring", {
+			cframe = CFrame.new(at),
+			base = true,
+			from = Vector3.new(radius, radius * 0.5, radius),
+			to = Vector3.new(radius * 3.2, 0.1, radius * 3.2),
+			color = YELLOW,
+			life = 0.35,
+			alpha = { 0, 1 },
+		})
+		Pool.burst(SHOCK, CFrame.new(at), YELLOW, radius * 2, 1)
+		Pool.burst(PILLAR_FLAME, CFrame.new(at), ORANGE, radius / 4, Quality.count(14))
+		local floor = Space.floor(fx.position)
+		if floor then
+			Debris.crater(floor, radius * 0.8, 12, FIELD_LIFE)
+			Debris.slabs(floor, radius * 0.9, 6, FIELD_LIFE)
+			Debris.fling(floor, 10, 40, radius * 0.12)
+			Debris.mark(floor, T.crack, radius * 2.2, FIELD_LIFE + 0.5, ORANGE, 0.1)
+		end
+		if Space.nearMe(at, 30) then
+			Feel.impactFrame()
+		end
+		rumble(at, 1, 45)
+		return true
+	end,
+	-- the crater burns for its whole life (also when it streams in again)
+	entity = function(_twin, part, _color, kind, fresh)
+		if kind ~= "Field" then
+			return nil
+		end
 		local roar = Sfx.loop("flame_loop", part)
 		task.delay(FIELD_LIFE, roar.stop, roar)
-		if not fresh then
-			return layers
+		local floor = if fresh then Space.floor(part.Position) else nil
+		if floor then
+			Debris.mark(floor, T.scorch, math.max(part.Size.Y, part.Size.Z) * 1.1, FIELD_LIFE + 1, nil, 0.2)
 		end
-		Sfx.play("ground_crack", part.Position)
-		Sfx.play("fire_ignite", part.Position)
-		local cframe = part.CFrame
-		local half = part.Size.X / 2
-		-- the eruption runs out from the middle to both ends
-		local steps = Quality.count(4)
-		for index = 0, steps do
-			for _, side in { -1, 1 } do
-				if index == 0 and side == 1 then
-					continue
-				end
-				local point = cframe:PointToWorldSpace(Vector3.new(side * half * index / steps, 0, 0))
-				task.delay(0.04 * index, function()
-					Pool.burst(BURST, CFrame.new(point + UP), ORANGE, 1.1, 1)
-					extra(LICK, CFrame.new(point), ORANGE, 1.2, 3)
-				end)
-			end
-		end
-		for index = -1, 1 do
-			local floor = Space.floor(cframe:PointToWorldSpace(Vector3.new(index * half * 0.66, 0, 0)))
-			if floor then
-				Debris.mark(floor, T.crack, half * 0.9, FIELD_LIFE + 0.5, ORANGE, 0.1)
-				Debris.mark(floor, T.scorch, half * 0.8, FIELD_LIFE + 1.5, nil, 0.25)
-			end
-		end
-		rumble(part.Position, 0.35, 35)
+		local layers: { Kits.Layer } = {
+			{ spec = GROUND_FLAME, rate = 16, scale = 1.1, at = "rim" },
+			{ spec = WALL_FLAME, rate = 6, scale = 0.6 },
+			{ spec = EMBER, rate = 8, scale = 1 },
+			{ spec = SMOKE_RISE, rate = 2, scale = 1.2 },
+		}
 		return layers
 	end,
 	Hit = fireHit,
@@ -601,7 +845,7 @@ signatures["Fire.BlazingStep"] = {
 		Pool.burst(LICK, CFrame.new(feet), ORANGE, 1, Quality.count(8))
 		local flames = Pool.stream(LICK, CFrame.new(root.Position), ORANGE, 0.9, 60)
 		local smoke = if Quality.extras() then Pool.stream(SMOKE_TRAIL, CFrame.new(root.Position), SOOT, 2, 20) else nil
-		local ends = os.clock() + math.clamp(fx.windup, 0, 1) + DASH_FOLLOW
+		local ends = os.clock() + math.clamp(fx.windup, 0, 1) + RUN
 		local connection: RBXScriptConnection
 		connection = RunService.Heartbeat:Connect(function()
 			if os.clock() > ends or root.Parent == nil then
@@ -634,7 +878,7 @@ signatures["Fire.BlazingStep"] = {
 		if along.Magnitude < 0.5 then
 			return true
 		end
-		local seconds = if type(fx.duration) == "number" then math.clamp(fx.duration, 0.2, 4) else 2
+		local seconds = if type(fx.duration) == "number" then math.clamp(fx.duration, 0.2, 8) else 2
 		local right = along.Unit:Cross(UP).Unit
 		local fuse: Fuse = { from = from, to = to, ends = os.clock() + seconds }
 		table.insert(fuses, fuse)
@@ -862,15 +1106,12 @@ signatures["Fire.InfernoPillar"] = {
 
 -- Ember Mantle: the caster ignites in a burst, then stands in a ring of tall flames on a spinning fire sigil.
 signatures["Fire.EmberMantle"] = {
-	-- the transformation: the caster's camera pushes in on the face as the fire takes them, the world goes amber
+	-- the transformation: as the fire takes the caster, their world flashes amber
 	Cast = function(fx, _color, _kit, _big)
-		local caster = fx.caster
-		local root = caster:FindFirstChild("HumanoidRootPart")
-		if caster ~= Players.LocalPlayer.Character or root == nil or not root:IsA("BasePart") then
+		if fx.caster ~= Players.LocalPlayer.Character then
 			return nil
 		end
 		local windup = math.clamp(fx.windup, 0.15, 2)
-		Cine.play("push", root, windup + 0.7)
 		task.delay(windup, function()
 			Feel.tint(ORANGE, 1.4, 0.18)
 			Feel.impactFrame()

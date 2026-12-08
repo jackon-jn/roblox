@@ -9,6 +9,7 @@ local Core = require(script.Parent.Parent.Core)
 local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Movement = require(script.Parent.Movement) :: any
 local Projectiles = require(script.Parent.Parent.Projectiles)
 local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
@@ -48,7 +49,7 @@ local PARAMS: { [string]: Params } = {
 	["Time.DelayDart"] = { castTax = 0.3 },
 	["Rune.GlyphBolt"] = {},
 	-- other mechanics
-	["Fire.EmberBolt"] = { coef = 0.45 }, -- x3
+	["Fire.EmberBolt"] = { range = 75, speed = 95 }, -- ChargeBolt: size and damage come from the charge
 	["Construct.ArcaneRivet"] = { coef = 0.4, speed = 130 }, -- x3
 	["Poison.AlchemistFlask"] = { range = 30, radius = 6, coef = 0.8 },
 	["Frost.IceNeedle"] = {},
@@ -147,6 +148,8 @@ end
 
 type Shot = {
 	direction: Vector3?,
+	radius: number?,
+	onEnd: ((position: Vector3) -> ())?,
 	origin: Vector3?,
 	scale: number?,
 	speed: number?,
@@ -175,7 +178,7 @@ local function shoot(cast: Hit.Cast, root: BasePart, aim: Vector3, context: any,
 		direction = direction,
 		speed = with.speed or params.speed or Frames.BOLT_SPEED,
 		range = with.range or params.range or BOLT.range,
-		radius = params.radius or BOLT.radius,
+		radius = with.radius or params.radius or BOLT.radius,
 		pierce = with.pierce,
 		color = context.kit.colorOf(cast),
 		style = { domain = cast.domain, technique = cast.technique.id },
@@ -189,6 +192,7 @@ local function shoot(cast: Hit.Cast, root: BasePart, aim: Vector3, context: any,
 		onHit = with.onHit or function(target)
 			onBoltHit(cast, target, scale)
 		end,
+		onEnd = with.onEnd,
 	})
 end
 
@@ -229,63 +233,57 @@ function handlers.Bolt(cast, character, root, aim, context)
 	return true
 end
 
-local RUSH_RANGE = 6.5 -- Ember Bolt: an enemy this close is beaten up instead of shot at
-local RUSH_GAP = 0.11
+local GROW_TIME = 1.2 -- Ember Bolt: seconds of holding to reach full size (the client grows the ball in step)
+local SMALL_RADIUS, FULL_RADIUS = 0.9, 3.2
+local FULL_BLAST = 9 -- studs: a full-size fireball explodes where it ends
 
 --[[
-	Ember Bolt: 3 embers leave the hand one after another in a fan. An enemy at point-blank range gets the embers
-	driven in by hand instead: a 3-hit flaming rush, the last hit knocking it back.
+	Ember Bolt: a fireball grows in the hand while the key is held (full at GROW_TIME, kept up to 2 s more), then
+	is thrown along the aim. Size, speed and damage follow the charge; a full one explodes where it ends, burning
+	and knocking back everything round it.
 ]]
-function handlers.Volley(cast, character, root, aim, context)
-	local kit = context.kit
-	local look = kit.flatLook(root, aim)
-	if cast.technique.id == "Fire.EmberBolt" then
-		local near = kit.enemiesInParts(
-			workspace:GetPartBoundsInBox(
-				CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -RUSH_RANGE / 2),
-				Vector3.new(5, 7, RUSH_RANGE),
-				kit.overlap
-			)
-		)
-		if #near > 0 then
-			local target = near[1]
-			for index = 1, 3 do
-				task.delay((index - 1) * RUSH_GAP, function()
-					if not (Core.alive(character) and Core.alive(target)) then
-						return
-					end
-					Core.fx({
-						kind = "Slash",
-						origin = root.Position,
-						direction = look,
-						range = 4,
-						caster = character,
-						step = if index == 3 then 4 else index, -- the string's poses: jab, cross, then the kick
-						finisher = index == 3,
-						color = kit.colorOf(cast),
-						domain = cast.domain,
-						technique = cast.technique.id,
-					})
-					local hitCast: Hit.Cast = cast
-					if index == 3 then
-						hitCast = table.clone(cast)
-						hitCast.options = table.clone(cast.options)
-						hitCast.options.push = 10
-					end
-					Hit.apply(hitCast, target, (paramsOf(cast).coef or 1) * 1.1)
-				end)
-			end
-			return true
-		end
+function handlers.ChargeBolt(cast, _character, root, aim, context)
+	if context.phase ~= "Release" then
+		return true -- growing: the client draws the ball in the hand from the Cast tell
 	end
-	local forward = aim - muzzle(root)
-	for index, degrees in { 0, -12, 12 } do
-		task.delay((index - 1) * 0.07, function()
-			if Core.alive(character) then
-				shoot(cast, root, aim, context, { direction = rotateY(forward, degrees) })
+	local maxHold = Mechanics.byId.ChargeBolt.maxHold or GROW_TIME
+	local grown = math.clamp(context.hold * maxHold / GROW_TIME, 0, 1)
+	local full = grown >= 0.98
+	local radius = SMALL_RADIUS + (FULL_RADIUS - SMALL_RADIUS) * grown
+	local params = paramsOf(cast)
+	local direct = 0.6 + 0.75 * grown -- at most 1.35, the per-cast clamp
+	local exploded: { [Model]: boolean } = {}
+	shoot(cast, root, aim, context, {
+		radius = radius,
+		scale = direct,
+		speed = (params.speed or Frames.BOLT_SPEED) * (1.15 - 0.3 * grown), -- a big one is heavier
+		pierce = if full then 2 else 0,
+		onHit = function(target)
+			exploded[target] = true
+			onBoltHit(withOptions(cast, { push = 4 + 8 * grown }), target, direct)
+		end,
+		onEnd = if full
+			then function(position)
+				if cast.player.Parent == nil then
+					return
+				end
+				Core.fx({
+					kind = "Blast",
+					position = position,
+					radius = FULL_BLAST,
+					color = context.kit.colorOf(cast),
+					domain = cast.domain,
+					technique = cast.technique.id,
+				})
+				local blastCast = withOptions(cast, { push = 10 })
+				for _, enemy in ReactionEngine.enemiesNear(position, FULL_BLAST, nil) do
+					if not exploded[enemy] then
+						Hit.apply(blastCast, enemy, 0.7)
+					end
+				end
 			end
-		end)
-	end
+			else nil,
+	})
 	return true
 end
 

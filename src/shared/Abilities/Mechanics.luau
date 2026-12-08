@@ -15,6 +15,7 @@ export type Mechanic = {
 	recastWindow: number?,
 	move: boolean?,
 	channel: number?, -- seconds the effect keeps the caster busy after it fires (no other cast meanwhile)
+	range: number?, -- aim reach in studs, when it differs from the frame's (Skystride aims from high up)
 	counter: string,
 	text: string,
 }
@@ -46,7 +47,6 @@ end
 local LIST: { Mechanic } = {
 	-- Ranged (Bolt frame)
 	m("Bolt", "Bolt", 0.25, 0.3, "Sidestep, walls", "Straight projectile"),
-	m("Volley", "Bolt", 0.3, 0.4, "Range, walls", "Projectiles in a fan"),
 	m("BurstFire", "Bolt", 0.2, 0.4, "Strafe", "Quick projectiles in a line"),
 	m("Lob", "Bolt", 0.35, 0.3, "Leave the landing circle", "Arcing throw that splashes where it lands"),
 	m(
@@ -57,6 +57,15 @@ local LIST: { Mechanic } = {
 		"Watch the charge glow, sidestep",
 		"Hold to charge; full charge flies faster and pierces",
 		{ input = "Hold", maxHold = 1 }
+	),
+	m(
+		"ChargeBolt",
+		"Bolt",
+		0.1,
+		0.35,
+		"Watch it grow, sidestep the big one",
+		"Hold to grow a fireball (full at 1.2 s, holds 2 s more); release to throw it, a full one explodes",
+		{ input = "Hold", maxHold = 3.2 }
 	),
 	m("Boomerang", "Bolt", 0.25, 0.3, "Move off the line twice", "Flies out and returns"),
 	m("Ricochet", "Bolt", 0.25, 0.3, "Spread out", "Bounces to more enemies"),
@@ -120,13 +129,13 @@ local LIST: { Mechanic } = {
 	-- Fields
 	m("Zone", "Field", 0.4, 0.3, "Do not stand in it", "Area on the ground"),
 	m(
-		"DrawLine",
+		"ChargeLob",
 		"Field",
-		0.25,
-		0.3,
-		"Go around; it rises from where the drag started",
-		"Hold and drag to draw a 6-18 stud line on the ground",
-		{ input = "Hold", maxHold = 1.5 }
+		0.15,
+		0.35,
+		"Leave the landing circle",
+		"Hold to grow a meteor overhead; release to hurl it at the aim, where it leaves a burning field",
+		{ input = "Hold", maxHold = 2.2 }
 	),
 	m("Storm", "Field", 0.5, 0.4, "Outwalk it", "Moving area that drifts toward the aim"),
 	m("Aura", "Field", 0.3, 0.3, "Keep distance", "Area that follows the caster"),
@@ -142,8 +151,8 @@ local LIST: { Mechanic } = {
 		0.1,
 		0.3,
 		"Step off the glowing fuse before the recast",
-		"Dash that lays a fuse; recast detonates the whole line",
-		{ move = true, input = "Recast", recastWindow = 2 }
+		"A 4.5 s fire sprint you steer that lays a fuse; recast detonates the whole line",
+		{ move = true, input = "Recast", recastWindow = 6.5 }
 	),
 	m(
 		"Charges",
@@ -176,13 +185,13 @@ local LIST: { Mechanic } = {
 	m("Jump", "Dash", 0.25, 0.4, "Leave the landing circle", "Leap to a point", { move = true }),
 	m("Air", "Dash", 0.15, 0.3, "Anti-air", "Launch up and forward", { move = true }),
 	m(
-		"Glide",
+		"SkyDrop",
 		"Dash",
 		0.15,
 		0.3,
-		"Hit the glider; leave the landing circle",
-		"Launch up, glide where you steer, press again to dive and slam",
-		{ move = true, input = "Recast", recastWindow = 1.7 }
+		"Leave the circle on the ground",
+		"Shoot into the sky and aim a circle from above; press to dive-bomb it",
+		{ move = true, input = "Recast", recastWindow = 4, range = 90 }
 	),
 	m("PhaseStep", "Dash", 0.15, 0.4, "Hit the end point", "Pass through; projectiles miss", { move = true }),
 	m(
@@ -226,6 +235,15 @@ local LIST: { Mechanic } = {
 		0.3,
 		"Kill it",
 		"Summons a fighter; press again to send it at an enemy or a spot",
+		{ input = "Recast", recastWindow = 12 }
+	),
+	m(
+		"Horde",
+		"Summon",
+		0.5,
+		0.3,
+		"Kill them one by one, or the caster",
+		"A pack of small fighters claws out of the ground; press again to send them all",
 		{ input = "Recast", recastWindow = 12 }
 	),
 	m("Turret", "Summon", 0.4, 0.3, "Kill it", "Fixed shooter"),

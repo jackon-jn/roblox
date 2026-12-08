@@ -48,11 +48,13 @@ export type BoltLook = {
 	core: Spec?,
 	orb: Spec?,
 	head: Spec?,
+	ball: boolean?, -- a solid ball of fire the bolt's size flies with it (a charged fireball, a meteor)
 	-- where the bolt ends (hit or wall): at the impact point, `direction` = the way the bolt was flying
 	impact: ((at: Vector3, direction: Vector3, color: Color3, scale: number) -> ())?,
 }
 export type Signature = {
 	Cast: Handler?,
+	CastEnd: Handler?, -- a Hold technique's charge ended (released or interrupted)
 	Bolt: Handler?,
 	BoltEnd: Handler?,
 	Slash: Handler?,
