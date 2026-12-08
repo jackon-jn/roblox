@@ -67,8 +67,8 @@ t(
 	"Fire.CinderField",
 	"Cinder Field",
 	2,
-	"HazardLine",
-	"A 14-stud wall of fire; crossing it scorches.",
+	"DrawLine",
+	"Hold and drag to draw a wall of fire (6-18 studs); crossing it scorches.",
 	"Wind spreads the zone (R05)."
 )
 t(
@@ -76,7 +76,7 @@ t(
 	"Blazing Step",
 	2,
 	"Fuse",
-	"Dash and lay a burning fuse; recast within 2 s to blow the whole line.",
+	"Dash where you steer and lay a burning fuse; recast within 2 s to blow the whole line.",
 	"Nature vines ignite along the fuse (R06)."
 )
 t(

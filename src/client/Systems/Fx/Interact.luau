@@ -168,6 +168,15 @@ function handlers.SummonCommand(fx, color)
 	end
 end
 
+-- A camera shot the server asks for on the caster's own screen (Fuse Run's detonation).
+function handlers.Cine(fx, _color)
+	local root = rootOf(fx.caster)
+	local shot = fx.shot
+	if root and mine(fx.caster) and (shot == "side" or shot == "push" or shot == "orbit" or shot == "slam") then
+		Cine.play(shot, root, if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.2, 2) else 0.8)
+	end
+end
+
 -- The landing of the chase: the victim is driven into the ground. Crater, torn-up slabs, thrown rock, a quake.
 function handlers.Slam(fx, color)
 	local at = Space.ground(fx.position)

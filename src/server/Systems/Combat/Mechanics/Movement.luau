@@ -25,8 +25,8 @@ local PARAMS: { [string]: { [string]: number } } = {
 	-- Fuse: `blasts` eruptions of `radius` along the dash, `gap` seconds apart, each `blast` x the cast's power;
 	-- the dash itself hits what it passes through at `contact` x
 	["Fire.BlazingStep"] = {
-		distance = 14,
-		time = 0.25,
+		distance = 18,
+		time = 0.45, -- long enough to curve it with the movement keys
 		blasts = 4,
 		radius = 3.5,
 		gap = 0.07,
@@ -261,29 +261,67 @@ function handlers.Fuse(cast, character, root, aim, context)
 	end
 	local kit = context.kit
 	if context.phase == "Recast" then
-		local data = context.recast.data
+		local points: { Vector3 } = context.recast.data.points
 		context.closeRecast()
+		-- the caster's camera cuts to the side to watch the chain go off
+		Core.fx({ kind = "Cine", caster = character, shot = "side", seconds = 0.4 + p.blasts * p.gap + 0.5 })
 		local blastCast = table.clone(cast)
 		blastCast.coef = cast.coef * p.blast
-		for index = 0, p.blasts - 1 do
-			local point = data.from:Lerp(data.to, index / math.max(p.blasts - 1, 1))
-			task.delay(index * p.gap, kit.burst, blastCast, point, p.radius)
+		-- the fuse is the path the caster really ran (it can curve): blasts spread evenly along it
+		local lengths, total = {}, 0
+		for index = 2, #points do
+			lengths[index] = (points[index] - points[index - 1]).Magnitude
+			total += lengths[index]
+		end
+		for blast = 0, p.blasts - 1 do
+			local want = total * blast / math.max(p.blasts - 1, 1)
+			local point = points[#points]
+			for index = 2, #points do
+				if want <= lengths[index] or index == #points then
+					point =
+						points[index - 1]:Lerp(points[index], math.clamp(want / math.max(lengths[index], 0.01), 0, 1))
+					break
+				end
+				want -= lengths[index]
+			end
+			task.delay(blast * p.gap, kit.burst, blastCast, point, p.radius)
 		end
 		return true
 	end
-	local start = root.Position
 	local direction = kit.flatLook(root, aim)
-	local distance = clearDistance(character, start, direction, p.distance)
+	local distance = clearDistance(character, root.Position, direction, p.distance)
 	local contactCast = table.clone(cast)
 	contactCast.coef = cast.coef * p.contact
+	-- the player steers the run; the fuse follows where they actually went
 	travel(cast, character, root, direction, distance, p.time, function(enemy)
 		Hit.apply(contactCast, enemy)
+	end, true)
+	local points = { kit.groundBelow(root.Position, character) }
+	local samples = 3
+	for index = 1, samples do
+		task.delay((p.time + LAG) * index / samples, function()
+			if Core.alive(character) then
+				table.insert(points, kit.groundBelow(root.Position, character))
+			end
+		end)
+	end
+	task.delay(p.time + LAG + 0.02, function()
+		if not Core.alive(character) or #points < 2 then
+			return
+		end
+		local window = Mechanics.byId.Fuse.recastWindow or 2
+		for index = 2, #points do
+			fx(cast, kit, {
+				kind = "Beam",
+				from = points[index - 1],
+				to = points[index],
+				telegraph = true,
+				duration = window,
+				segment = index - 1, -- the client hangs the hiss and the crack marks on the first piece only
+			})
+		end
+		context.openRecast({ points = points })
 	end)
-	local from = kit.groundBelow(start, character)
-	local to = kit.groundBelow(start + direction * distance, character)
-	local window = Mechanics.byId.Fuse.recastWindow or 2
-	fx(cast, kit, { kind = "Beam", from = from, to = to, telegraph = true, duration = window })
-	context.openRecast({ from = from, to = to })
 	return true
 end
 

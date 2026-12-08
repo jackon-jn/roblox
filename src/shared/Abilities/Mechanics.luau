@@ -119,7 +119,15 @@ local LIST: { Mechanic } = {
 	m("Leap", "Burst", 0.25, 0.4, "Leave the landing circle", "Pounce to a point and hit on landing"),
 	-- Fields
 	m("Zone", "Field", 0.4, 0.3, "Do not stand in it", "Area on the ground"),
-	m("HazardLine", "Field", 0.4, 0.3, "Go around", "A line of hazard on the ground"),
+	m(
+		"DrawLine",
+		"Field",
+		0.25,
+		0.3,
+		"Go around; it rises from where the drag started",
+		"Hold and drag to draw a 6-18 stud line on the ground",
+		{ input = "Hold", maxHold = 1.5 }
+	),
 	m("Storm", "Field", 0.5, 0.4, "Outwalk it", "Moving area that drifts toward the aim"),
 	m("Aura", "Field", 0.3, 0.3, "Keep distance", "Area that follows the caster"),
 	m("Cloud", "Field", 0.4, 0.3, "Fight outside it", "Blocks targeting through it"),

@@ -1,6 +1,6 @@
 --!strict
 -- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
--- (Zone, HazardLine, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
+-- (Zone, DrawLine, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
 -- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
 -- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
 
@@ -488,12 +488,10 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 	return true
 end
 
-handlers.HazardLine = function(cast, _character, root, aim, context)
-	local kit = context.kit
+-- A burning line on the ground, `cframe` at its middle with its X axis along it, `length` studs long.
+local function hazardLine(cast: Cast, cframe: CFrame, length: number, kit: any)
 	local life = FIELD.life
-	local look: Vector3 = kit.flatLook(root, aim)
-	local size = Vector3.new(14, 1, 3) -- across the aim direction
-	local cframe = CFrame.lookAt(aim + Vector3.new(0, 0.5, 0), aim + Vector3.new(0, 0.5, 0) + look)
+	local size = Vector3.new(length, 1, 3)
 	local color = Domains.byId[cast.domain].color
 	local part = Entities.makePart(Enum.PartType.Block, size, cframe, color, 0.4)
 	local line = Entities.spawn("Field", cast.player, part, life, cast.domain, size.X / 2)
@@ -507,6 +505,26 @@ handlers.HazardLine = function(cast, _character, root, aim, context)
 			Hit.apply(tick, enemy)
 		end
 	end)
+end
+
+local DRAW_MIN, DRAW_MAX = 6, 18
+local drawStarts: { [Player]: Vector3 } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Cinder Field: the press marks where the line starts; the release (the dragged aim) is where it ends.
+handlers.DrawLine = function(cast, character, root, aim, context)
+	local kit = context.kit
+	if context.phase == "Start" then
+		drawStarts[cast.player] = aim
+		return true
+	end
+	local from = drawStarts[cast.player] or kit.groundBelow(root.Position + kit.flatLook(root, aim) * 4, character)
+	drawStarts[cast.player] = nil
+	local along = (aim - from) * Vector3.new(1, 0, 1)
+	local direction = if along.Magnitude > 0.5 then along.Unit else kit.flatLook(root, aim):Cross(Vector3.yAxis)
+	local length = math.clamp(along.Magnitude, DRAW_MIN, DRAW_MAX)
+	local middle = from + direction * length / 2
+	local cframe = CFrame.fromMatrix(middle + Vector3.new(0, 0.5, 0), direction, Vector3.yAxis)
+	hazardLine(cast, cframe, length, kit)
 	return true
 end
 

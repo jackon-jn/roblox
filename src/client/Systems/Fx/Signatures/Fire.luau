@@ -6,10 +6,13 @@
 	single colour, so the core reads hotter than the rim. Extra layers scale with device Quality.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local Cine = require(script.Parent.Parent.Cine)
 local Debris = require(script.Parent.Parent.Debris)
 local Feel = require(script.Parent.Parent.Feel)
 local Kits = require(script.Parent.Parent.Kits)
@@ -463,7 +466,57 @@ signatures["Fire.FlameSweep"] = {
 }
 
 -- Cinder Field: the ground cracks open along the line and a wall of fire stands in it for its whole life.
+-- Where the local player's mouse (or screen centre on touch) meets the ground.
+local function pointerGround(): Vector3?
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return nil
+	end
+	local at = if UserInputService.MouseEnabled then UserInputService:GetMouseLocation() else camera.ViewportSize / 2
+	local ray = camera:ViewportPointToRay(at.X, at.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { Players.LocalPlayer.Character :: any, camera }
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 300, params)
+	return if hit then hit.Position else nil
+end
+
+local DRAW_MIN, DRAW_MAX = 6, 18 -- the server's limits (Area.DrawLine)
+
 signatures["Fire.CinderField"] = {
+	-- the caster drags the line: a glowing guide from where they pressed to the pointer, until they let go
+	Cast = function(fx, _color, _kit, _big)
+		local caster = fx.caster
+		if caster ~= Players.LocalPlayer.Character or typeof(fx.point) ~= "Vector3" then
+			return nil
+		end
+		local from = Space.ground(fx.point)
+		local guide = Pool.part("DrawGuide")
+		guide.Material = Enum.Material.Neon
+		guide.Color = ORANGE
+		guide.Transparency = 0.35
+		local ends = os.clock() + math.clamp(fx.windup, 0.2, 3)
+		local connection: RBXScriptConnection
+		connection = RunService.RenderStepped:Connect(function()
+			local stillHeld = UserInputService:IsKeyDown(Enum.KeyCode.E)
+				or UserInputService:IsKeyDown(Enum.KeyCode.Q)
+				or UserInputService:IsKeyDown(Enum.KeyCode.R)
+				or UserInputService:IsKeyDown(Enum.KeyCode.F)
+				or UserInputService.TouchEnabled
+			if os.clock() > ends or not stillHeld then
+				connection:Disconnect()
+				guide:Destroy()
+				return
+			end
+			local to = pointerGround() or from
+			local along = (to - from) * Vector3.new(1, 0, 1)
+			local length = math.clamp(along.Magnitude, DRAW_MIN, DRAW_MAX)
+			local direction = if along.Magnitude > 0.5 then along.Unit else Vector3.xAxis
+			guide.Size = Vector3.new(length, 0.15, 0.6)
+			guide.CFrame = CFrame.fromMatrix(from + direction * length / 2 + UP * 0.1, direction, UP)
+		end)
+		return nil
+	end,
 	entity = function(_twin, part, _color, kind, fresh)
 		if kind ~= "HazardLine" then
 			return nil
@@ -604,13 +657,15 @@ signatures["Fire.BlazingStep"] = {
 				end
 			end
 		)
-		for index = 0, 2 do
-			local floor = Space.floor(from:Lerp(to, (index + 0.5) / 3))
+		-- a steered fuse comes in pieces (`segment`): one crack mark each, and one hiss for the whole fuse
+		local marks = if type(fx.segment) == "number" then 1 else 3
+		for index = 0, marks - 1 do
+			local floor = Space.floor(from:Lerp(to, (index + 0.5) / marks))
 			if floor then
 				Debris.mark(floor, T.crack, 3.5, seconds + 0.4, ORANGE, 0.15)
 			end
 		end
-		local hiss = Sfx.loop("fuse_hiss", from:Lerp(to, 0.5))
+		local hiss = if fx.segment == nil or fx.segment == 1 then Sfx.loop("fuse_hiss", from:Lerp(to, 0.5)) else nil
 		local spark = Pool.stream(SPARKS, CFrame.new(from), YELLOW, 0.6, 30)
 		local embers = Pool.stream(EMBER, CFrame.new(from), YELLOW, 0.8, 12)
 		local started = os.clock()
@@ -619,7 +674,9 @@ signatures["Fire.BlazingStep"] = {
 			local now = os.clock()
 			if now >= fuse.ends then
 				connection:Disconnect()
-				hiss:stop()
+				if hiss then
+					hiss:stop()
+				end
 				local index = table.find(fuses, fuse)
 				if index then
 					table.remove(fuses, index)
@@ -808,6 +865,21 @@ signatures["Fire.InfernoPillar"] = {
 
 -- Ember Mantle: the caster ignites in a burst, then stands in a ring of tall flames on a spinning fire sigil.
 signatures["Fire.EmberMantle"] = {
+	-- the transformation: the caster's camera pushes in on the face as the fire takes them, the world goes amber
+	Cast = function(fx, _color, _kit, _big)
+		local caster = fx.caster
+		local root = caster:FindFirstChild("HumanoidRootPart")
+		if caster ~= Players.LocalPlayer.Character or root == nil or not root:IsA("BasePart") then
+			return nil
+		end
+		local windup = math.clamp(fx.windup, 0.15, 2)
+		Cine.play("push", root, windup + 0.7)
+		task.delay(windup, function()
+			Feel.tint(ORANGE, 1.4, 0.18)
+			Feel.impactFrame()
+		end)
+		return nil
+	end,
 	entity = function(_twin, part, _color, kind, fresh)
 		if kind ~= "Aura" then
 			return nil

@@ -5,6 +5,7 @@
 -- ponytail: NPC victims only. Players are never targets of player techniques yet (PvE); PvP worlds need the
 -- victim-client path from the plan (Combat.Hold message, victim aligns itself) before grabbing players.
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 
 local Core = require(script.Parent.Core)
@@ -25,6 +26,21 @@ export type Handle = {
 }
 
 local active: { [Model]: Handle } = {}
+
+-- A held body touches nothing: colliding with its holder (or the ground on the way down) flings both of them.
+local HELD = "Held"
+PhysicsService:RegisterCollisionGroup(HELD)
+for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+	PhysicsService:CollisionGroupSetCollidable(HELD, group.name, false)
+end
+
+local function setGroup(model: Model, from: string, to: string)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and part.CollisionGroup == from then
+			part.CollisionGroup = to
+		end
+	end
+end
 
 local function setOwner(root: BasePart, player: Player?)
 	if not root.Anchored and root:CanSetNetworkOwnership() then
@@ -52,6 +68,7 @@ function Hold.release(handle: Handle, velocity: Vector3?)
 	handle.pin:Destroy()
 	handle.grip:Destroy()
 	Core.state(handle.victim).heldUntil = 0
+	setGroup(handle.victim, HELD, "Default")
 	local root = Core.root(handle.victim)
 	local humanoid = Core.humanoid(handle.victim)
 	if root == nil or humanoid == nil then
@@ -112,6 +129,7 @@ function Hold.grab(holder: Model?, victim: Model, seconds: number, offset: Vecto
 	turn.MaxTorque = 1e6
 	turn.Parent = victimRoot
 	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+	setGroup(victim, "Default", HELD)
 	Core.state(victim).heldUntil = os.clock() + duration
 	local player = if holder then Players:GetPlayerFromCharacter(holder) else nil
 	if player then
