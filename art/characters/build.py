@@ -17,10 +17,12 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-argv = sys.argv[sys.argv.index("--") + 1 :]
-DESIGN = json.load(open(argv[0]))[argv[1]]
-NAME, PARTS, OUT = argv[1], os.path.abspath(argv[2]), os.path.abspath(argv[3])
-os.makedirs(OUT, exist_ok=True)
+argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+RUN = __name__ == "__main__" and len(argv) >= 4  # imported as a library (kit.py) when not run with arguments
+if RUN:
+    DESIGN = json.load(open(argv[0]))[argv[1]]
+    NAME, PARTS, OUT = argv[1], os.path.abspath(argv[2]), os.path.abspath(argv[3])
+    os.makedirs(OUT, exist_ok=True)
 
 BODY = {
     "Head": ((0, 4.867, 0), (1.22, 1.2, 1.2)),
@@ -263,6 +265,57 @@ def horns(style, colour):
     return piece(parts, "Horns", colour, 1.2), "Head"
 
 
+def horns_big(colour):
+    """Tier 2: long horns sweeping out, back and up."""
+    parts = []
+    for s in (1, -1):
+        path = bezier((0.45 * s, 5.4, 0.05), (1.05 * s, 5.6, 0.2), (1.35 * s, 6.3, 0.45), (1.05 * s, 7.0, 0.8), 12)
+        parts.append(tube(path, lambda t: 0.24 * (1 - t) ** 0.85 + 0.012, 10))
+    return piece(parts, "HornsBig", colour, 1.2), "Head"
+
+
+def horn_crown(colour):
+    """Tier 3: big horns plus a ring of smaller spikes across the crown."""
+    ob, _ = horns_big(colour)
+    spikes = [tube([(x, 5.45, z), (x * 1.15, 5.95 + 0.25 * (1 - abs(x)), z + 0.1)], lambda t: 0.1 * (1 - t) + 0.01, 6)
+              for x, z in ((-0.3, -0.15), (0.0, -0.25), (0.3, -0.15), (-0.18, 0.2), (0.18, 0.2))]
+    crown = piece(spikes, "spikes", colour, 1.2)
+    out = join([ob, crown], "HornCrown")
+    return out, "Head"
+
+
+def wings_bat(colour):
+    """Tier 3: bat wings with finger bones and scalloped membrane."""
+    parts = []
+    for s in (1, -1):
+        bones = [((0.3 * s, 4.0, 0.6), (1.4 * s, 4.9, 1.0), (2.6 * s, 4.6, 1.2)),
+                 ((0.3 * s, 4.0, 0.6), (1.5 * s, 4.3, 1.0), (2.3 * s, 3.3, 1.15)),
+                 ((0.3 * s, 4.0, 0.6), (1.2 * s, 3.7, 0.95), (1.5 * s, 2.7, 1.05))]
+        for a, b, c in bones:
+            parts.append(tube([a, b, c], lambda t: 0.06 * (1 - t * 0.6), 6))
+        bm = bmesh.new()  # membrane between the finger tips, as a fan from the shoulder
+        root = bm.verts.new(rb(0.3 * s, 4.0, 0.62))
+        tips = [bm.verts.new(rb(*p)) for p in ((1.4 * s, 4.9, 1.0), (2.6 * s, 4.6, 1.2), (2.2 * s, 3.85, 1.15),
+                                              (2.3 * s, 3.3, 1.15), (1.85 * s, 3.1, 1.1), (1.5 * s, 2.7, 1.05), (0.8 * s, 3.3, 0.8))]
+        for t0, t1 in zip(tips, tips[1:]):
+            bm.faces.new((root, t0, t1))
+        mem = link("membrane", bm)
+        sol = mem.modifiers.new("s", "SOLIDIFY")
+        sol.thickness = 0.03
+        apply_mods(mem)
+        parts.append(mem)
+    return piece(parts, "WingsBat", colour, 1.0), "UpperTorso"
+
+
+def shoulder_spike(colour):
+    """Tier 2: a pauldron plate with a spike on the right shoulder."""
+    x = 1.472
+    parts = [box((x + 0.05, 4.12, 0), (1.25, 0.42, 1.22), 0.1, 3, "plate"),
+             tube(bezier((x + 0.15, 4.3, 0.05), (x + 0.45, 4.75, 0.1), (x + 0.7, 5.2, 0.15), (x + 0.55, 5.7, 0.3), 8),
+                  lambda t: 0.24 * (1 - t) ** 0.85 + 0.01, 8)]
+    return piece(parts, "ShoulderSpike", colour, 0.9), "RightUpperArm"
+
+
 def ears(style, colour):
     parts = []
     for s in (1, -1):
@@ -502,4 +555,5 @@ def main():
     print("BUILT", NAME, meta["tris"], "tris")
 
 
-main()
+if RUN:
+    main()
