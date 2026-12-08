@@ -1,0 +1,443 @@
+{
+ "body": {
+  "Head": {
+   "mesh": "rbxassetid://130132643692366",
+   "centre": [
+    0.0,
+    4.867,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    4.867,
+    0
+   ]
+  },
+  "UpperTorso": {
+   "mesh": "rbxassetid://116976438768312",
+   "centre": [
+    0.0,
+    3.442,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    3.442,
+    0
+   ]
+  },
+  "LowerTorso": {
+   "mesh": "rbxassetid://103581611122454",
+   "centre": [
+    0.0,
+    2.393,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    2.393,
+    0
+   ]
+  },
+  "LeftUpperArm": {
+   "mesh": "rbxassetid://72643349526551",
+   "centre": [
+    -1.472,
+    3.621,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    3.621,
+    0
+   ]
+  },
+  "RightUpperArm": {
+   "mesh": "rbxassetid://117542489018405",
+   "centre": [
+    1.472,
+    3.621,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    3.621,
+    0
+   ]
+  },
+  "LeftLowerArm": {
+   "mesh": "rbxassetid://131613340720738",
+   "centre": [
+    -1.472,
+    2.991,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.991,
+    0
+   ]
+  },
+  "RightLowerArm": {
+   "mesh": "rbxassetid://138656755635615",
+   "centre": [
+    1.472,
+    2.991,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.991,
+    0
+   ]
+  },
+  "LeftHand": {
+   "mesh": "rbxassetid://109608229348425",
+   "centre": [
+    -1.472,
+    2.327,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.327,
+    0
+   ]
+  },
+  "RightHand": {
+   "mesh": "rbxassetid://80844920178424",
+   "centre": [
+    1.472,
+    2.327,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.327,
+    0
+   ]
+  },
+  "LeftUpperLeg": {
+   "mesh": "rbxassetid://136015735577100",
+   "centre": [
+    -0.498,
+    1.721,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    1.721,
+    0
+   ]
+  },
+  "RightUpperLeg": {
+   "mesh": "rbxassetid://92643601295320",
+   "centre": [
+    0.498,
+    1.721,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    1.721,
+    0
+   ]
+  },
+  "LeftLowerLeg": {
+   "mesh": "rbxassetid://86345026391778",
+   "centre": [
+    -0.498,
+    0.858,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    0.858,
+    0
+   ]
+  },
+  "RightLowerLeg": {
+   "mesh": "rbxassetid://75349376320446",
+   "centre": [
+    0.498,
+    0.859,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    0.859,
+    0
+   ]
+  },
+  "LeftFoot": {
+   "mesh": "rbxassetid://77461633305696",
+   "centre": [
+    -0.498,
+    0.156,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    0.156,
+    0
+   ]
+  },
+  "RightFoot": {
+   "mesh": "rbxassetid://131236885078525",
+   "centre": [
+    0.498,
+    0.156,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    0.156,
+    0
+   ]
+  }
+ },
+ "outfits": {
+  "linen": {
+   "Head": "rbxassetid://86577438154859",
+   "LeftFoot": "rbxassetid://95224328588495",
+   "LeftHand": "rbxassetid://134633828007878",
+   "LeftLowerArm": "rbxassetid://102143694579038",
+   "LeftLowerLeg": "rbxassetid://128494800766678",
+   "LeftUpperArm": "rbxassetid://134667021421168",
+   "LeftUpperLeg": "rbxassetid://88842251251163",
+   "LowerTorso": "rbxassetid://118566271283317",
+   "RightFoot": "rbxassetid://83461149567476",
+   "RightHand": "rbxassetid://79919738048119",
+   "RightLowerArm": "rbxassetid://81999347467805",
+   "RightLowerLeg": "rbxassetid://139506187517327",
+   "RightUpperArm": "rbxassetid://104932799349134",
+   "RightUpperLeg": "rbxassetid://131215475018194",
+   "UpperTorso": "rbxassetid://110953563206855"
+  },
+  "leather": {
+   "Head": "rbxassetid://71992738218613",
+   "LeftFoot": "rbxassetid://114464295678295",
+   "LeftHand": "rbxassetid://130182978133623",
+   "LeftLowerArm": "rbxassetid://132574034743815",
+   "LeftLowerLeg": "rbxassetid://70427412454473",
+   "LeftUpperArm": "rbxassetid://105983330029901",
+   "LeftUpperLeg": "rbxassetid://134102462146801",
+   "LowerTorso": "rbxassetid://130187909754998",
+   "RightFoot": "rbxassetid://103846342936397",
+   "RightHand": "rbxassetid://75566527089000",
+   "RightLowerArm": "rbxassetid://95079509971480",
+   "RightLowerLeg": "rbxassetid://135979870783875",
+   "RightUpperArm": "rbxassetid://103080799222784",
+   "RightUpperLeg": "rbxassetid://127068848998783",
+   "UpperTorso": "rbxassetid://131193404785249"
+  },
+  "wool": {
+   "Head": "rbxassetid://126958980735842",
+   "LeftFoot": "rbxassetid://101574580276103",
+   "LeftHand": "rbxassetid://101135041987904",
+   "LeftLowerArm": "rbxassetid://115936216461591",
+   "LeftLowerLeg": "rbxassetid://76434180358948",
+   "LeftUpperArm": "rbxassetid://119663705279748",
+   "LeftUpperLeg": "rbxassetid://76920358276959",
+   "LowerTorso": "rbxassetid://100886089873942",
+   "RightFoot": "rbxassetid://73453706690426",
+   "RightHand": "rbxassetid://87395627474432",
+   "RightLowerArm": "rbxassetid://98242316135342",
+   "RightLowerLeg": "rbxassetid://75097443056277",
+   "RightUpperArm": "rbxassetid://96930542035587",
+   "RightUpperLeg": "rbxassetid://115743702715605",
+   "UpperTorso": "rbxassetid://97650996583963"
+  }
+ },
+ "pieces": {
+  "Hair_short": {
+   "mesh": "rbxassetid://76818547093250",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.29,
+    -0.005
+   ]
+  },
+  "Hair_spiky": {
+   "mesh": "rbxassetid://96043293668273",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.4264,
+    -0.005
+   ]
+  },
+  "Hair_long": {
+   "mesh": "rbxassetid://81072078852464",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    -0.135,
+    0.005
+   ]
+  },
+  "Hair_ponytail": {
+   "mesh": "rbxassetid://119339715925918",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.004,
+    0.2011
+   ]
+  },
+  "Hair_bun": {
+   "mesh": "rbxassetid://121758764514706",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.415,
+    -0.005
+   ]
+  },
+  "Hair_swept": {
+   "mesh": "rbxassetid://76068358547462",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.3299,
+    -0.005
+   ]
+  },
+  "Hair_slick": {
+   "mesh": "rbxassetid://137237399262446",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.25,
+    0.05
+   ]
+  },
+  "HornsSmall": {
+   "mesh": "rbxassetid://104924179842709",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.9027,
+    0.0
+   ]
+  },
+  "HornsBig": {
+   "mesh": "rbxassetid://118960084504061",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    1.2251,
+    0.3089
+   ]
+  },
+  "HornCrown": {
+   "mesh": "rbxassetid://88750366034539",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    1.2251,
+    0.2258
+   ]
+  },
+  "TailSpade": {
+   "mesh": "rbxassetid://128558586841680",
+   "attach": "LowerTorso",
+   "offset": [
+    0.6498,
+    -0.7668,
+    0.7416
+   ]
+  },
+  "WingsBat": {
+   "mesh": "rbxassetid://83880836326072",
+   "attach": "UpperTorso",
+   "offset": [
+    -0.0002,
+    0.3721,
+    0.8861
+   ]
+  },
+  "ShoulderSpike": {
+   "mesh": "rbxassetid://138335212334255",
+   "attach": "RightUpperArm",
+   "offset": [
+    0.053,
+    1.1856,
+    0.0
+   ]
+  },
+  "EarsPointed": {
+   "mesh": "rbxassetid://132652913099530",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.2326,
+    0.08
+   ]
+  },
+  "EarsElf": {
+   "mesh": "rbxassetid://99835101683940",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.3298,
+    0.1661
+   ]
+  },
+  "Halo": {
+   "mesh": "rbxassetid://110252989648064",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    1.1,
+    0.0498
+   ]
+  },
+  "WingsFeather": {
+   "mesh": "rbxassetid://104143326611656",
+   "attach": "UpperTorso",
+   "offset": [
+    0.0,
+    0.8677,
+    0.7653
+   ]
+  },
+  "Antlers": {
+   "mesh": "rbxassetid://104359319295221",
+   "attach": "Head",
+   "offset": [
+    0.0002,
+    0.9656,
+    -0.0576
+   ]
+  },
+  "Hood": {
+   "mesh": "rbxassetid://132036354128522",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.065,
+    0.3244
+   ]
+  },
+  "HornsDragon": {
+   "mesh": "rbxassetid://140256981431323",
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.6593,
+    0.5842
+   ]
+  },
+  "TailDragon": {
+   "mesh": "rbxassetid://89073553735808",
+   "attach": "LowerTorso",
+   "offset": [
+    0.3366,
+    -1.0491,
+    1.2729
+   ]
+  }
+ }
+}

@@ -126,7 +126,7 @@ function TestPanel.start()
 	local function setOpen(open: boolean)
 		local body = player:GetAttribute("Body")
 		if open and body ~= "Boy" and body ~= "Girl" then
-			return -- the first-join body picker is still up
+			return -- not spawned yet
 		end
 		panel.Visible = open
 		toggle.Visible = not open
@@ -140,7 +140,7 @@ function TestPanel.start()
 		end
 	end)
 
-	-- Header: tabs, body switch and close ----------------------------------------------------------------------------------
+	-- Header: tabs, change look and close ----------------------------------------------------------------------------------
 	local pages: { [string]: Frame } = {}
 	local tabStrokes: { [string]: UIStroke } = {}
 	local onlyOn: { [GuiObject]: string } = {} -- touch: header controls shown on one tab only
@@ -172,30 +172,21 @@ function TestPanel.start()
 			showTab(name)
 		end)
 	end
-	-- Body switch (test build): the server allows a change out of combat.
-	local bodyStrokes: { [string]: UIStroke } = {}
-	local function renderBody()
-		for body, stroke in bodyStrokes do
-			mark(stroke, player:GetAttribute("Body") == body)
-		end
+	-- Character creator (test build): the server reopens it with the current look.
+	local changeLook = Theme.button(panel, "Change look", {
+		Name = "ChangeLook",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -(CLOSE + 6), 0, 0),
+		Size = UDim2.fromOffset(118, ROW),
+	})
+	Theme.stroke(changeLook)
+	if TOUCH then
+		onlyOn[changeLook] = "Affinity" -- the header row is the Abilities tab's slot row on a phone
 	end
-	for index, body in { "Boy", "Girl" } do
-		local button = Theme.button(panel, body, {
-			Name = body,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -(CLOSE + 6) - (2 - index) * 62, 0, 0),
-			Size = UDim2.fromOffset(56, ROW),
-		})
-		bodyStrokes[body] = Theme.stroke(button)
-		if TOUCH then
-			onlyOn[button] = "Affinity" -- the header row is the Abilities tab's slot row on a phone
-		end
-		button.Activated:Connect(function()
-			Net.fireServer("Avatar.ChooseBody", body)
-		end)
-	end
-	player:GetAttributeChangedSignal("Body"):Connect(renderBody)
-	renderBody()
+	changeLook.Activated:Connect(function()
+		setOpen(false)
+		Net.fireServer("Avatar.RequestCreator")
+	end)
 
 	local close = Theme.button(panel, "X", {
 		AnchorPoint = Vector2.new(1, 0),
