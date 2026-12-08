@@ -15,8 +15,24 @@ local MAX_SHAPES = 36
 -- Mesh kinds and their files: ring = shock_ring, halo = shock_ring_tilted, crescent, twister, spike,
 -- cone = cone_blast, dome. NATIVE is each mesh's size in studs at Scale 1, measured in Studio after upload, so
 -- `from` / `to` below are always in studs.
-local MESH: { [string]: string } = {}
-local NATIVE: { [string]: Vector3 } = {}
+local MESH: { [string]: string } = {
+	ring = "rbxassetid://79451983848268",
+	halo = "rbxassetid://98712043393029",
+	crescent = "rbxassetid://87646519889797",
+	twister = "rbxassetid://70942929794001",
+	spike = "rbxassetid://81025387822044",
+	cone = "rbxassetid://91834167737060",
+	dome = "rbxassetid://73025858241142",
+}
+local NATIVE: { [string]: Vector3 } = {
+	ring = Vector3.new(1.01, 0.254, 1.01),
+	halo = Vector3.new(1, 0.044, 1),
+	crescent = Vector3.new(0.966, 0.096, 0.371),
+	twister = Vector3.new(0.319, 1.001, 0.305),
+	spike = Vector3.new(0.413, 1, 0.358),
+	cone = Vector3.new(0.918, 0.874, 1.012),
+	dome = Vector3.new(1.063, 0.597, 0.978),
+}
 
 export type Kind = "ring" | "halo" | "crescent" | "twister" | "spike" | "cone" | "dome" | "ball" | "column" | "block"
 

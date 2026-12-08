@@ -294,10 +294,10 @@ local function explode(at: Vector3, scale: number, direction: Vector3?)
 	Shapes.play("ball", {
 		cframe = CFrame.new(at),
 		from = Vector3.one * 0.6 * scale,
-		to = Vector3.one * 3.2 * scale,
-		color = YELLOW,
-		life = 0.14,
-		alpha = { 0, 1 },
+		to = Vector3.one * 2.2 * scale,
+		color = WHITE_HOT,
+		life = 0.1,
+		alpha = { 0.2, 1 },
 	})
 	Pool.burst(BURST, CFrame.new(at), ORANGE, scale, 1)
 	Pool.burst(STAR, CFrame.new(at), YELLOW, scale, 1)
