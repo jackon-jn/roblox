@@ -179,13 +179,16 @@ function Sfx.preload()
 	end
 	preloaded = true
 	task.spawn(pcall, function()
-		local ids = {}
+		-- Sound instances, not id strings: a bare string is fetched as an image ("Asset type does not match")
+		local sounds: { Instance } = {}
 		for _, variants in SoundBank do
 			for _, variant in variants do
-				table.insert(ids, "rbxassetid://" .. variant.id)
+				local sound = Instance.new("Sound")
+				sound.SoundId = "rbxassetid://" .. variant.id
+				table.insert(sounds, sound)
 			end
 		end
-		ContentProvider:PreloadAsync(ids)
+		ContentProvider:PreloadAsync(sounds)
 	end)
 end
 
