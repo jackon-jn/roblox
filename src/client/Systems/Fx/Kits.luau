@@ -1,7 +1,8 @@
 --!strict
 -- Effect looks as data. A domain "kit" is the material (core, bits, haze, beam); the frame gives the shape (init).
 -- Sizes are in studs for an effect of scale 1 (about a 5-stud radius). Colour comes from the domain at use time,
--- unless a spec carries its own `tint`. Budget per spec: one texture, no flipbook, short lifetimes.
+-- unless a spec carries its own `tint`. Budget per spec: one texture, short lifetimes. A texture listed in
+-- Textures.grid is a flipbook sheet and plays as one.
 
 local T = require(script.Parent.Textures)
 
@@ -24,12 +25,44 @@ export type Spec = {
 	shades: { number }?, -- colour keypoints: mix toward white (+) or black (-); default 0.6, 0, -0.3
 	tint: Color3?, -- fixed colour instead of the domain colour
 	locked: boolean?, -- LockedToPart: the particle rides its emitter (ground seals under a moving field)
+	brightness: number?, -- Brightness (default 1.5); a white-hot core runs 5-15, a hard cel shape with emission 0 runs 5-55
+	zOffset: number?, -- draw order nudge: a dark twin sits one step behind its bright layer
+	flipbook: boolean?, -- play the texture's flipbook (Textures.grid) once over each particle's life; off = loop
 }
 
 -- core: a white inner beam this fraction of the width (the outer beam keeps the domain colour); such a beam
 -- also scrolls its texture and fades out at both ends.
 export type BeamLook = { texture: string, width: number, jitter: number, core: number? }
 export type Kit = { core: Spec, bits: Spec, haze: Spec, beam: BeamLook }
+
+-- Per-technique looks (Signatures/init explains the contract). The types live here because the domain files
+-- are required by Signatures/init and cannot require it back.
+-- (fx, colour, the domain's kit, size from the technique's rank, the technique) -> true if the generic handler
+-- must not run
+export type Handler = (fx: any, color: Color3, kit: Kit, big: number, technique: any) -> boolean?
+-- An emitter layer on a field's twin. at: where the particles appear. nil = anywhere inside the part,
+-- "point" = its centre, "surface" = on the shell of a ball, "rim" = on the edge of a disc.
+export type Layer = { spec: Spec, rate: number, scale: number, at: ("point" | "surface" | "rim")? }
+export type BoltLook = {
+	core: Spec?,
+	orb: Spec?,
+	head: Spec?,
+	-- where the bolt ends (hit or wall): at the impact point, `direction` = the way the bolt was flying
+	impact: ((at: Vector3, direction: Vector3, color: Color3, scale: number) -> ())?,
+}
+export type Signature = {
+	Cast: Handler?,
+	Bolt: Handler?,
+	BoltEnd: Handler?,
+	Slash: Handler?,
+	Blast: Handler?,
+	Telegraph: Handler?,
+	Ring: Handler?,
+	Beam: Handler?,
+	Hit: Handler?,
+	bolt: BoltLook?,
+	entity: ((twin: Part, part: BasePart, color: Color3, kind: string) -> { Layer }?)?,
+}
 
 type Props = { [string]: any }
 

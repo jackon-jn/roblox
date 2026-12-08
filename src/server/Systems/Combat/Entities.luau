@@ -277,6 +277,7 @@ function Entities.field(cast: Hit.Cast, position: Vector3, radius: number, life:
 		part.Material = Enum.Material.ForceField
 	end
 	local entity = newEntity(kind or "Field", cast.player, part, life, cast.domain, radius)
+	part:SetAttribute("Technique", cast.technique.id) -- the client dresses a technique's own field (Fx signatures)
 	entity.cast = cast
 	entity.living = options.living == true
 	entity.cloud = options.cloud == true

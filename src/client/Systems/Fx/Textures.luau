@@ -1,12 +1,15 @@
 --!strict
--- Every texture the effects use, in one place. All are white-on-transparent single images (no flipbooks),
--- so they read the same on low-memory phones; colour comes from the emitter or beam.
+-- Every texture the effects use, in one place. White-on-transparent so colour comes from the emitter or beam.
+-- Sheets listed in `grid` are flipbooks (a phone low on memory may show only their first frame).
 
 local function asset(id: number): string
 	return `rbxassetid://{id}`
 end
 
 return {
+	-- Flipbook sheets, by texture: filled in as each sheet is uploaded.
+	grid = {} :: { [string]: Enum.ParticleFlipbookLayout },
+
 	-- Built into Roblox Studio (rbxasset://, no upload).
 	sparkles = "rbxasset://textures/particles/sparkles_main.dds",
 
@@ -40,4 +43,20 @@ return {
 	-- Made for this game (no source to credit): a 512 x 128 soft-edged strip of light with a slow braid along
 	-- its length, drawn with ffmpeg's geq filter. Beams scroll it; bolt trails stretch it.
 	ray = asset(79892533546000),
+
+	-- Toon VFX set made for this game by tools/vfx/maketex.py (art/vfx/textures). Until a sheet is uploaded its
+	-- name points at the closest Kenney image above (no grid entry), so the effects still draw.
+	fireBurst = asset(85265573159082), -- fire_burst_4x4.png: toon explosion, 16 frames
+	flameLoop = asset(96814020727462), -- flame_loop_4x4.png: licking flame tongue, 16-frame loop
+	smokeToon = asset(140176376084070), -- smoke_toon_4x4.png: cel smoke puff that dissolves, 16 frames
+	impactStar = asset(93387993419055), -- impact_star.png: sharp anime impact spikes
+	shockRing = asset(138839218618581), -- shock_ring.png: thin broken ring
+	speedLines = asset(80011800344974), -- speed_lines.png: radial speed lines
+	crack = asset(98053550715693), -- ground_crack.png: radial ground cracks
+	scorch = asset(98053550715693), -- scorch.png: dark scorch splat (decal)
+	swoosh = asset(89763421149913), -- swoosh.png: slash crescent with speed streaks
+	flameStrip = asset(79892533546000), -- flame_strip.png: vertical tiling flame column (beams)
+	heatTrail = asset(79892533546000), -- heat_trail.png: flame ribbon (trails)
+	emberStreak = asset(80011800344974), -- ember_streak.png: spark streak
+	fireSeal = asset(138560717401563), -- rune_seal_fire.png: fire sigil
 }
