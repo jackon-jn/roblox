@@ -1,0 +1,225 @@
+{
+ "_note": "Tier 1 character designs (art/demon/DESIGN.md tier ladder: Tier 1 is the basic, just-awakened form). desc goes into the concept prompt; hair is a 3D hair style from art/characters/build.py (null = none); extras are 3D pieces from the same library. Colours are hex.",
+ "Unbound_Boy": {
+  "desc": "an ordinary young medieval villager boy with light tan skin, a friendly face with brown eyes, a simple brown wool tunic with a leather belt, grey trousers and brown leather boots, no magic",
+  "hair": [
+   "short",
+   "#5a3a22"
+  ],
+  "extras": []
+ },
+ "Unbound_Girl": {
+  "desc": "an ordinary young medieval villager girl with light tan skin, a friendly face with brown eyes, a simple green wool dress-tunic with a leather belt, brown trousers and brown leather boots, no magic",
+  "hair": [
+   "ponytail",
+   "#6b4226"
+  ],
+  "extras": []
+ },
+ "Angel_Boy": {
+  "desc": "a young newly awakened angel boy, light peach skin, calm blue eyes and a small smile, a white linen tunic with gold embroidered trim at the collar and hem, a brown rope belt with a knot, white trousers, brown leather boots",
+  "hair": [
+   "short",
+   "#e8c86a"
+  ],
+  "extras": [
+   [
+    "wings_feather",
+    "#f4f1ea"
+   ],
+   [
+    "halo",
+    "#ffd75a"
+   ]
+  ]
+ },
+ "Angel_Girl": {
+  "desc": "a young newly awakened angel girl, light peach skin, calm blue eyes and a small smile, a white linen dress-tunic with gold embroidered trim at the collar and hem, a gold rope belt, white leggings, light brown leather boots",
+  "hair": [
+   "long",
+   "#f0d27a"
+  ],
+  "extras": [
+   [
+    "wings_feather",
+    "#f4f1ea"
+   ],
+   [
+    "halo",
+    "#ffd75a"
+   ]
+  ]
+ },
+ "Demon_Girl": {
+  "desc": "a basic young red demon girl, deep red skin with painted muscle shading and darker red markings on the shoulders, angry brow, glowing yellow eyes, a fanged grin, a black cloth wrap top and a tattered black cloth skirt-wrap at the waist, black clawed hands and feet",
+  "hair": null,
+  "extras": [
+   [
+    "horns_demon",
+    "#161214"
+   ],
+   [
+    "ears_pointed",
+    "#9e2622"
+   ],
+   [
+    "tail_spade",
+    "#9e2622",
+    "#161214"
+   ],
+   [
+    "claws",
+    "#161214"
+   ],
+   [
+    "toes",
+    "#161214"
+   ]
+  ]
+ },
+ "Elf_Boy": {
+  "desc": "a young newly awakened elf boy, fair skin, sharp green eyes, a forest green tunic with leaf-pattern trim, a brown leather belt and bracers, dark green trousers, brown leather boots",
+  "hair": [
+   "swept",
+   "#d8cfa8"
+  ],
+  "extras": [
+   [
+    "ears_elf",
+    "#f0c8a8"
+   ]
+  ]
+ },
+ "Elf_Girl": {
+  "desc": "a young newly awakened elf girl, fair skin, sharp green eyes, a forest green dress-tunic with leaf-pattern trim, a brown leather belt and bracers, dark green leggings, brown leather boots",
+  "hair": [
+   "long",
+   "#e2d6a6"
+  ],
+  "extras": [
+   [
+    "ears_elf",
+    "#f0c8a8"
+   ]
+  ]
+ },
+ "Druid_Boy": {
+  "desc": "a young newly awakened druid boy, sun-tanned skin, kind amber eyes, a mossy green and brown tunic with leaves and vines wrapped around it, a bark-brown belt, brown trousers, bare wooden-sandal feet",
+  "hair": [
+   "short",
+   "#6b4a2a"
+  ],
+  "extras": [
+   [
+    "antlers",
+    "#7a5a3a"
+   ]
+  ]
+ },
+ "Druid_Girl": {
+  "desc": "a young newly awakened druid girl, sun-tanned skin, kind amber eyes, a mossy green and brown dress-tunic with leaves and vines wrapped around it, a bark-brown belt, brown leggings, wooden sandals",
+  "hair": [
+   "bun",
+   "#7a5230"
+  ],
+  "extras": [
+   [
+    "antlers",
+    "#7a5a3a"
+   ]
+  ]
+ },
+ "Vampire_Boy": {
+  "desc": "a young newly awakened vampire boy, very pale grey-white skin, glowing red eyes, small fangs in a smirk, a black high-collared coat-tunic with blood red lining and silver buttons, black trousers, black leather boots",
+  "hair": [
+   "slick",
+   "#141018"
+  ],
+  "extras": []
+ },
+ "Vampire_Girl": {
+  "desc": "a young newly awakened vampire girl, very pale grey-white skin, glowing red eyes, small fangs in a smirk, a black high-collared dress-coat with blood red lining and silver buttons, black leggings, black leather boots",
+  "hair": [
+   "long",
+   "#141018"
+  ],
+  "extras": []
+ },
+ "Dragonkin_Boy": {
+  "desc": "a young newly awakened dragonkin boy, warm tan skin with teal-green dragon scales on the cheeks, forearms and shins, golden slit eyes, a brown leather vest over a sand-coloured shirt, brown trousers, teal clawed feet",
+  "hair": null,
+  "extras": [
+   [
+    "horns_dragon",
+    "#2f6f6a"
+   ],
+   [
+    "tail_dragon",
+    "#2f8a7e",
+    "#1d4d48"
+   ],
+   [
+    "claws",
+    "#1d4d48"
+   ]
+  ]
+ },
+ "Dragonkin_Girl": {
+  "desc": "a young newly awakened dragonkin girl, warm tan skin with teal-green dragon scales on the cheeks, forearms and shins, golden slit eyes, a brown leather vest over a sand-coloured shirt, brown leggings, teal clawed feet",
+  "hair": [
+   "ponytail",
+   "#b5482a"
+  ],
+  "extras": [
+   [
+    "horns_dragon",
+    "#2f6f6a"
+   ],
+   [
+    "tail_dragon",
+    "#2f8a7e",
+    "#1d4d48"
+   ],
+   [
+    "claws",
+    "#1d4d48"
+   ]
+  ]
+ },
+ "Wraith_Boy": {
+  "desc": "a young newly awakened wraith boy, pale blue-grey ghostly skin, glowing cyan eyes with no pupils, a tattered dark grey cloak-tunic with frayed edges, grey wrappings on the arms and legs, faint cyan glow",
+  "hair": null,
+  "extras": [
+   [
+    "hood",
+    "#2c2e36"
+   ]
+  ]
+ },
+ "Wraith_Girl": {
+  "desc": "a young newly awakened wraith girl, pale blue-grey ghostly skin, glowing cyan eyes with no pupils, a tattered dark grey cloak-dress with frayed edges, grey wrappings on the arms and legs, faint cyan glow",
+  "hair": null,
+  "extras": [
+   [
+    "hood",
+    "#2c2e36"
+   ]
+  ]
+ },
+ "Voidborn_Boy": {
+  "desc": "a young newly awakened voidborn boy, deep navy-purple skin with tiny white star specks, glowing violet eyes, a dark indigo tunic with a violet constellation pattern, a silver belt, dark trousers, dark boots",
+  "hair": [
+   "swept",
+   "#d8d2ff"
+  ],
+  "extras": []
+ },
+ "Voidborn_Girl": {
+  "desc": "a young newly awakened voidborn girl, deep navy-purple skin with tiny white star specks, glowing violet eyes, a dark indigo dress-tunic with a violet constellation pattern, a silver belt, dark leggings, dark boots",
+  "hair": [
+   "long",
+   "#d8d2ff"
+  ],
+  "extras": []
+ }
+}

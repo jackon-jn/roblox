@@ -1,0 +1,230 @@
+{
+ "name": "Vampire_Girl",
+ "extrasFolder": "Vampire_Girl",
+ "source": "art/characters (concept via mflux, built by build.py); assets on omivie's account",
+ "extrasTexture": "rbxassetid://100149045894619",
+ "body": {
+  "Head": {
+   "centre": [
+    0.0,
+    4.867,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    4.867,
+    0
+   ],
+   "texture": "rbxassetid://103970377388919",
+   "mesh": "rbxassetid://130132643692366"
+  },
+  "UpperTorso": {
+   "centre": [
+    0.0,
+    3.442,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    3.442,
+    0
+   ],
+   "texture": "rbxassetid://138837465120327",
+   "mesh": "rbxassetid://116976438768312"
+  },
+  "LowerTorso": {
+   "centre": [
+    0.0,
+    2.393,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    2.393,
+    0
+   ],
+   "texture": "rbxassetid://106194355159162",
+   "mesh": "rbxassetid://103581611122454"
+  },
+  "LeftUpperArm": {
+   "centre": [
+    -1.472,
+    3.621,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    3.621,
+    0
+   ],
+   "texture": "rbxassetid://84353440744154",
+   "mesh": "rbxassetid://72643349526551"
+  },
+  "RightUpperArm": {
+   "centre": [
+    1.472,
+    3.621,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    3.621,
+    0
+   ],
+   "texture": "rbxassetid://111243878159206",
+   "mesh": "rbxassetid://117542489018405"
+  },
+  "LeftLowerArm": {
+   "centre": [
+    -1.472,
+    2.991,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.991,
+    0
+   ],
+   "texture": "rbxassetid://75941189966264",
+   "mesh": "rbxassetid://131613340720738"
+  },
+  "RightLowerArm": {
+   "centre": [
+    1.472,
+    2.991,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.991,
+    0
+   ],
+   "texture": "rbxassetid://98335260328507",
+   "mesh": "rbxassetid://138656755635615"
+  },
+  "LeftHand": {
+   "centre": [
+    -1.472,
+    2.327,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.327,
+    0
+   ],
+   "texture": "rbxassetid://90505123730746",
+   "mesh": "rbxassetid://109608229348425"
+  },
+  "RightHand": {
+   "centre": [
+    1.472,
+    2.327,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.327,
+    0
+   ],
+   "texture": "rbxassetid://88902923725206",
+   "mesh": "rbxassetid://80844920178424"
+  },
+  "LeftUpperLeg": {
+   "centre": [
+    -0.498,
+    1.721,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    1.721,
+    0
+   ],
+   "texture": "rbxassetid://90787126742379",
+   "mesh": "rbxassetid://136015735577100"
+  },
+  "RightUpperLeg": {
+   "centre": [
+    0.498,
+    1.721,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    1.721,
+    0
+   ],
+   "texture": "rbxassetid://95962030110589",
+   "mesh": "rbxassetid://92643601295320"
+  },
+  "LeftLowerLeg": {
+   "centre": [
+    -0.498,
+    0.858,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    0.858,
+    0
+   ],
+   "texture": "rbxassetid://134533634261563",
+   "mesh": "rbxassetid://86345026391778"
+  },
+  "RightLowerLeg": {
+   "centre": [
+    0.498,
+    0.859,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    0.859,
+    0
+   ],
+   "texture": "rbxassetid://71866281623572",
+   "mesh": "rbxassetid://75349376320446"
+  },
+  "LeftFoot": {
+   "centre": [
+    -0.498,
+    0.156,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    0.156,
+    0
+   ],
+   "texture": "rbxassetid://125368166826894",
+   "mesh": "rbxassetid://77461633305696"
+  },
+  "RightFoot": {
+   "centre": [
+    0.498,
+    0.156,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    0.156,
+    0
+   ],
+   "texture": "rbxassetid://137167534942053",
+   "mesh": "rbxassetid://131236885078525"
+  }
+ },
+ "extras": {
+  "Hair": {
+   "attach": "Head",
+   "offset": [
+    0.0,
+    -0.135,
+    0.005
+   ],
+   "neon": false,
+   "mesh": "rbxassetid://105845435745033"
+  }
+ }
+}
