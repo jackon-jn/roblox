@@ -270,6 +270,8 @@ local function basic(useMouse: boolean)
 end
 
 local move: (direction: any, distance: any, duration: any, steer: any) -> ()
+local current: Attachment? = nil -- the move running now (a new one replaces it)
+local predicted: Attachment? = nil -- the dodge this client started itself (Combat.Halt stops it)
 local DODGE_LOCKOUT = 0.6 -- same as the server's; a press inside it is not predicted
 local dodgeReady = 0
 
@@ -283,6 +285,7 @@ local function dodge()
 	if now >= dodgeReady and type(stamina) == "number" and stamina >= 20 then
 		dodgeReady = now + DODGE_LOCKOUT
 		move(direction, Frames.DODGE_DISTANCE, Frames.DODGE_TIME, nil)
+		predicted = current -- only this move is stopped if the server refuses the dodge
 		Fx.dashed(direction, Frames.DODGE_DISTANCE, Frames.DODGE_TIME)
 	end
 	Net.fireServer("Combat.Dodge", direction)
@@ -293,7 +296,6 @@ end
 -- moves in 3D (launches, floats, dives). With `steer` true the move follows the player's movement input each
 -- frame; with `steer` false it is a precise move that brakes at its end (not after an upward launch), so the
 -- character stops where the server meant. Without `steer` (dodge) the character keeps its momentum, as before.
-local current: Attachment? = nil -- the move running now (a new one replaces it; Combat.Halt stops it)
 function move(direction: any, distance: any, duration: any, steer: any)
 	if typeof(direction) ~= "Vector3" or type(distance) ~= "number" or type(duration) ~= "number" then
 		return
@@ -333,7 +335,12 @@ function move(direction: any, distance: any, duration: any, steer: any)
 		if steering then
 			steering:Disconnect()
 		end
-		if steer == false and direction.Y <= 0.01 and root:IsA("BasePart") and root.Parent then
+		-- a move that another one already replaced must not brake the new one
+		local stillMine = current == attachment
+		if stillMine then
+			current = nil
+		end
+		if stillMine and steer == false and direction.Y <= 0.01 and root:IsA("BasePart") and root.Parent then
 			-- a dive (pointing down) lands dead still, so the body does not bounce or trip on the impact
 			local keepFall = if direction.Y < -0.3 then 0 else root.AssemblyLinearVelocity.Y
 			root.AssemblyLinearVelocity = Vector3.new(0, keepFall, 0)
@@ -861,9 +868,14 @@ function Hud.start()
 	end)
 	Net.onClient("Combat.Move", move)
 	Net.onClient("Combat.Halt", function()
-		if current then
-			current:Destroy()
-			current = nil
+		-- the server refused a dodge: stop the dodge this client predicted, never a glide, dive or dash
+		local dodging = predicted
+		predicted = nil
+		if dodging and dodging.Parent then
+			dodging:Destroy()
+			if current == dodging then
+				current = nil
+			end
 		end
 	end)
 end

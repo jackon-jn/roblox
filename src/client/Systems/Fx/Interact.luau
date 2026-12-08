@@ -362,6 +362,7 @@ end
 
 -- The chase prompt: a launched enemy of mine glows for the length of the window, with "Click" over it.
 local prompt: BillboardGui? = nil
+local promptToken = 0
 local outline: Highlight? = nil
 hidePrompt = function()
 	if prompt then
@@ -380,10 +381,14 @@ local function onChase(target: any, seconds: any)
 	if root == nil then
 		return
 	end
+	if prompt and prompt.Parent == nil then
+		prompt = nil -- destroyed with an old PlayerGui
+	end
 	local gui = prompt or Instance.new("BillboardGui")
 	gui.Size = UDim2.fromOffset(120, 36)
 	gui.StudsOffset = Vector3.new(0, 3.5, 0)
 	gui.AlwaysOnTop = true
+	gui.ResetOnSpawn = false
 	gui.Adornee = root
 	gui.Enabled = true
 	if prompt == nil then
@@ -406,9 +411,10 @@ local function onChase(target: any, seconds: any)
 	glow.Enabled = true
 	glow.Parent = Pool.folder()
 	outline = glow
-	local shown = os.clock()
+	promptToken += 1
+	local token = promptToken
 	task.delay(math.clamp(seconds, 0.1, 2), function()
-		if os.clock() - shown >= seconds - 0.01 then
+		if token == promptToken then -- a later launch keeps its own prompt up
 			gui.Enabled = false
 			glow.Enabled = false
 		end

@@ -298,10 +298,23 @@ function handlers.Fuse(cast, character, root, aim, context)
 	end, true)
 	local points = { kit.groundBelow(root.Position, character) }
 	local samples = 3
+	local reach = p.distance + 4 -- the run can curve, but never go further than the dash itself
 	for index = 1, samples do
 		task.delay((p.time + LAG) * index / samples, function()
 			if Core.alive(character) then
-				table.insert(points, kit.groundBelow(root.Position, character))
+				-- the caster's client owns their position: clamp each sample to the dash's reach
+				local at = kit.groundBelow(root.Position, character)
+				local first = points[1]
+				local offset = at - first
+				if offset.Magnitude > reach then
+					at = first + offset.Unit * reach
+				end
+				local previous = points[#points]
+				local step = at - previous
+				if step.Magnitude > reach / 2 then
+					at = previous + step.Unit * reach / 2
+				end
+				table.insert(points, at)
 			end
 		end)
 	end

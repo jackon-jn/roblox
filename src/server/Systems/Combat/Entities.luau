@@ -66,6 +66,7 @@ export type Entity = {
 	focus: Model?, -- summon: the enemy its owner pointed it at (recast or the owner's own hits)
 	goal: Vector3?, -- summon: a point its owner sent it to
 	rushUntil: number?, -- summon: sprinting to a commanded target until then
+	commandedAt: number?, -- summon: when its owner last commanded it (commands have a cooldown)
 	projectiles: string?, -- wall: what an enemy projectile does on it ("Reflect" or "Absorb")
 	absorbLeft: number,
 	removed: boolean, -- set by remove(): the update loop skips the rest of a tick for an entity that removed itself
@@ -82,6 +83,8 @@ local RUSH_SPEED = 32 -- answering a command
 local MELEE_PERIOD = 1.2 -- seconds between a melee summon's strikes
 local COMMAND_REACH = 8 -- a command lands on the enemy nearest the aim within this
 local TAG_GRAB = 1.2 -- seconds a commanded melee summon holds its target for the owner
+local COMMAND_GAP = 1.5 -- seconds between two commands to the same summon
+local LEASH = 40 -- studs: a summon gives up a target this far from it or from its owner
 local TICK = 0.1
 -- kinds the Arcane group bonus (entityLife) keeps alive longer: fields, walls, traps and summons
 local LONG_LIFE: { [string]: boolean } =
@@ -750,7 +753,16 @@ local function summonAct(entity: Entity, now: number)
 	if entity.wakeAt and now < entity.wakeAt then
 		return -- still climbing out of the ground
 	end
-	if entity.focus and not Core.alive(entity.focus) then
+	local focusRoot = Core.root(entity.focus)
+	if
+		entity.focus
+		and (
+			not Core.alive(entity.focus)
+			or focusRoot == nil
+			or (focusRoot.Position - position).Magnitude > LEASH
+			or (ownerRoot and (focusRoot.Position - ownerRoot.Position).Magnitude > LEASH)
+		)
+	then
 		entity.focus = nil
 	end
 	if kind == "Melee" then
@@ -762,10 +774,10 @@ local function summonAct(entity: Entity, now: number)
 		if goal then
 			local offset = (goal - position) * Vector3.new(1, 0, 1)
 			local stop = if targetRoot then 3.5 else 0.5
-			if offset.Magnitude > stop then
+			if offset.Magnitude > stop and offset.Magnitude > 0.05 then
 				local step = offset.Unit * math.min(offset.Magnitude - stop, speed * TICK)
 				entity.part.CFrame = CFrame.lookAlong(position + step, offset.Unit)
-			elseif targetRoot then
+			elseif targetRoot and offset.Magnitude > 0.05 then
 				entity.part.CFrame = CFrame.lookAlong(position, offset.Unit)
 			else
 				entity.goal = nil
@@ -839,16 +851,24 @@ end
 	The owner commands their summons: at an enemy near the aim, they sprint to it and strike (a melee summon then
 	holds it, the tag-team); at the ground, they go there. Returns false if the owner has no summon left.
 ]]
-function Entities.command(owner: Player, aim: Vector3): boolean
+function Entities.command(owner: Player, aim: Vector3, techniqueId: string): boolean
 	local target = nearestEnemy(aim, COMMAND_REACH, nil)
 	local any = false
+	local now = os.clock()
 	for _, entity in list do
-		if entity.owner == owner and entity.kind == "Summon" and not entity.removed then
-			any = true
+		local mine = entity.owner == owner and entity.kind == "Summon" and not entity.removed
+		if not (mine and entity.cast and entity.cast.technique.id == techniqueId) then
+			continue
+		end
+		any = true
+		-- a command is not a way to attack faster: one per COMMAND_GAP, and the strike comes no sooner than
+		-- half its normal period after the last one
+		if now - (entity.commandedAt or 0) >= COMMAND_GAP then
+			entity.commandedAt = now
 			entity.focus = target
 			entity.goal = if target then nil else aim
-			entity.rushUntil = os.clock() + 1.5
-			entity.nextAttack = math.min(entity.nextAttack, os.clock() + 0.1)
+			entity.rushUntil = now + 1.5
+			entity.nextAttack = math.min(entity.nextAttack, math.max(now + 0.1, entity.nextAttack - MELEE_PERIOD / 2))
 			Core.fx({
 				kind = "SummonCommand",
 				summon = entity.part,

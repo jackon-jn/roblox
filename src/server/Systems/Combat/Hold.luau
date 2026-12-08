@@ -1,7 +1,9 @@
 --!strict
--- Grabs, carries and throws. A held NPC is pinned to a grip point in front of its holder by constraints; the
+-- Grabs, carries and throws. A held NPC is pinned to a grip point in front of its holder by constraints; a player
 -- holder's client simulates it (network owner), so the victim moves in step with the holder's body on their
--- screen. The server always frees the victim when the hold ends, times out, or either side dies.
+-- screen. The server always frees the victim when the hold ends, times out, or either side dies, takes ownership
+-- back before a throw, and puts the victim back where it was grabbed if the holder's client moved it somewhere
+-- impossible.
 -- ponytail: NPC victims only. Players are never targets of player techniques yet (PvE); PvP worlds need the
 -- victim-client path from the plan (Combat.Hold message, victim aligns itself) before grabbing players.
 
@@ -13,7 +15,10 @@ local Core = require(script.Parent.Core)
 local Hold = {}
 
 local MAX_HOLD = 1.5 -- hard cap, seconds
-local OWNER_BACK = 0.4 -- after a throw the holder keeps simulating briefly, so the throw is smooth on their screen
+local IMMUNE = 3 -- seconds after a release before the same body can be grabbed again
+local GET_UP = 0.5 -- seconds after a throw before a thrown body stands up again
+local MAX_DRIFT = 15 -- studs a held body may end up from its holder (server view) before it is put back
+local FALLEN = -200 -- below this height a held body is put back
 
 export type Handle = {
 	holder: Model?,
@@ -23,22 +28,23 @@ export type Handle = {
 	align: AlignPosition,
 	turn: AlignOrientation,
 	ended: boolean,
+	groups: { [BasePart]: string }, -- each part's collision group before the grab
+	start: CFrame, -- where the victim was grabbed
+	holderRoot: BasePart,
+	links: { RBXScriptConnection },
 }
 
 local active: { [Model]: Handle } = {}
+local immuneUntil: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 -- A held body touches nothing: colliding with its holder (or the ground on the way down) flings both of them.
 local HELD = "Held"
 PhysicsService:RegisterCollisionGroup(HELD)
-for _, group in PhysicsService:GetRegisteredCollisionGroups() do
-	PhysicsService:CollisionGroupSetCollidable(HELD, group.name, false)
-end
 
-local function setGroup(model: Model, from: string, to: string)
-	for _, part in model:GetDescendants() do
-		if part:IsA("BasePart") and part.CollisionGroup == from then
-			part.CollisionGroup = to
-		end
+local function isolate()
+	-- groups registered after this module loaded (Movement's phasing groups) are covered too
+	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+		PhysicsService:CollisionGroupSetCollidable(HELD, group.name, false)
 	end
 end
 
@@ -63,26 +69,38 @@ function Hold.release(handle: Handle, velocity: Vector3?)
 	if active[handle.victim] == handle then
 		active[handle.victim] = nil
 	end
+	immuneUntil[handle.victim] = os.clock() + IMMUNE
+	for _, link in handle.links do
+		link:Disconnect()
+	end
 	handle.align:Destroy()
 	handle.turn:Destroy()
 	handle.pin:Destroy()
 	handle.grip:Destroy()
 	Core.state(handle.victim).heldUntil = 0
-	setGroup(handle.victim, HELD, "Default")
+	for part, group in handle.groups do
+		if part.Parent then
+			part.CollisionGroup = group
+		end
+	end
 	local root = Core.root(handle.victim)
 	local humanoid = Core.humanoid(handle.victim)
 	if root == nil or humanoid == nil then
 		return
 	end
+	setOwner(root, nil) -- the server throws it, not the holder's client
+	-- a holder's client that moved the body somewhere impossible: back to where it was grabbed
+	local drift = (root.Position - handle.holderRoot.Position).Magnitude
+	if root.Position.Y < FALLEN or (handle.holderRoot.Parent and drift > MAX_DRIFT) then
+		handle.victim:PivotTo(handle.start)
+		velocity = nil
+	end
 	if velocity then
 		root.AssemblyLinearVelocity = velocity
 	end
-	if humanoid.Health > 0 and not velocity then
-		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-	end
-	task.delay(OWNER_BACK, function()
-		if root.Parent and active[handle.victim] == nil then
-			setOwner(root, nil)
+	task.delay(if velocity then GET_UP else 0, function()
+		if humanoid.Health > 0 and active[handle.victim] == nil then
+			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 		end
 	end)
 end
@@ -90,7 +108,7 @@ end
 --[[
 	Pins `victim` to a point `offset` in front of `holder` (holder's root space) for up to `seconds`.
 	`holderPart` replaces the holder's root for a holder without one (a summon is a single part).
-	Returns nil if the victim cannot be held (a boss, a player, armored, already held, or dead).
+	Returns nil if the victim cannot be held (a boss, a player, armored, already held, just released, or dead).
 ]]
 function Hold.grab(holder: Model?, victim: Model, seconds: number, offset: Vector3?, holderPart: BasePart?): Handle?
 	local holderRoot, victimRoot = holderPart or Core.root(holder), Core.root(victim)
@@ -104,6 +122,7 @@ function Hold.grab(holder: Model?, victim: Model, seconds: number, offset: Vecto
 		or Core.armored(victim)
 		or Players:GetPlayerFromCharacter(victim)
 		or active[victim]
+		or os.clock() < (immuneUntil[victim] or 0)
 		or victimRoot.Anchored
 	then
 		return nil
@@ -128,36 +147,51 @@ function Hold.grab(holder: Model?, victim: Model, seconds: number, offset: Vecto
 	turn.Responsiveness = 60
 	turn.MaxTorque = 1e6
 	turn.Parent = victimRoot
+	isolate()
+	local groups = {}
+	for _, part in victim:GetDescendants() do
+		if part:IsA("BasePart") then
+			groups[part] = part.CollisionGroup
+			part.CollisionGroup = HELD
+		end
+	end
 	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-	setGroup(victim, "Default", HELD)
 	Core.state(victim).heldUntil = os.clock() + duration
+	local handle: Handle = {
+		holder = holder,
+		victim = victim,
+		grip = grip,
+		pin = pin,
+		align = align,
+		turn = turn,
+		ended = false,
+		groups = groups,
+		start = victim:GetPivot(),
+		holderRoot = holderRoot,
+		links = {},
+	}
+	active[victim] = handle
 	local player = if holder then Players:GetPlayerFromCharacter(holder) else nil
 	if player then
 		setOwner(victimRoot, player)
 	end
-	local handle: Handle =
-		{ holder = holder, victim = victim, grip = grip, pin = pin, align = align, turn = turn, ended = false }
-	active[victim] = handle
 	task.delay(duration, Hold.release, handle, nil)
-	humanoid.Died:Once(function()
-		Hold.release(handle, nil)
-	end)
-	local holderHumanoid = if holder then Core.humanoid(holder) else nil
-	if holderHumanoid then
-		holderHumanoid.Died:Once(function()
+	table.insert(
+		handle.links,
+		humanoid.Died:Once(function()
 			Hold.release(handle, nil)
 		end)
+	)
+	local holderHumanoid = if holder then Core.humanoid(holder) else nil
+	if holderHumanoid then
+		table.insert(
+			handle.links,
+			holderHumanoid.Died:Once(function()
+				Hold.release(handle, nil)
+			end)
+		)
 	end
 	return handle
-end
-
---[[
-	Moves the grip (holder root space) over `seconds`, e.g. lifting a victim overhead before a slam.
-]]
-function Hold.moveGrip(handle: Handle, offset: Vector3)
-	if not handle.ended then
-		handle.grip.Position = offset
-	end
 end
 
 return Hold

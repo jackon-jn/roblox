@@ -245,7 +245,7 @@ function handlers.Sweep(cast, character, root, aim, context)
 		-- a launched enemy in the sweep is kicked straight down into the ground
 		for _, enemy in swept do
 			local enemyRoot = Core.root(enemy)
-			if enemyRoot and Status.has(enemy, "Lifted") and Core.airborne(enemy) then
+			if enemyRoot and not Core.isBoss(enemy) and Status.has(enemy, "Lifted") and Core.airborne(enemy) then
 				enemyRoot.AssemblyLinearVelocity = Vector3.new(0, -90, 0)
 				local ground = kit.groundBelow(enemyRoot.Position, character)
 				task.delay(math.clamp((enemyRoot.Position.Y - ground.Y) / 90, 0.05, 0.4), function()

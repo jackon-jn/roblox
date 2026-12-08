@@ -315,7 +315,7 @@ end
 Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?, floor: number) -> number }
 
 -- Casts in their windup, by caster. Interrupting one cancels it (no refund) before it fires.
-Core.pendingCasts = {} :: { [Model]: { cancelled: boolean, technique: string } }
+Core.pendingCasts = {} :: { [Model]: { cancelled: boolean, technique: string, dodged: boolean? } }
 
 function Core.interrupt(model: Model): boolean
 	local pending = Core.pendingCasts[model]

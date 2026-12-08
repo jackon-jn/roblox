@@ -663,7 +663,7 @@ local function summon(cast: Cast, _character: Model, _root: BasePart, aim: Vecto
 	local p = params(cast)
 	if context.phase == "Recast" then
 		-- a press while the summon lives is a command: strike the enemy at the aim, or go there
-		if not Entities.command(cast.player, aim) then
+		if not Entities.command(cast.player, aim, cast.technique.id) then
 			context.closeRecast()
 		end
 		return true

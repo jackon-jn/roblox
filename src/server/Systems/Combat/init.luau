@@ -34,6 +34,7 @@ type Runtime = {
 	basicStep: number, -- position in the 4-hit basic string
 	basicAt: number,
 	lastDomain: string, -- domain of the latest technique cast (colours the chase)
+	chasingUntil: number, -- a chase is running: no second chase, no dodge
 }
 
 local Combat = {}
@@ -66,11 +67,14 @@ local RECAST_WINDUP = 0.12 -- the tell before a recast's second half
 local PERFECT_AT = 0.7 -- the perfect-press cue shows at this fraction of the windup
 local PERFECT_WINDOW = 0.1 -- seconds either side of the cue (plus half the player's ping)
 local PERFECT_MIN_WINDUP = 0.25
+local PERFECT_LAG = 0.25 -- most latency the perfect window allows for
 local PERFECT_BONUS = 0.25
 local CANCEL_COST = 15 -- extra stamina for a dodge that cancels a cast's windup or recovery
 local STRING_RESET = 1.0 -- seconds without a basic attack before the string starts over
 local STRING_RECOVERY = { 0.3, 0.3, 0.35, 0.75 }
 local CHASE_RANGE = 40
+local CHASE_REACH = 9 -- at the grab, the chaser (as the server sees them) must be this close to the target
+local CHASE_LAG = 0.4 -- how long the server waits for the chaser's flight to reach it
 local CHASE_TIME = 0.18 -- flight to the target
 local CHASE_HANG = 0.12 -- the grab at the top
 local SLAM_TIME = 0.22 -- the dive
@@ -113,6 +117,7 @@ local function runtime(player: Player): Runtime
 		basicStep = 0,
 		basicAt = 0,
 		lastDomain = "Basic",
+		chasingUntil = 0,
 	}
 	runtimes[player] = created
 	return created
@@ -254,7 +259,11 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	if perfect and perfect.technique == technique.id and state.castLock > now then
 		-- the second press during this technique's own windup: on the cue it empowers the cast, once
 		state.perfect = nil
-		if math.abs(now - perfect.at) <= PERFECT_WINDOW + player:GetNetworkPing() * 0.5 then
+		-- an honest press on the cue arrives late by the round trip, never early: the window reaches later only,
+		-- and by at most PERFECT_LAG however laggy the client claims to be
+		local late = math.min(player:GetNetworkPing() * 2, PERFECT_LAG)
+		local offset = now - perfect.at
+		if offset >= -PERFECT_WINDOW and offset <= PERFECT_WINDOW + late then
 			perfect.cast.bonus = (perfect.cast.bonus or 0) + PERFECT_BONUS
 			perfect.cast.perfect = true
 			Core.fx({ kind = "Perfect", caster = character, color = Domains.byId[technique.domain].color })
@@ -359,7 +368,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		perfectAt = if canPerfect then windup * PERFECT_AT else nil, -- the caster's client flashes the cue here
 	})
 
-	local pending = { cancelled = false, technique = technique.id }
+	local pending = { cancelled = false, technique = technique.id, dodged = false }
 	Core.pendingCasts[character] = pending
 	-- a Hold records its key-up from the start, so a tap released during the windup is not lost
 	local hold = if isHold then { slot = slot, released = false, aim = point } else nil
@@ -375,7 +384,10 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		if hold and state.holding == hold then
 			state.holding = nil
 		end
-		state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
+		-- a dodge-cancel already freed the caster (and a later cast may own castLock now): leave it alone
+		if not pending.dodged then
+			state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
+		end
 		if isHold then
 			Core.fx({ kind = "CastEnd", caster = character, technique = technique.id })
 		end
@@ -474,6 +486,7 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 	local targetRoot = Core.root(target) :: BasePart
 	state.castLock = os.clock() + CHASE_TIME + CHASE_HANG + SLAM_TIME + 0.35
 	state.basicReady = state.castLock
+	state.chasingUntil = state.castLock
 	state.basicStep = 0
 	local color = if Domains.byId[state.lastDomain] then Domains.byId[state.lastDomain].color else Color3.new(1, 1, 1)
 	Core.state(target).liftedBy = nil -- one chase per launch
@@ -481,15 +494,29 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 	Core.state(character).dodgeUntil = os.clock() + CHASE_TIME -- untouchable while flying in
 	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), CHASE_TIME)
 	Core.fx({ kind = "Chase", caster = character, target = target, color = color, domain = state.lastDomain })
+	local function stillThere(): boolean
+		return player.Character == character and Core.alive(character)
+	end
 	task.delay(CHASE_TIME, function()
-		if not (Core.alive(character) and Core.alive(target)) then
+		-- the server sees the chaser's own flight late: wait (briefly) until it is in reach of the target. A
+		-- chaser that never gets there (blocked, or the client did not move) gets no grab and no slam.
+		local deadline = os.clock() + CHASE_LAG
+		local function gap(): number
+			local start, there = Core.root(character), Core.root(target)
+			return if start and there then (start.Position - there.Position).Magnitude else math.huge
+		end
+		while gap() > CHASE_REACH and os.clock() < deadline and stillThere() and Core.alive(target) do
+			task.wait()
+		end
+		if not (stillThere() and Core.alive(target)) or gap() > CHASE_REACH then
+			state.chasingUntil = 0
 			return
 		end
 		local handle = Hold.grab(character, target, CHASE_HANG + SLAM_TIME + 0.1, Vector3.new(0, -1.5, -2.5))
 		Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
 		task.wait(CHASE_HANG)
 		local here = Core.root(character)
-		if here == nil then
+		if here == nil or not stillThere() then
 			if handle then
 				Hold.release(handle, nil)
 			end
@@ -503,6 +530,9 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 		task.wait(SLAM_TIME)
 		if handle then
 			Hold.release(handle, Vector3.new(0, -40, 0))
+		end
+		if not stillThere() then
+			return
 		end
 		Core.fx({
 			kind = "Slam",
@@ -533,8 +563,12 @@ local function onBasic(player: Player, aim: Vector3)
 		return
 	end
 	-- the chase cancels the launcher's own recovery: that is the follow-up's whole point
+	if state.chasingUntil > now then
+		return
+	end
 	local target = chaseTarget(player, root)
-	if target and Core.pendingCasts[character] == nil and state.holding == nil then
+	local free = Core.pendingCasts[character] == nil and state.holding == nil
+	if target and free and not Status.has(character, "Sealed") then
 		chase(player, character, root, target)
 		return
 	end
@@ -552,7 +586,13 @@ local function onDodge(player: Player, _direction: Vector3)
 	local state = runtime(player)
 	local now = os.clock()
 	-- the client already started the dodge on key press (prediction); a refusal stops it there
-	if character == nil or root == nil or state.dodgeReady > now or not Core.canAct(character) then
+	if
+		character == nil
+		or root == nil
+		or state.dodgeReady > now
+		or state.chasingUntil > now
+		or not Core.canAct(character)
+	then
 		Net.fire("Combat.Halt", player)
 		return
 	end
@@ -571,6 +611,7 @@ local function onDodge(player: Player, _direction: Vector3)
 		local pending = Core.pendingCasts[character]
 		if pending then
 			pending.cancelled = true -- the cast never fires; its cooldown stays
+			pending.dodged = true
 			Core.pendingCasts[character] = nil
 		end
 		state.castLock = now
