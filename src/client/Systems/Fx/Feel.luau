@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Moves = require(script.Parent.Moves)
 local Pool = require(script.Parent.Pool)
 
 local Feel = {}
@@ -128,6 +129,7 @@ function Feel.hitstop(models: { Model }, seconds: number)
 	local hold = math.min(seconds, MAX_HITSTOP)
 	local held: { AnimationTrack } = {}
 	for _, model in models do
+		Moves.freeze(model, hold) -- a move in progress (the strike pose, the victim's reel) holds too
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
 		if animator then

@@ -4,17 +4,17 @@
 -- The folder's attributes LiveEmitters / LiveBeams / LiveTrails / LiveLights show what is in use right now.
 
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local Kits = require(script.Parent.Kits)
+local Quality = require(script.Parent.Quality)
 local T = require(script.Parent.Textures)
 
 local Pool = {}
 
-local MAX_EMITTERS = 40
-local MAX_BEAMS = 10
-local MAX_TRAILS = 12
-local MAX_LIGHTS = 4
+local MAX_EMITTERS = 80 -- PC, laptop and iPad budget (phones are not a target)
+local MAX_BEAMS = 16
+local MAX_TRAILS = 20
+local MAX_LIGHTS = 8
 local BEAM_TILE = 9 -- studs of beam one copy of the strip texture covers
 local BEAM_FLOW = 2.5 -- TextureSpeed of a cored beam
 
@@ -485,9 +485,9 @@ function Pool.dropTrail(unit: TrailUnit)
 	end)
 end
 
--- A short flash of light. Never on touch devices: dynamic lights are the first thing a phone cannot afford.
+-- A short flash of light (not on low graphics: dynamic lights are the first thing a weak device cannot afford).
 function Pool.flash(position: Vector3, color: Color3, range: number)
-	if UserInputService.TouchEnabled or live.Lights >= MAX_LIGHTS then
+	if not Quality.extras() or live.Lights >= MAX_LIGHTS then
 		return
 	end
 	local parent = getHost()

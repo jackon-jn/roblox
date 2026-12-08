@@ -1,10 +1,8 @@
 --!strict
--- How much effect this device can afford: 3 = full (PC on high graphics), 2 = medium, 1 = low (phones, low
--- graphics, or frames dropping under 40 fps). Effects mark each layer essential or extra: the telegraph, the
+-- How much effect this device can afford: 3 = full (PC, laptop, iPad), 2 = medium (frames dropping under 40 fps),
+-- 1 = low (low graphics setting, or dropping frames on top of it). Phones are not a target (user, 2026-12-08). Effects mark each layer essential or extra: the telegraph, the
 -- signature shape and the hit read always draw; extras (debris, secondary emitters, screen effects, lights)
 -- scale down or drop. Local and cosmetic only.
-
-local UserInputService = game:GetService("UserInputService")
 
 local Quality = {}
 
@@ -20,7 +18,7 @@ local function baseTier(): number
 	if level > 0 and level < LOW_GRAPHICS then
 		return 1
 	end
-	return if UserInputService.TouchEnabled then 2 else 3
+	return 3
 end
 
 function Quality.tier(): number

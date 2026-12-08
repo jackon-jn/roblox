@@ -8,7 +8,7 @@ local Pool = require(script.Parent.Pool)
 
 local Shapes = {}
 
-local MAX_SHAPES = 36
+local MAX_SHAPES = 60
 
 -- Uploaded VFX meshes (art/vfx/meshes, built by art/vfx/meshes.py; sizes in its README), largest side about
 -- 1 stud at Scale 1. A mesh kind without an id is not drawn (Shapes.play returns nil): primitives still are.

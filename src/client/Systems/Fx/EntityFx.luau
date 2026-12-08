@@ -9,7 +9,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
@@ -23,8 +22,8 @@ local EntityFx = {}
 
 local FOLDER_NAME = "CombatEntities"
 local MAX_DRESSED = 24
-local MAX_ALIVE = 40 -- particles alive on one entity
-local RICH = if UserInputService.TouchEnabled then 1 else 2.2 -- PC draws this many times the phone's particles
+local MAX_ALIVE = 70 -- particles alive on one entity
+local RICH = 2.2 -- particle rate multiplier on the PC and iPad budget (thinned by MAX_ALIVE)
 local ORBIT_SPEED = 3 -- radians per second
 local SUMMON_NOTE = 3 -- seconds a noted summon cast waits for its part
 local FRESH = 0.6 -- seconds after its birth a field still counts as new (its intro plays)
