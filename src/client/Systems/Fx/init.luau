@@ -247,7 +247,8 @@ function handlers.Bolt(fx, color, kit, big, _frame, technique)
 		local signature = if technique then Signatures.byTechnique[technique.id] else nil
 		local look = if signature then signature.bolt else nil
 		local width = math.max(size * 0.8, 0.6)
-		bolt.trail = Pool.trail(fx.origin, color, width * TRAIL_WIDE, if bolt.arc > 0 then 0.35 else 0.25)
+		local trailWidth = width * TRAIL_WIDE * (if look and look.trailWidth then look.trailWidth else 1)
+		bolt.trail = Pool.trail(fx.origin, color, trailWidth, if bolt.arc > 0 then 0.35 else 0.25)
 		bolt.core = Pool.stream(look and look.core or kit.core, back, color, scale, 30)
 		bolt.orb = Pool.stream(look and look.orb or Kits.shared.orb, back, color, math.max(size * 1.4, 1.2))
 		bolt.head = Pool.stream(look and look.head or Kits.shared.head, back, color, math.max(size * 0.4, 0.35))

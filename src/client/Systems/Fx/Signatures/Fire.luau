@@ -362,6 +362,7 @@ signatures["Fire.EmberBolt"] = {
 		return nil -- the generic bolt flies, dressed by `bolt` below
 	end,
 	bolt = {
+		trailWidth = 0.35, -- a thin heat streak: the flames and smoke carry the look
 		core = FLAME_BALL,
 		orb = SMOKE_TRAIL,
 		head = HOT,
@@ -382,12 +383,14 @@ signatures["Fire.FlameSweep"] = {
 		end
 		local direction = flatDirection.Unit
 		local range = fx.range * big
-		local tilt = math.rad(if math.random() < 0.5 then 18 else -18)
-		local blade = CFrame.lookAlong(fx.origin, direction) * CFrame.Angles(0, 0, math.pi / 2 + tilt)
+		-- the swoosh lies flat across the cone (its width runs forward) and sweeps outward
+		local right = direction:Cross(UP).Unit
+		local mid = fx.origin + direction * range * 0.45
+		local half = math.min(range * 1.1, 6)
 		Pool.beam(
-			blade,
-			blade + direction * range * 1.3,
-			{ texture = T.swoosh, width = math.min(range * 2.4, 11), jitter = 0 },
+			CFrame.fromMatrix(mid - right * half, right, direction),
+			CFrame.fromMatrix(mid + right * half, right, direction),
+			{ texture = T.swoosh, width = range * 0.9, jitter = 0 },
 			ORANGE,
 			0.2,
 			true,

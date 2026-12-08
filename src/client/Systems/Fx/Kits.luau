@@ -44,6 +44,7 @@ export type Handler = (fx: any, color: Color3, kit: Kit, big: number, technique:
 -- "point" = its centre, "surface" = on the shell of a ball, "rim" = on the edge of a disc.
 export type Layer = { spec: Spec, rate: number, scale: number, at: ("point" | "surface" | "rim")? }
 export type BoltLook = {
+	trailWidth: number?, -- share of the generic trail's width (default 1)
 	core: Spec?,
 	orb: Spec?,
 	head: Spec?,
