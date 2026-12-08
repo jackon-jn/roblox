@@ -150,9 +150,10 @@ local GROUP: { [string]: { harmonised: Bonus, pure: Bonus } } = {
 	},
 }
 
-local CONVERGENCE = b("Convergence", "4 different domains: the first reaction of each cast deals 10% more", {
-	firstReaction = 0.1,
-})
+local CONVERGENCE =
+	b("Convergence", "4+ techniques, each from a different domain: the first reaction of each cast deals 10% more", {
+		firstReaction = 0.1,
+	})
 
 export type Active = {
 	bonuses: { { source: string, bonus: Bonus } }, -- e.g. { source = "Fire", bonus = Attuned }
@@ -218,7 +219,8 @@ local function active(ids: { string }): Active
 			add(group, GROUP[group].harmonised)
 		end
 	end
-	if total == 4 and distinct == 4 then
+	-- every equipped technique from a different domain (at least 4 of them)
+	if total >= 4 and distinct == total then
 		add("Mixed", CONVERGENCE)
 	end
 	return result

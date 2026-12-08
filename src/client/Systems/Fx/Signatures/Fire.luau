@@ -498,11 +498,8 @@ signatures["Fire.CinderField"] = {
 		local ends = os.clock() + math.clamp(fx.windup, 0.2, 3)
 		local connection: RBXScriptConnection
 		connection = RunService.RenderStepped:Connect(function()
-			local stillHeld = UserInputService:IsKeyDown(Enum.KeyCode.E)
-				or UserInputService:IsKeyDown(Enum.KeyCode.Q)
-				or UserInputService:IsKeyDown(Enum.KeyCode.R)
-				or UserInputService:IsKeyDown(Enum.KeyCode.F)
-				or UserInputService.TouchEnabled
+			-- any key still down (the slot keys are the number keys) or a finger on the screen
+			local stillHeld = #UserInputService:GetKeysPressed() > 0 or UserInputService.TouchEnabled
 			if os.clock() > ends or not stillHeld then
 				connection:Disconnect()
 				guide:Destroy()

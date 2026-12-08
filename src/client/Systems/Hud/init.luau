@@ -1,5 +1,5 @@
 --!strict
--- Combat HUD: health, shield, energy and stamina bars, 4 ability buttons with cooldowns, and combat input.
+-- Combat HUD: health, shield, energy and stamina bars, 10 ability buttons (keys 1-0) with cooldowns, and combat input.
 -- Each slot shows how it is used (HOLD / AGAIN / move tag, a charge bar while held, a press-again window).
 -- A slot glows gold and a chip names the combo when its technique would react with a status on the aimed-at enemy.
 -- PC: one block at the bottom centre. Touch: slots in an arc around the jump button, bars in a strip at the top
@@ -29,10 +29,10 @@ local NOTICE_SECONDS = 2.5
 local TEACH_SECONDS = 5 -- the one-time "how to use this technique" notice stays longer
 local MOVE_FORCE = 1e6
 local TOUCH = UserInputService.TouchEnabled
-local ROOT_WIDTH = 340
-local ROOT_HEIGHT = 108 -- PC block: slots 60, health 20, energy and stamina 14, gaps
-local SLOT_SIZE = if TOUCH then 56 else 60
-local SLOT_GAP = 8
+local ROOT_WIDTH = 574 -- PC block: 10 slots of 52 with 6 between
+local ROOT_HEIGHT = 100 -- PC block: slots 52, health 20, energy and stamina 14, gaps
+local SLOT_SIZE = if TOUCH then 50 else 52
+local SLOT_GAP = 6
 local PRIMED_INTERVAL = 0.1 -- seconds between checks of the aimed-at enemy
 local TOUCH_GAP = 8 -- between the touch buttons and the jump button
 local ATTACK_SIZE = 70
@@ -44,17 +44,23 @@ local CHARGE_FLASH = 0.3 -- seconds a full charge bar flashes
 local PILL_TRANSPARENCY = 0.35
 local FADE = TweenInfo.new(0.15)
 local MOVE_GLYPH = "»"
-local CONTROLS_HINT = "Click: attack   Q E R F: abilities   Shift: dodge   T: test panel"
+local CONTROLS_HINT = "Click: attack   1-0: abilities   Shift: dodge   T: test panel"
 local TOUCH_HINT = "Tap an ability. Hold the ones marked HOLD."
 local TOUCH_HINT_CASTS = 5 -- the touch hint goes away after this many casts
-local KEY_NAMES = { "Q", "E", "R", "F" }
+local KEY_NAMES = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
 local SHIFT_LOCK_KEYS = "LeftControl,RightControl" -- Shift is dodge, so Roblox Shift Lock moves to Ctrl
 local EMPTY_HINT = if TOUCH then "Open Test to pick abilities" else "Open Test (T) to pick abilities"
 local SLOT_KEYS: { [Enum.KeyCode]: number } = {
-	[Enum.KeyCode.Q] = 1,
-	[Enum.KeyCode.E] = 2,
-	[Enum.KeyCode.R] = 3,
-	[Enum.KeyCode.F] = 4,
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5,
+	[Enum.KeyCode.Six] = 6,
+	[Enum.KeyCode.Seven] = 7,
+	[Enum.KeyCode.Eight] = 8,
+	[Enum.KeyCode.Nine] = 9,
+	[Enum.KeyCode.Zero] = 10,
 }
 
 type SlotView = {
@@ -433,10 +439,16 @@ local function layoutTouch(
 		Vector2.new(-near, -diagonal),
 		Vector2.new(0, -far),
 	}
+	-- slots 5-10: a second, wider arc around the first, from the left round to straight up
+	local outer = far + SLOT_SIZE + SLOT_GAP
+	for index = 0, 5 do
+		local angle = math.rad(180 + 90 * index / 5)
+		table.insert(offsets, Vector2.new(math.cos(angle), math.sin(angle)) * outer)
+	end
 	for slot, button in buttons do
 		button.Position = UDim2.fromOffset(centre.X + offsets[slot].X, centre.Y + offsets[slot].Y)
 	end
-	local left = centre.X - far - SLOT_SIZE / 2 - TOUCH_GAP
+	local left = centre.X - far - SLOT_SIZE * 1.5 - SLOT_GAP - TOUCH_GAP
 	for index, message in messages do
 		message.Position = UDim2.fromOffset(left, size.Y - 4 - (index - 1) * 26)
 	end
@@ -620,6 +632,10 @@ local function moveShiftLock()
 end
 
 function Hud.start()
+	-- the number keys cast techniques: Roblox's tool backpack (which also uses them) is turned off
+	pcall(function()
+		game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+	end)
 	task.spawn(moveShiftLock)
 	local gui = Theme.screen("Hud", 1)
 	gui.Enabled = false -- shown once there is a character
@@ -668,7 +684,7 @@ function Hud.start()
 	local buttons: { GuiObject } = {}
 	local row = Theme.box(root, { Name = "Abilities", Size = UDim2.new(1, 0, 0, SLOT_SIZE), Visible = not TOUCH })
 	Theme.list(row, Enum.FillDirection.Horizontal, SLOT_GAP).HorizontalAlignment = Enum.HorizontalAlignment.Center
-	for slot = 1, 4 do
+	for slot = 1, Frames.SLOTS do
 		buttons[slot] = slotButton(if TOUCH then gui else row, slot)
 	end
 
