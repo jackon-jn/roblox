@@ -2,7 +2,7 @@
 -- Affinity signatures (decisions.md 2026-12-08): what the active affinity adds on top of the player's own look.
 -- Grows with tier: Tier 1 subtle (eyes, small pieces, skin tint for strong types), Tier 2 one bigger piece, Tier 3
 -- wings / crowns / big pieces. Hair, face and outfit always stay the player's. Pieces name kit meshes in
--- ServerStorage.CharacterKit (built by art/characters/kit.py). An affinity without an entry uses its family's
+-- ReplicatedStorage.CharacterKit (built by art/characters/kit.py). An affinity without an entry uses its family's
 -- Tier 1 entry, so every node has a signature from day one.
 
 local Affinities = require(script.Parent.Parent.Affinity.Affinities)

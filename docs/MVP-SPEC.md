@@ -91,7 +91,7 @@ Every player wears one blocky base built from their `Look`:
 
 On top, the active affinity's **signature** (data in `src/shared/Avatar/Signatures.luau`): a skin tint, an eye overlay, and kit pieces by tier. Hair, face and outfit stay the player's.
 
-Templates live in `ServerStorage.CharacterKit` in each place (installed by `tools/looks`):
+Templates live in `ReplicatedStorage.CharacterKit` in each place (installed by `tools/looks`):
 - 15 body MeshParts;
 - outfit SurfaceAppearances per part;
 - kit pieces (hair styles, signature pieces).

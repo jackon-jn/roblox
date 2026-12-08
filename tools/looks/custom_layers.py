@@ -96,7 +96,8 @@ def find_head(img, guess):
     for y in range(max(0, guess[1] - 120), min(img.size[1], guess[3] + 160)):
         xs = [x for x in range(x0, x1) if 5 <= hsv[x, y][0] <= 30 and 40 <= hsv[x, y][1] <= 150 and hsv[x, y][2] > 140]
         rows.append((y, xs))
-    run = [r for r in rows if len(r[1]) > (guess[2] - guess[0]) * 0.6]
+    # skin extent, not count: brows and eyes break the count across the face, the neck is narrower than the head
+    run = [r for r in rows if r[1] and max(r[1]) - min(r[1]) > (guess[2] - guess[0]) * 0.6]
     if not run:
         return guess
     top = run[0][0]
@@ -115,15 +116,26 @@ def face(crops_path, front_path, out_png):
     h = find_head(Image.open(front_path).convert("RGB"), json.load(open(crops_path))["Head"]["front"])
     head = Image.open(front_path).convert("RGB").crop(h)
     w, hh = head.size
-    skin = tuple(int(c) for c in ImageStat.Stat(head.crop((w // 4, hh * 13 // 20, w * 7 // 20, hh * 3 // 4))).mean)  # cheek
+    # skin from the forehead: a wide grin covers the cheeks
+    skin = tuple(int(c) for c in ImageStat.Stat(head.crop((w * 3 // 10, hh * 3 // 20, w * 7 // 10, hh // 5))).mean)
     sticker = head.convert("RGBA")
     px = sticker.load()
+    lo, hi = 50, 110  # colour distance from skin: below lo fully clear, above hi fully opaque, soft between
     for y in range(hh):
         for x in range(w):
             r, g, b, _ = px[x, y]
-            edge = y < hh // 8 or y > hh * 15 // 16 or x < w // 14 or x > w * 13 // 14  # bevel edges and neck
-            if edge or sum((v - skin[i]) ** 2 for i, v in enumerate((r, g, b))) < 58 * 58:
+            if y < hh // 8 or y > hh * 9 // 10 or x < w // 14 or x > w * 13 // 14:  # bevel edges and neck
                 px[x, y] = (r, g, b, 0)
+                continue
+            d = sum((v - skin[i]) ** 2 for i, v in enumerate((r, g, b))) ** 0.5
+            a = min(1.0, max(0.0, (d - lo) / (hi - lo)))
+            lift = (r + g + b - sum(skin)) / 3  # eye whites are near the skin colour but lighter: keep them
+            a = max(a, min(1.0, max(0.0, (lift - 12) / 18)))
+            if a == 0:
+                px[x, y] = (r, g, b, 0)
+            elif a < 1:  # take the skin out of edge pixels so no light fringe shows on darker skin
+                c = [min(255, max(0, round((v - (1 - a) * skin[i]) / a))) for i, v in enumerate((r, g, b))]
+                px[x, y] = (c[0], c[1], c[2], round(a * 255))
     sticker.resize((512, 512), Image.LANCZOS).save(out_png)
     print("face ->", out_png)
 

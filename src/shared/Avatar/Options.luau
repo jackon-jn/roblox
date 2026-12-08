@@ -45,9 +45,25 @@ Options.HAIR_COLORS = {
 }
 
 -- Face stickers per body (Decal textures for the head's front), 6 each.
+-- Face stickers (art/characters/faces.py -> tools/looks/custom_layers.py face -> upload.py), in creator order:
+-- friendly, determined, confident, calm, happy grin, stern.
 Options.FACES = {
-	Boy = { "", "", "", "", "", "" },
-	Girl = { "", "", "", "", "", "" },
+	Boy = {
+		"rbxassetid://100995097561276",
+		"rbxassetid://103473807195558",
+		"rbxassetid://92049347635228",
+		"rbxassetid://114328211527661",
+		"rbxassetid://133497178471171",
+		"rbxassetid://97852778588246",
+	},
+	Girl = {
+		"rbxassetid://122246635353931",
+		"rbxassetid://83864779927847",
+		"rbxassetid://78701167276241",
+		"rbxassetid://91103933965250",
+		"rbxassetid://130068979356291",
+		"rbxassetid://126872248758348",
+	},
 }
 
 -- Starter outfits everyone owns. Earned outfits (from affinities) are added to PlayerData Avatar.Outfits.
