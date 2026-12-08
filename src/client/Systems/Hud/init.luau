@@ -298,7 +298,7 @@ local function basic(useMouse: boolean)
 	Net.fireServer("Combat.Basic", aimPoint(useMouse))
 end
 
-local move: (direction: any, distance: any, duration: any, steer: any) -> ()
+local move: (direction: any, distance: any, duration: any, steer: any, stop: any) -> ()
 local current: Attachment? = nil -- the move running now (a new one replaces it)
 local predicted: Attachment? = nil -- the dodge this client started itself (Combat.Halt stops it)
 local DODGE_LOCKOUT = 0.6 -- same as the server's; a press inside it is not predicted
@@ -325,7 +325,8 @@ end
 -- moves in 3D (launches, floats, dives). With `steer` true the move follows the player's movement input each
 -- frame; with `steer` false it is a precise move that brakes at its end (not after an upward launch), so the
 -- character stops where the server meant. Without `steer` (dodge) the character keeps its momentum, as before.
-function move(direction: any, distance: any, duration: any, steer: any)
+-- `stop` true brakes at the end whatever the direction (the chase stops dead at its target in the air).
+function move(direction: any, distance: any, duration: any, steer: any, stop: any)
 	if typeof(direction) ~= "Vector3" or type(distance) ~= "number" or type(duration) ~= "number" then
 		return
 	end
@@ -369,9 +370,10 @@ function move(direction: any, distance: any, duration: any, steer: any)
 		if stillMine then
 			current = nil
 		end
-		if stillMine and steer == false and direction.Y <= 0.01 and root:IsA("BasePart") and root.Parent then
+		local brake = stop == true or (steer == false and direction.Y <= 0.01)
+		if stillMine and brake and root:IsA("BasePart") and root.Parent then
 			-- a dive (pointing down) lands dead still, so the body does not bounce or trip on the impact
-			local keepFall = if direction.Y < -0.3 then 0 else root.AssemblyLinearVelocity.Y
+			local keepFall = if direction.Y < -0.3 or stop == true then 0 else root.AssemblyLinearVelocity.Y
 			root.AssemblyLinearVelocity = Vector3.new(0, keepFall, 0)
 		end
 		attachment:Destroy() -- takes the LinearVelocity with it; harmless if the character is already gone

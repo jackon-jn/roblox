@@ -464,8 +464,11 @@ end
 local function chaseTarget(player: Player, root: BasePart): Model?
 	local best, bestDistance = nil, CHASE_RANGE
 	local now = os.clock()
-	for _, enemy in Entities.enemiesIn(root.Position, CHASE_RANGE) do
-		local state = Core.states[enemy]
+	-- every enemy in the folder, by real distance: a launched body is high above the ground (enemiesIn only sees
+	-- bodies standing on it)
+	for _, model in Core.enemyFolder:GetChildren() do
+		local enemy = model :: Model
+		local state = if model:IsA("Model") and Core.alive(enemy) then Core.states[enemy] else nil
 		local enemyRoot = Core.root(enemy)
 		if state and enemyRoot and state.liftedBy == player and now <= state.chaseUntil then
 			local distance = (enemyRoot.Position - root.Position).Magnitude
@@ -496,7 +499,17 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 	local color = if Domains.byId[state.lastDomain] then Domains.byId[state.lastDomain].color else Color3.new(1, 1, 1)
 	Core.state(target).liftedBy = nil -- one chase per launch
 	Core.state(character).dodgeUntil = os.clock() + flight -- untouchable while flying in
-	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), flight)
+	-- the launched body hangs where it is while the chaser flies up (the anime freeze), so the grab meets it
+	targetRoot.AssemblyLinearVelocity = Vector3.zero
+	targetRoot.AssemblyAngularVelocity = Vector3.zero
+	targetRoot.Anchored = true
+	local function unfreeze()
+		if targetRoot.Parent and targetRoot.Anchored then
+			targetRoot.Anchored = false
+		end
+	end
+	task.delay(flight + CHASE_LAG + 0.1, unfreeze) -- never left hanging, whatever happens below
+	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), flight, false, true)
 	Core.fx({
 		kind = "Chase",
 		caster = character,
@@ -510,6 +523,8 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 		return player.Character == character and Core.alive(character)
 	end
 	task.delay(flight, function()
+		-- hang in the air while grabbing and hoisting (sent now: the chaser's client ends its flight about now)
+		Net.fire("Combat.Move", player, Vector3.yAxis, 0.01, CHASE_HANG + DROP_AFTER + 0.1, false)
 		-- the server sees the chaser's own flight late: wait (briefly) until it is in reach of the target. A
 		-- chaser that never gets there (blocked, or the client did not move) gets no grab and no throw.
 		local deadline = os.clock() + CHASE_LAG
@@ -520,12 +535,11 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 		while gap() > CHASE_REACH and os.clock() < deadline and stillThere() and Core.alive(target) do
 			task.wait()
 		end
+		unfreeze()
 		if not (stillThere() and Core.alive(target)) or gap() > CHASE_REACH then
 			state.chasingUntil = 0
 			return
 		end
-		-- hang in the air while hoisting the body overhead
-		Net.fire("Combat.Move", player, Vector3.yAxis, 0.01, CHASE_HANG + DROP_AFTER, false)
 		local handle = Hold.grab(character, target, CHASE_HANG + 0.2, Vector3.new(0, -1.5, -2.5))
 		Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
 		task.delay(CHASE_HANG * 0.35, function()

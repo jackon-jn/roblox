@@ -42,7 +42,7 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Avatar.PickBody` | none | (replaced by `Avatar.OpenCreator`) |
 | `Avatar.OpenCreator` | `look: table?` | open the character creator: on first join (`nil`), or at a `Mirror` with the current look |
 | `Combat.Cooldown` | `slot: number, seconds: number` | start the slot's cooldown sweep |
-| `Combat.Move` | `direction: Vector3, distance: number, duration: number` | the owning client moves its own character (Dash, dodge) |
+| `Combat.Move` | `direction: Vector3, distance: number, duration: number, steer: boolean?, stop: boolean?` | the owning client moves its own character (Dash, dodge, chase); `steer` follows the movement input, `stop` brakes at the end in any direction |
 | `Combat.Fx` | `fx: table` (below) | transient visual effect, all clients |
 | `Combat.Popup` | `position: Vector3, text: string, color: Color3` | floating text: damage, heals, reaction names |
 | `Combat.Notice` | `text: string` | short message to one player ("Not enough energy") |

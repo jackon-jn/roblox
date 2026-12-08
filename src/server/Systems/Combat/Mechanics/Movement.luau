@@ -153,9 +153,10 @@ local function travel(
 	duration: number,
 	onTouch: (enemy: Model) -> (),
 	steer: boolean?,
-	watch: number?
+	watch: number?,
+	stop: boolean? -- brake at the end even going up
 )
-	Net.fire("Combat.Move", cast.player, direction, distance, duration, steer == true)
+	Net.fire("Combat.Move", cast.player, direction, distance, duration, steer == true, stop == true)
 	local touched: { [Model]: boolean } = {}
 	local finishAt = os.clock() + (watch or duration) + LAG
 	local connection: RBXScriptConnection
@@ -528,8 +529,15 @@ function handlers.SkyDrop(cast, character, root, aim, context)
 		context.closeRecast();
 		(context.recast :: any).data.dived = true
 		local offset = (aim - root.Position) * FLAT
-		local target = if offset.Magnitude > p.reach then root.Position + offset.Unit * p.reach else aim
-		local landing = kit.groundBelow(target + Vector3.new(0, 4, 0), character)
+		if offset.Magnitude > p.reach then
+			offset = offset.Unit * p.reach
+		end
+		-- the ground straight under the (clamped) circle, looked for from the caster's height down: the caster is
+		-- far above it, so a short ground check from their height would find nothing and dive sideways or up
+		worldOnly(character)
+		local column = root.Position + offset
+		local hit = workspace:Raycast(column, Vector3.new(0, -(p.up + 60), 0), worldParams)
+		local landing = if hit then hit.Position else Vector3.new(column.X, aim.Y, column.Z)
 		local dive = landing + STAND - root.Position
 		local seconds = math.clamp(dive.Magnitude / p.diveSpeed, 0.15, 0.5)
 		Core.state(character).dodgeUntil = os.clock() + seconds
@@ -559,7 +567,7 @@ function handlers.SkyDrop(cast, character, root, aim, context)
 	local flight = { dived = false }
 	travel(cast, character, root, Vector3.yAxis, up, p.time, function(enemy)
 		Hit.apply(cast, enemy)
-	end, false)
+	end, false, nil, true) -- stops dead at the top
 	task.delay(p.time, function()
 		if Core.alive(character) and not flight.dived then
 			Net.fire("Combat.Move", cast.player, Vector3.yAxis, 0.01, p.hover, false)

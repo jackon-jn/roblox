@@ -583,6 +583,9 @@ function handlers.Cast(fx, color, kit, big)
 	if move then
 		Moves.play(caster, move, windup + channel)
 	end
+	if fx.recast == true and caster == Players.LocalPlayer.Character and fx.technique == SkyAim.technique() then
+		SkyAim.dived() -- the dive started (whatever sent it): the circle goes and the view eases back
+	end
 	if technique and technique.rank == 3 and caster == Players.LocalPlayer.Character and fx.recast ~= true then
 		Feel.charge(CHARGE_WIDEN, windup) -- a big move's wind-up pulls the view wide; the release snaps it back
 	end
