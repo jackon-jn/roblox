@@ -129,6 +129,15 @@ local LIST: { Mechanic } = {
 	m("Dash", "Dash", 0.1, 0.3, "Hit the end point", "Ground dash", { move = true }),
 	m("Steer", "Dash", 0.15, 0.3, "Hit the surfer", "Surf you can steer", { move = true }),
 	m(
+		"Fuse",
+		"Dash",
+		0.1,
+		0.3,
+		"Step off the glowing fuse before the recast",
+		"Dash that lays a fuse; recast detonates the whole line",
+		{ move = true, input = "Recast", recastWindow = 2 }
+	),
+	m(
 		"Charges",
 		"Dash",
 		0.05,

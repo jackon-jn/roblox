@@ -144,8 +144,8 @@ function Feel.hitstop(models: { Model }, seconds: number)
 		for _, track in held do
 			local speed = frozen[track]
 			frozen[track] = nil
-			if speed and track.IsPlaying then
-				track:AdjustSpeed(speed)
+			if speed then
+				track:AdjustSpeed(speed) -- also when it stopped meanwhile, so a reused track is never left frozen
 			end
 		end
 	end)

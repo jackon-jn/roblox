@@ -1,5 +1,5 @@
 --!strict
--- Mechanic handlers (Movement): Dash, Steer, Charges, Blink, Grapple, Jump, Air, PhaseStep, Recall.
+-- Mechanic handlers (Movement): Dash, Fuse, Steer, Charges, Blink, Grapple, Jump, Air, PhaseStep, Recall.
 -- Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled (see FrameRunner.Context).
 -- Players are moved by their own client (Combat.Move: direction, distance, duration, steer); a direction with a
 -- vertical part moves in 3D. Teleports are done here with PivotTo, only to a checked clear standing point.
@@ -22,7 +22,17 @@ type Handler = (cast: Hit.Cast, character: Model, root: BasePart, aim: Vector3, 
 
 -- Per-technique numbers (studs, seconds, fractions).
 local PARAMS: { [string]: { [string]: number } } = {
-	["Fire.BlazingStep"] = { distance = 14, time = 0.25, trailLife = 2 },
+	-- Fuse: `blasts` eruptions of `radius` along the dash, `gap` seconds apart, each `blast` x the cast's power;
+	-- the dash itself hits what it passes through at `contact` x
+	["Fire.BlazingStep"] = {
+		distance = 14,
+		time = 0.25,
+		blasts = 4,
+		radius = 3.5,
+		gap = 0.07,
+		blast = 0.6,
+		contact = 0.3,
+	},
 	["Frost.SkatersPath"] = { distance = 14, time = 0.25, trailLife = 3, laneSpeed = 0.2 },
 	["Shadow.VeilStep"] = { distance = 14, time = 0.25 },
 	["Force.MomentumDash"] = { distance = 14, time = 0.25, carry = 1 },
@@ -228,6 +238,41 @@ function handlers.Dash(cast, character, root, aim, context)
 	if hidden then
 		kit.conceal(character, hidden)
 	end
+	return true
+end
+
+-- Blazing Step (Fuse Run): dash and lay a fuse along the path, shown to everyone as a glowing line for the whole
+-- recast window; the recast erupts the fuse from start to end. The line is stored here, never sent by the client.
+function handlers.Fuse(cast, character, root, aim, context)
+	local p = PARAMS[cast.technique.id]
+	if p == nil then
+		return false
+	end
+	local kit = context.kit
+	if context.phase == "Recast" then
+		local data = context.recast.data
+		context.closeRecast()
+		local blastCast = table.clone(cast)
+		blastCast.coef = cast.coef * p.blast
+		for index = 0, p.blasts - 1 do
+			local point = data.from:Lerp(data.to, index / math.max(p.blasts - 1, 1))
+			task.delay(index * p.gap, kit.burst, blastCast, point, p.radius)
+		end
+		return true
+	end
+	local start = root.Position
+	local direction = kit.flatLook(root, aim)
+	local distance = clearDistance(character, start, direction, p.distance)
+	local contactCast = table.clone(cast)
+	contactCast.coef = cast.coef * p.contact
+	travel(cast, character, root, direction, distance, p.time, function(enemy)
+		Hit.apply(contactCast, enemy)
+	end)
+	local from = kit.groundBelow(start, character)
+	local to = kit.groundBelow(start + direction * distance, character)
+	local window = Mechanics.byId.Fuse.recastWindow or 2
+	fx(cast, kit, { kind = "Beam", from = from, to = to, telegraph = true, duration = window })
+	context.openRecast({ from = from, to = to })
 	return true
 end
 

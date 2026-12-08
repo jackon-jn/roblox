@@ -127,7 +127,7 @@ Columns: rank, name, mechanic (frame), new behaviour, combo role (sets a status 
 | 1 | Ember Bolt | Volley | 3 embers in a fan; all 3 hit at point-blank range | sets Scorch; triggers R01, R04, R06 | was a single bolt |
 | 1 | Flame Sweep | Sweep | Short cone; leaves embers on the ground for 1.5 s | sets Scorch | adds ground embers |
 | 2 | Cinder Field | Hazard line | A 14-stud wall of fire; crossing it scorches | sets Scorch; R05 with Wind | was a circle |
-| 2 | Blazing Step | Dash `Move` | Dash with a burning trail that hurts chasers | sets Scorch | kept |
+| 2 | Blazing Step | Fuse `Move` | Dash and lay a burning fuse; recast within 2 s to detonate the whole line | sets Scorch | fuse (section 8) |
 | 3 | Inferno Pillar | Pillar | 0.9 s telegraph, then a pillar that launches enemies | sets Scorch, Lifted (R16 setup) | launch instead of stagger |
 | 3 | Ember Mantle | Aura | Flame aura for 4 s; burns nearby enemies and melee attackers | sets Scorch | aura instead of a shield |
 
@@ -417,3 +417,16 @@ Counted from the 4 equipped techniques. All bonuses stay under the existing clam
 - `Combat.SetSlot` refuses a third `Move` technique.
 - New `src/shared/Abilities/Resonance.luau` (tables above) and a provider hook.
 - VFX: each mechanic gets its own shape on top of the domain look.
+
+## 8. Dash techniques must beat the Shift dodge (user, 2026-12-08)
+
+The Shift dodge is free (stamina only): 12 studs in 0.25 s with i-frames. A movement technique that is only "a 14-stud dash plus a rider" is a worse dodge that costs a slot, so each one gets one job the dodge cannot do, in its class's style. Fire is built now; the others are redesigned in their domain's VFX pass, and each idea below is kept for that pass.
+
+| Technique | Now | New job | Idea | Counterplay |
+|---|---|---|---|---|
+| Fire: Blazing Step | dash + burning trail | **set-up and detonate** (area pressure) | **Fuse Run**: dash, hitting what you pass through, and leave a glowing fuse along the path. Recast within 2 s and the fuse erupts in a chain of blasts from start to end. Dash in, Shift out, set it off. | The fuse glows for everyone: step off the line before the recast. |
+| Frost: Skater's Path | dash + ally speed lane | **peel and control** | **Black Ice**: slide on a frozen lane that lasts 3 s. Enemies who step on it skid along it out of control and are Chilled; allies on it move faster. | Jump over or walk around the lane; it is clearly drawn. |
+| Shadow: Veil Step | dash + 1.5 s hidden | **flank** | **Shadow Meld**: sink into your shadow for 0.8 s, untargetable and faster, able to pass under enemies. Surface behind an enemy and your next hit is a backstab. | The shadow puddle is visible on the ground; hit the exit point. |
+| Force: Momentum Dash | dash + carry first enemy | **hit and run** | **Kinetic Rebound**: dash; the first enemy you hit is blasted away and you bounce back the way you came. Bouncing off a wall instead lets you recast within 1 s to rush again (pinball). | Stay out of its line; a missed rebound leaves you open. |
+| Illusion: Mirror Step | dash + decoy + 0.5 s hidden | **misdirection** | **Mirror Scatter**: you and two identical copies dash out in a fan; the copies keep running for 1.5 s. A copy that is hit bursts in a dazzling flash (Glamoured). | Read which one casts or takes damage; area hits find you. |
+

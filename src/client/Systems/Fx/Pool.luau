@@ -215,6 +215,12 @@ function Pool.acquire(spec: Kits.Spec, color: Color3, scale: number, life: numbe
 	return unit
 end
 
+-- Emitters still free under the cap: signatures draw their extra layers only while plenty are left, so the
+-- essential looks of other players' casts are never starved.
+function Pool.spare(): number
+	return MAX_EMITTERS - live.Emitters
+end
+
 function Pool.release(unit: Unit)
 	if unit.attachment.Parent ~= host then
 		return -- its folder went away with the old camera; the counters were reset with it

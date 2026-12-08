@@ -75,10 +75,9 @@ t(
 	"Fire.BlazingStep",
 	"Blazing Step",
 	2,
-	"Dash",
-	"Dash with a burning trail that hurts chasers.",
-	"Nature vines ignite along the trail (R06).",
-	{ trail = true }
+	"Fuse",
+	"Dash and lay a burning fuse; recast within 2 s to blow the whole line.",
+	"Nature vines ignite along the fuse (R06)."
 )
 t(
 	"Fire.InfernoPillar",

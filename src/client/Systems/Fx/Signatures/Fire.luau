@@ -282,6 +282,18 @@ local MANTLE_FLAME = spec("mantleFlame", {
 
 -- Shared moments ------------------------------------------------------------------------------------------------
 
+local HEADROOM = 14 -- pooled emitters that must stay free before an extra layer draws
+local HIT_GAP = 0.3 -- seconds between two fire bursts on one target (field ticks hit every 0.5 s per target)
+local lastHit: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- A secondary layer (sparks, smoke, extra licks): only on devices that afford extras and while the shared
+-- emitter pool has room, so another player's essential look is never skipped for it.
+local function extra(spec: Kits.Spec, cframe: CFrame, color: Color3, scale: number, amount: number)
+	if Quality.extras() and Pool.spare() > HEADROOM then
+		Pool.burst(spec, cframe, color, scale, Quality.count(amount))
+	end
+end
+
 local function rumble(at: Vector3, amount: number, range: number)
 	if Space.nearMe(at, range) then
 		Feel.shake(amount)
@@ -302,10 +314,8 @@ local function explode(at: Vector3, scale: number, direction: Vector3?)
 	})
 	Pool.burst(BURST, CFrame.new(at), ORANGE, scale, 1)
 	Pool.burst(STAR, CFrame.new(at), YELLOW, scale, 1)
-	Pool.burst(SPARKS, back, YELLOW, 1, Quality.count(10))
-	if Quality.extras() then
-		Pool.burst(SMOKE, CFrame.new(at), SOOT, scale * 0.6, 2)
-	end
+	extra(SPARKS, back, YELLOW, 1, 10)
+	extra(SMOKE, CFrame.new(at), SOOT, scale * 0.6, 2)
 	Pool.flash(at, ORANGE, 12 * scale)
 	local floor = Space.floor(at)
 	if floor and (floor.position - at).Magnitude < 3 then
@@ -315,14 +325,24 @@ end
 
 -- Any Fire hit: flames burst on the body and embers fly off it.
 local function fireHit(fx: any, _color: Color3, _kit: Kits.Kit, big: number, _technique: any): boolean?
-	Pool.burst(BURST, CFrame.new(fx.position), ORANGE, 0.9 * big, 1)
-	Pool.burst(EMBER, CFrame.new(fx.position), YELLOW, 1, Quality.count(8))
+	local now = os.clock()
+	if Space.nearMe(fx.position, 90) and now - (lastHit[fx.target] or 0) >= HIT_GAP then
+		lastHit[fx.target] = now
+		Pool.burst(BURST, CFrame.new(fx.position), ORANGE, 0.9 * big, 1)
+		extra(EMBER, CFrame.new(fx.position), YELLOW, 1, 8)
+	end
 	return nil -- the generic flash, shake and hitstop still play
 end
 
--- Burning ground left behind (Flame Sweep's embers, Blazing Step's trail): low flames, embers and a scorch.
-local function burningGround(_twin: Part, part: BasePart, _color: Color3, _kind: string): { Kits.Layer }?
-	local floor = Space.floor(part.Position)
+-- Burning ground left behind (Flame Sweep's embers): low flames, embers and a scorch.
+local function burningGround(
+	_twin: Part,
+	part: BasePart,
+	_color: Color3,
+	_kind: string,
+	fresh: boolean
+): { Kits.Layer }?
+	local floor = if fresh then Space.floor(part.Position) else nil
 	if floor then
 		Debris.mark(floor, T.scorch, math.max(part.Size.Y, part.Size.Z) * 1.2, 3, nil, 0.2)
 	end
@@ -425,10 +445,10 @@ signatures["Fire.FlameSweep"] = {
 			local point = Space.ground(fx.origin + along * range * 0.75)
 			task.delay(0.02 * index, function()
 				Pool.burst(LICK, CFrame.new(point), ORANGE, 0.9 * big, 2)
-				Pool.burst(BURST, CFrame.new(point + UP), ORANGE, 0.6 * big, 1)
+				extra(BURST, CFrame.new(point + UP), ORANGE, 0.6 * big, 1)
 			end)
 		end
-		Pool.burst(SPARKS, Space.facing(fx.origin + direction * range * 0.6, direction), YELLOW, 1, Quality.count(10))
+		extra(SPARKS, Space.facing(fx.origin + direction * range * 0.6, direction), YELLOW, 1, 10)
 		rumble(fx.origin, 0.3, 30)
 		return true
 	end,
@@ -438,9 +458,18 @@ signatures["Fire.FlameSweep"] = {
 
 -- Cinder Field: the ground cracks open along the line and a wall of fire stands in it for its whole life.
 signatures["Fire.CinderField"] = {
-	entity = function(_twin, part, _color, kind)
+	entity = function(_twin, part, _color, kind, fresh)
 		if kind ~= "HazardLine" then
 			return nil
+		end
+		local layers: { Kits.Layer } = {
+			{ spec = WALL_FLAME, rate = 18, scale = 1 },
+			{ spec = LICK, rate = 6, scale = 0.7 },
+			{ spec = SMOKE_RISE, rate = 2, scale = 1 },
+			{ spec = EMBER, rate = 5, scale = 1 },
+		}
+		if not fresh then
+			return layers
 		end
 		local cframe = part.CFrame
 		local half = part.Size.X / 2
@@ -454,7 +483,7 @@ signatures["Fire.CinderField"] = {
 				local point = cframe:PointToWorldSpace(Vector3.new(side * half * index / steps, 0, 0))
 				task.delay(0.04 * index, function()
 					Pool.burst(BURST, CFrame.new(point + UP), ORANGE, 1.1, 1)
-					Pool.burst(LICK, CFrame.new(point), ORANGE, 1.2, 3)
+					extra(LICK, CFrame.new(point), ORANGE, 1.2, 3)
 				end)
 			end
 		end
@@ -466,22 +495,41 @@ signatures["Fire.CinderField"] = {
 			end
 		end
 		rumble(part.Position, 0.35, 35)
-		return {
-			{ spec = WALL_FLAME, rate = 18, scale = 1 },
-			{ spec = LICK, rate = 6, scale = 0.7 },
-			{ spec = SMOKE_RISE, rate = 2, scale = 1 },
-			{ spec = EMBER, rate = 5, scale = 1 },
-		}
+		return layers
 	end,
 	Hit = fireHit,
 }
 
--- Blazing Step: the caster bursts into flame and streaks away, shedding fire and smoke; the trail burns.
+-- Blazing Step (Fuse Run): the caster bursts into flame and streaks away, laying a glowing fuse with a spark
+-- running along it; the recast snaps the fingers and the fuse erupts blast after blast from start to end.
+type Fuse = { from: Vector3, to: Vector3, ends: number }
+local fuses: { Fuse } = {}
+
+-- The fuse that a blast at `at` belongs to, if any (it is burning out now).
+local function fuseAt(at: Vector3): Fuse?
+	for _, fuse in fuses do
+		local along = fuse.to - fuse.from
+		local t = if along.Magnitude > 0 then math.clamp((at - fuse.from):Dot(along) / along.Magnitude ^ 2, 0, 1) else 0
+		if (fuse.from:Lerp(fuse.to, t) - at).Magnitude < 3 then
+			return fuse
+		end
+	end
+	return nil
+end
+
 signatures["Fire.BlazingStep"] = {
 	Cast = function(fx, _color, _kit, _big)
 		local caster: Model = fx.caster
 		local root = caster.PrimaryPart
 		if root == nil then
+			return nil
+		end
+		if fx.recast == true then
+			-- the detonation: a snap of light at the hand
+			local hand = Space.hand(caster, false)
+			if hand then
+				Pool.burst(STAR, CFrame.new(hand), YELLOW, 0.5, 1)
+			end
 			return nil
 		end
 		local feet = Space.ground(root.Position)
@@ -512,7 +560,109 @@ signatures["Fire.BlazingStep"] = {
 		end)
 		return nil -- the generic pose and hand glow still play
 	end,
-	entity = burningGround,
+	-- the fuse: a glowing strip on the ground with a spark racing along it, for the whole recast window
+	Beam = function(fx, _color, _kit, _big)
+		if fx.telegraph ~= true then
+			return nil
+		end
+		local from = Space.ground(fx.from)
+		local to = Space.ground(fx.to)
+		local along = to - from
+		if along.Magnitude < 0.5 then
+			return true
+		end
+		local seconds = if type(fx.duration) == "number" then math.clamp(fx.duration, 0.2, 4) else 2
+		local right = along.Unit:Cross(UP).Unit
+		local fuse: Fuse = { from = from, to = to, ends = os.clock() + seconds }
+		table.insert(fuses, fuse)
+		Pool.beam(
+			CFrame.fromMatrix(from, along.Unit, right),
+			CFrame.fromMatrix(to, along.Unit, right),
+			{ texture = T.heatTrail, width = 1.6, jitter = 0, core = 0.35 },
+			ORANGE,
+			seconds,
+			true,
+			nil,
+			function(unit)
+				if os.clock() >= fuse.ends then
+					unit.age = unit.life -- blown (or burnt out): the strip goes with it
+				else
+					Pool.shapeBeam(unit, 0.1 + 0.25 * math.random())
+				end
+			end
+		)
+		for index = 0, 2 do
+			local floor = Space.floor(from:Lerp(to, (index + 0.5) / 3))
+			if floor then
+				Debris.mark(floor, T.crack, 3.5, seconds + 0.4, ORANGE, 0.15)
+			end
+		end
+		local spark = Pool.stream(SPARKS, CFrame.new(from), YELLOW, 0.6, 30)
+		local embers = Pool.stream(EMBER, CFrame.new(from), YELLOW, 0.8, 12)
+		local started = os.clock()
+		local connection: RBXScriptConnection
+		connection = RunService.Heartbeat:Connect(function()
+			local now = os.clock()
+			if now >= fuse.ends then
+				connection:Disconnect()
+				local index = table.find(fuses, fuse)
+				if index then
+					table.remove(fuses, index)
+				end
+				if spark then
+					Pool.finish(spark)
+				end
+				if embers then
+					Pool.finish(embers)
+				end
+				return
+			end
+			-- the spark runs the length of the fuse twice a second, so the line reads as "about to go"
+			local at = from:Lerp(to, ((now - started) * 2) % 1) + UP * 0.3
+			if spark then
+				spark.attachment.WorldPosition = at
+			end
+			if embers then
+				embers.attachment.WorldPosition = at
+			end
+		end)
+		return true
+	end,
+	-- one eruption of the chain: flames burst up out of the fuse, rocks pop and the ground scorches
+	Blast = function(fx, _color, _kit, big)
+		if fx.reaction then
+			return nil
+		end
+		local radius = fx.radius * big
+		local at = Space.ground(fx.position)
+		local fuse = fuseAt(at)
+		if fuse then
+			fuse.ends = os.clock()
+		end
+		Pool.burst(BURST, CFrame.new(at + UP * radius * 0.5), ORANGE, radius * 0.7, 1)
+		Pool.burst(LICK, CFrame.new(at), ORANGE, radius * 0.4, Quality.count(4))
+		Pool.burst(SHOCK, CFrame.new(at), YELLOW, radius * 1.6, 1)
+		extra(SPARKS, CFrame.new(at), YELLOW, 1, 8)
+		Shapes.play("ring", {
+			cframe = CFrame.new(at),
+			base = true,
+			from = Vector3.new(radius * 0.8, radius * 0.5, radius * 0.8),
+			to = Vector3.new(radius * 2.6, radius * 0.1, radius * 2.6),
+			color = ORANGE,
+			life = 0.3,
+			alpha = { 0.1, 1 },
+		})
+		Pool.flash(at + UP * 2, ORANGE, radius * 4)
+		local floor = Space.floor(fx.position)
+		if floor then
+			Debris.mark(floor, T.scorch, radius * 2, 4, nil, 0.15)
+			if Quality.extras() then
+				Debris.fling(floor, 3, 30, radius * 0.15)
+			end
+		end
+		rumble(at, 0.35, 35)
+		return true
+	end,
 	Hit = fireHit,
 }
 
@@ -538,10 +688,10 @@ signatures["Fire.InfernoPillar"] = {
 		local steps = 4
 		for index = 1, steps do
 			task.delay(seconds * (index - 1) / steps, function()
-				for _ = 1, Quality.count(3) do
+				for _ = 1, 3 do
 					local angle = math.random() * math.pi * 2
 					local point = at + Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius * 0.9
-					Pool.burst(LICK, CFrame.new(point), ORANGE, 0.5 + 0.25 * index, 2)
+					extra(LICK, CFrame.new(point), ORANGE, 0.5 + 0.25 * index, 2)
 				end
 				rumble(at, 0.06 * index, 40)
 			end)
@@ -549,11 +699,17 @@ signatures["Fire.InfernoPillar"] = {
 		return nil -- the generic pose and hand glow still play
 	end,
 	Blast = function(fx, _color, _kit, big)
+		if fx.reaction then
+			return nil -- a reaction's ring; its burst comes from Combat.Reaction
+		end
 		local radius = fx.radius * big
 		local at = Space.ground(fx.position)
-		if Space.nearMe(at, 60) then
+		-- the hard anime cut only for those in it (no strobe for every bystander), softer further out
+		if Space.nearMe(at, 25) and Quality.extras() then
 			Feel.impactFrame(true)
 			Feel.blur(12, 0.35)
+		elseif Space.nearMe(at, 60) then
+			Feel.impactFrame()
 		end
 		rumble(at, 1.4, 45)
 		Pool.flash(at + UP * 4, ORANGE, 24)
@@ -611,7 +767,7 @@ signatures["Fire.InfernoPillar"] = {
 			Pool.burst(BURST, CFrame.new(at + UP * radius * height), ORANGE, radius * 0.7, 1)
 		end
 		Pool.burst(STAR, CFrame.new(at + UP * radius), YELLOW, radius * 0.8, 1)
-		Pool.burst(SPARKS, CFrame.new(at), YELLOW, 1.4, Quality.count(30))
+		extra(SPARKS, CFrame.new(at), YELLOW, 1.4, 30)
 		local floor = Space.floor(fx.position)
 		if floor then
 			Debris.crater(floor, radius * 1.1, 14, 3)
@@ -631,11 +787,20 @@ signatures["Fire.InfernoPillar"] = {
 
 -- Ember Mantle: the caster ignites in a burst, then stands in a ring of tall flames on a spinning fire sigil.
 signatures["Fire.EmberMantle"] = {
-	entity = function(_twin, part, _color, kind)
+	entity = function(_twin, part, _color, kind, fresh)
 		if kind ~= "Aura" then
 			return nil
 		end
 		local radius = math.max(part.Size.Y, part.Size.Z) / 2
+		local layers: { Kits.Layer } = {
+			{ spec = MANTLE_FLAME, rate = 26, scale = 1.3, at = "rim" },
+			{ spec = SEAL_HELD, rate = 1.25, scale = radius, at = "point" },
+			{ spec = EMBER, rate = 8, scale = 1 },
+			{ spec = SMOKE_RISE, rate = 1.5, scale = 1.2 },
+		}
+		if not fresh then
+			return layers
+		end
 		local at = part.Position
 		Pool.burst(BURST, CFrame.new(at + UP * 2), ORANGE, 2.5, 1)
 		Pool.burst(SHOCK, CFrame.new(Space.ground(at)), YELLOW, radius * 1.2, 1)
@@ -649,12 +814,6 @@ signatures["Fire.EmberMantle"] = {
 			alpha = { 0.2, 1 },
 		})
 		rumble(at, 0.3, 30)
-		local layers: { Kits.Layer } = {
-			{ spec = MANTLE_FLAME, rate = 26, scale = 1.3, at = "rim" },
-			{ spec = SEAL_HELD, rate = 1.25, scale = radius, at = "point" },
-			{ spec = EMBER, rate = 8, scale = 1 },
-			{ spec = SMOKE_RISE, rate = 1.5, scale = 1.2 },
-		}
 		return layers
 	end,
 	Hit = fireHit,

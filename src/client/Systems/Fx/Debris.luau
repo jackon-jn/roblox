@@ -124,8 +124,10 @@ end
 	`alpha` is its transparency while it shows; a glowing mark (cracks) can be coloured.
 ]]
 function Debris.mark(floor: Floor, texture: string, size: number, life: number, color: Color3?, alpha: number?)
-	if #marks >= MAX_MARKS then
-		marks[1].age = math.huge -- the oldest gives way; the next step returns it to the pool
+	while #marks >= MAX_MARKS do
+		local oldest = table.remove(marks, 1) :: Mark -- the oldest gives way at once
+		oldest.decal.Transparency = 1
+		table.insert(freeMarks, oldest.part)
 	end
 	local folder = Pool.folder()
 	local part = table.remove(freeMarks)
@@ -141,8 +143,7 @@ function Debris.mark(floor: Floor, texture: string, size: number, life: number, 
 	local mark = part :: Part
 	mark.Size = Vector3.new(size, 0.05, size)
 	-- lying on the floor, turned at random so repeated marks do not line up
-	mark.CFrame = CFrame.lookAlong(floor.position + floor.normal * 0.06, floor.normal)
-		* CFrame.Angles(-math.pi / 2, 0, 0)
+	mark.CFrame = Space.facing(floor.position + floor.normal * 0.06, floor.normal)
 		* CFrame.Angles(0, math.random() * math.pi * 2, 0)
 	decal.Texture = texture
 	decal.Color3 = color or Color3.new(1, 1, 1)

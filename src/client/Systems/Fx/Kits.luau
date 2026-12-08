@@ -62,7 +62,9 @@ export type Signature = {
 	Beam: Handler?,
 	Hit: Handler?,
 	bolt: BoltLook?,
-	entity: ((twin: Part, part: BasePart, color: Color3, kind: string) -> { Layer }?)?,
+	-- fresh: the field was just born (play an intro); false when it is dressed again later (streamed in again,
+	-- camera folder replaced), so only its layers come back
+	entity: ((twin: Part, part: BasePart, color: Color3, kind: string, fresh: boolean) -> { Layer }?)?,
 }
 
 type Props = { [string]: any }
