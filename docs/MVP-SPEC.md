@@ -20,13 +20,14 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 
 ### Saved data (one key per system)
 
-`Avatar = { Body = "Boy" | "Girl" | nil }`, `Affinity = { Active = "Unbound" | <id> }`, `Abilities = { Loadout = { [1..4] = techniqueId | "" } }`.
+`Avatar = { Body = "Boy" | "Girl" | nil, Look = { Skin = 1..8, Face = 1..6, Hair = 1..7, HairColor = 1..10, Outfit = <outfit id> } | nil, Outfits = { [<outfit id>] = true } }` (`Look` is nil until the creator is finished; starter outfits are always owned; earned outfits are added by the server), `Affinity = { Active = "Unbound" | <id> }`, `Abilities = { Loadout = { [1..4] = techniqueId | "" } }`.
 
 ### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
 
 | Remote | Args | Server checks | Rate/s |
 |---|---|---|---|
 | `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; first choice any time; later changes only in the test build (`TEST_MODE` in Avatar) and out of combat | 1 |
+| `Avatar.SaveLook` | `look: table` | Body `"Boy"`/`"Girl"`; Skin, Face, Hair, HairColor integers in range (`src/shared/Avatar/Options.luau`); Outfit owned (starter or in `Outfits`); allowed on first join (no `Look` yet) or while the player is within 12 studs of a part tagged `Mirror`; out of combat; alive. Re-dresses in place (no respawn) | 1 |
 | `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
 | `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot; at most 2 movement techniques (`Mechanics.MAX_MOVE`); refused in combat, mid-cast, mid-hold or while the slot's recast window is open. Cooldowns belong to the technique, so re-slotting never resets one | 10 |
 | `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight | 15 |
@@ -38,7 +39,8 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 
 | Remote | Payload | Meaning |
 |---|---|---|
-| `Avatar.PickBody` | none | show the boy/girl picker (first join only) |
+| `Avatar.PickBody` | none | (replaced by `Avatar.OpenCreator`) |
+| `Avatar.OpenCreator` | `look: table?` | open the character creator: on first join (`nil`), or at a `Mirror` with the current look |
 | `Combat.Cooldown` | `slot: number, seconds: number` | start the slot's cooldown sweep |
 | `Combat.Move` | `direction: Vector3, distance: number, duration: number` | the owning client moves its own character (Dash, dodge) |
 | `Combat.Fx` | `fx: table` (below) | transient visual effect, all clients |
@@ -66,6 +68,7 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 | `TrainingDummySpawn` | Enemies | a training dummy stands here (big HP, regenerates) |
 | `BossDummySpawn` | Enemies | a boss dummy (immune to hard control; control becomes stagger) |
 | `BanditSpawn` | Enemies | a bandit spawns here, chases and hits players, respawns |
+| `Mirror` | Avatar | standing within 12 studs (ProximityPrompt) opens the character creator to change the look for free |
 
 ### Data table schemas (shared, code-free, checked by specs)
 
@@ -77,3 +80,20 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 ### Combat rules used by the server (from the GDD)
 
 Techniques run by their mechanic (`Abilities/Mechanics`: windup, recovery, input Tap / Hold / Recast); a Recast press inside the window is free; Silenced blocks casting, Sealed blocks movement techniques. Controls (PC): Q E R F cast slots 1-4 (hold the key for Hold techniques), Shift dodge, click basic attack, T Test panel; Roblox Shift Lock is rebound to Ctrl. Power 100, player max HP 600 (test value). Changing affinity re-dresses the living character in place (no respawn, no refill). An interrupted windup refunds 50% of the energy. The default Roblox health regen script is removed; regen comes only from affinity stats. Energy 100, +7/s out of combat, +4/s in combat. Stamina 100, +10/s, dodge costs 20. Basic attack 0.40, no mark. Status refresh up to 8 s; one reaction per target per cast, at most 3 per cast; reaction damage capped at 0.60 x Power per target per 2 s. Reactions, echoes and damage over time never trigger reactions or affinity on-hit effects. Clamps: coefficient at most 1.35x base before reactions, cooldown at least 65% of base and 1 s, cost at least 60%. Entity caps per player: 2 fields, 3 traps, 2 walls, 2 summon slots, 1 gate pair; the oldest is replaced.
+
+### Character looks (decided 2026-12-08, `decisions.md`)
+
+Every player wears one blocky base built from their `Look`:
+- **skin:** the body parts' Color;
+- **outfit:** SurfaceAppearance Overlay layers with transparent skin;
+- **face:** a sticker Decal on the head;
+- **hair:** a tinted kit mesh.
+
+On top, the active affinity's **signature** (data in `src/shared/Avatar/Signatures.luau`): a skin tint, an eye overlay, and kit pieces by tier. Hair, face and outfit stay the player's.
+
+Templates live in `ServerStorage.CharacterKit` in each place (installed by `tools/looks`):
+- 15 body MeshParts;
+- outfit SurfaceAppearances per part;
+- kit pieces (hair styles, signature pieces).
+
+The server clones them, because scripts cannot set SurfaceAppearance maps. Robux items: none until both developers agree; if ever, only fixed-price, previewed, permanent, non-random cosmetics.
