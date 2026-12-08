@@ -167,6 +167,30 @@ function Feel.impactFrame(hard: boolean?, bodies: { Model }?)
 	end)
 end
 
+--[[
+	The world reacts to a big move: the colour sinks toward `color` and darkens, holds, and comes back over
+	`seconds`. One post effect under the camera, separate from the impact frame; off with Reduced Motion.
+]]
+local tint: ColorCorrectionEffect? = nil
+function Feel.tint(color: Color3, seconds: number, darken: number?)
+	local camera = workspace.CurrentCamera
+	if camera == nil or GuiService.ReducedMotionEnabled then
+		return
+	end
+	local effect = if tint and tint.Parent == camera then tint else Instance.new("ColorCorrectionEffect")
+	effect.Name = "WorldTint"
+	effect.Parent = camera
+	tint = effect
+	effect.TintColor = Color3.new(1, 1, 1):Lerp(color, 0.45)
+	effect.Brightness = -(darken or 0.12)
+	effect.Saturation = 0.15
+	TweenService:Create(
+		effect,
+		TweenInfo.new(seconds * 0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, seconds * 0.4),
+		{ TintColor = Color3.new(1, 1, 1), Brightness = 0, Saturation = 0 }
+	):Play()
+end
+
 -- Hitstop: the bodies in a strong hit hold still for `seconds` (their animations pause), then carry on.
 function Feel.hitstop(models: { Model }, seconds: number)
 	local hold = math.min(seconds, MAX_HITSTOP)
@@ -269,7 +293,7 @@ local function step(dt: number)
 end
 
 function Feel.start()
-	RunService:BindToRenderStep("FxFeel", Enum.RenderPriority.Camera.Value + 1, step)
+	RunService:BindToRenderStep("FxFeel", Enum.RenderPriority.Camera.Value + 2, step) -- after Cine
 end
 
 return Feel

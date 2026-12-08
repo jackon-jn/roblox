@@ -23,7 +23,9 @@ local Theme = require(script.Parent.Parent.Theme)
 local CharacterFx = require(script.CharacterFx)
 local Debris = require(script.Debris)
 local EntityFx = require(script.EntityFx)
+local Cine = require(script.Cine)
 local Feel = require(script.Feel)
+local Interact = require(script.Interact)
 local Kits = require(script.Kits)
 local Pool = require(script.Pool)
 local MoveBook = require(script.MoveBook)
@@ -305,12 +307,18 @@ function handlers.Slash(fx, color, kit, big, _frame, technique)
 	if fx.direction.Magnitude == 0 then
 		return
 	end
-	Sfx.play("whoosh_light", fx.origin)
 	local direction = fx.direction.Unit
 	local range = fx.range * big
 	local hold = chargeOf(fx.technique, fx.origin)
 	-- ponytail: Steel Rend's third press is told apart by its longer reach; the server sends no step number
-	local finisher = technique ~= nil and technique.mechanic == "Combo" and fx.range > STRIKE_RANGE + 0.5
+	local finisher = fx.finisher == true
+		or (technique ~= nil and technique.mechanic == "Combo" and fx.range > STRIKE_RANGE + 0.5)
+	Sfx.play(if finisher then "whoosh_heavy" else "whoosh_light", fx.origin)
+	-- the basic string: the body throws that hit (jab, cross, elbow, kick)
+	local step = if type(fx.step) == "number" then MoveBook.string[fx.step] else nil
+	if step and typeof(fx.caster) == "Instance" and fx.caster:IsA("Model") then
+		Moves.play(fx.caster, step, 0)
+	end
 	local grow = if finisher then 1.5 else 1
 	-- a crescent (its belly points away from the caster) rolled a little off level, sweeping through the hit area
 	local tilt = if math.random() < 0.5 then SLASH_TILT else -SLASH_TILT
@@ -560,6 +568,9 @@ function handlers.Cast(fx, color, kit, big)
 	if technique and technique.rank == 3 and caster == Players.LocalPlayer.Character and fx.recast ~= true then
 		Feel.charge(CHARGE_WIDEN, windup) -- a big move's wind-up pulls the view wide; the release snaps it back
 	end
+	if type(fx.perfectAt) == "number" and caster == Players.LocalPlayer.Character then
+		Interact.cue(caster, math.clamp(fx.perfectAt, 0, windup)) -- press again on this glint: the perfect version
+	end
 	endCast(caster)
 	local root = caster.PrimaryPart
 	if fx.frame == "Summon" and type(fx.technique) == "string" then
@@ -644,6 +655,9 @@ local REQUIRED: { [string]: { [string]: string } } = {
 }
 
 local function onFx(fx: any)
+	if type(fx) == "table" and Interact.handle(fx) then
+		return
+	end
 	local required = if type(fx) == "table" then REQUIRED[fx.kind] else nil
 	if required == nil then
 		return
@@ -681,11 +695,14 @@ end
 
 -- Combat.Move: the server moves only this player's own character this way (dodge, dash, lunge, knockback), so
 -- only they see it: dust at the feet, speed lines, and a pale afterimage shed along the way.
-local function onMove(direction: any, _distance: any, duration: any)
+local function onMove(direction: any, distance: any, duration: any)
 	local character = Players.LocalPlayer.Character
 	local root = if character then character.PrimaryPart else nil
 	if typeof(direction) ~= "Vector3" or type(duration) ~= "number" or direction.Magnitude < 0.1 or root == nil then
 		return
+	end
+	if type(distance) == "number" and distance < 4 then
+		return -- a step (the basic string's lunge): no dash dressing
 	end
 	local unit = direction.Unit
 	Sfx.ui("dash_whoosh", { volume = 0.7 })
@@ -696,6 +713,9 @@ local function onMove(direction: any, _distance: any, duration: any)
 		table.insert(dashes, { unit = ghost, root = root, ends = os.clock() + math.clamp(duration, 0.1, 0.6) })
 	end
 end
+
+-- A move this client started itself (the predicted dodge) gets the same dressing.
+Fx.dashed = onMove
 
 local function stepGlows(now: number)
 	for model, glow in glows do
@@ -1041,6 +1061,8 @@ end
 function Fx.start()
 	Sfx.preload() -- so the first cast of the session is not silent while its sounds load
 	Feel.start()
+	Cine.start()
+	Interact.start()
 	Moves.start()
 	EntityFx.start()
 	CharacterFx.start()

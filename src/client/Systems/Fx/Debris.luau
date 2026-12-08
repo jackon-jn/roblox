@@ -92,6 +92,38 @@ function Debris.crater(floor: Floor, radius: number, amount: number, linger: num
 	end
 end
 
+--[[
+	Ground slabs torn up in a ring: wide flat plates of the floor, tilted steeply out from the centre and half
+	buried, as if the ground split and heaved (the big-move look). Held `linger` seconds, then they sink.
+]]
+function Debris.slabs(floor: Floor, radius: number, amount: number, linger: number)
+	local count = Quality.count(amount)
+	local turn = math.random() * math.pi * 2
+	for index = 1, count do
+		local part = takeRock()
+		if part == nil then
+			return
+		end
+		local angle = turn + index / count * math.pi * 2 + (math.random() - 0.5) * 0.3
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local wide = radius * (0.35 + math.random() * 0.2)
+		local size = Vector3.new(wide, 0.8 + radius * 0.06, wide * (0.6 + math.random() * 0.4))
+		local at = floor.position + out * radius * (0.6 + math.random() * 0.35)
+		local raised = CFrame.lookAlong(at, out)
+			* CFrame.Angles(math.rad(35 + math.random() * 30), 0, math.rad((math.random() - 0.5) * 20))
+		dress(part, floor, size)
+		table.insert(rocks, {
+			part = part,
+			age = 0,
+			life = linger + SINK,
+			from = raised - Vector3.new(0, wide * 0.6, 0),
+			to = raised + Vector3.new(0, wide * 0.1, 0),
+			spin = Vector3.zero,
+			size = size,
+		})
+	end
+end
+
 -- Rocks thrown up and out from the floor point at up to `speed` studs per second; they fall, then shrink away.
 function Debris.fling(floor: Floor, amount: number, speed: number, scale: number)
 	for _ = 1, Quality.count(amount) do

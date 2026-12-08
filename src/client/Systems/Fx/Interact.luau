@@ -1,0 +1,321 @@
+--!strict
+-- The interactive layer of combat on screen: the chase after a launch (fly up, grab, dive, slam), the perfect-press
+-- cue and its flash, the dodge that cancels a cast, the basic string's wall slam, and the chase prompt over a
+-- launched enemy. Fx kinds Chase, Slam, Perfect, Cancel, WallSlam (from Combat.Fx) and the Combat.Chase cue.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Cine = require(script.Parent.Cine)
+local Debris = require(script.Parent.Debris)
+local Feel = require(script.Parent.Feel)
+local Kits = require(script.Parent.Kits)
+local MoveBook = require(script.Parent.MoveBook)
+local Moves = require(script.Parent.Moves)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Pool = require(script.Parent.Pool)
+local Quality = require(script.Parent.Quality)
+local Sfx = require(script.Parent.Sfx)
+local Shapes = require(script.Parent.Shapes)
+local Space = require(script.Parent.Space)
+local T = require(script.Parent.Textures)
+
+local Interact = {}
+
+local WHITE = Color3.new(1, 1, 1)
+local BLACK = Color3.new(0, 0, 0)
+local UP = Vector3.yAxis
+local CHASE_SHOT = 0.95 -- the local chaser's camera: fly in, grab, dive, land
+local SLAM_RADIUS = 9
+
+local function mine(model: any): boolean
+	return model ~= nil and model == Players.LocalPlayer.Character
+end
+
+local function rootOf(model: any): BasePart?
+	if typeof(model) ~= "Instance" or not model:IsA("Model") then
+		return nil
+	end
+	local root = model:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+local handlers: { [string]: (fx: any, color: Color3) -> () } = {}
+local hidePrompt: () -> () = function() end
+
+-- The chase: the chaser streaks up at the launched target, leaving speed lines and an afterimage.
+function handlers.Chase(fx, color)
+	local caster, target = fx.caster, fx.target
+	local root, targetRoot = rootOf(caster), rootOf(target)
+	if root == nil then
+		return
+	end
+	Moves.play(caster, MoveBook.chase, 0)
+	Sfx.play("whoosh_heavy", root.Position)
+	local toward = if targetRoot then (targetRoot.Position - root.Position) else UP
+	local unit = if toward.Magnitude > 0.1 then toward.Unit else UP
+	Pool.burst(Kits.shared.lines, Space.facing(root.Position + unit * 2, -unit), color, 1.3, 9)
+	Pool.burst(Kits.shared.ring, CFrame.new(Space.ground(root.Position)), color, 4, 1)
+	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(Space.ground(root.Position)), WHITE, 1, 5)
+	Shapes.play("ring", {
+		cframe = CFrame.lookAlong(root.Position, unit) * CFrame.Angles(math.pi / 2, 0, 0),
+		from = Vector3.new(3, 0.6, 3),
+		to = Vector3.new(9, 0.1, 9),
+		color = color,
+		life = 0.25,
+		alpha = { 0, 1 },
+	})
+	if targetRoot then
+		task.delay(0.18, function()
+			-- the grab at the top: a flash on the victim and a short freeze of both bodies
+			Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), WHITE, 2, 2)
+			Feel.hitstop({ caster, target }, 0.09)
+			Sfx.play("hit_heavy", targetRoot.Position)
+			Moves.play(target, MoveBook.reactions.launch, 0)
+		end)
+	end
+	if mine(caster) then
+		hidePrompt()
+		Cine.play("slam", root, CHASE_SHOT)
+	end
+end
+
+-- The landing of the chase: the victim is driven into the ground. Crater, torn-up slabs, thrown rock, a quake.
+function handlers.Slam(fx, color)
+	local at = Space.ground(fx.position)
+	local near = Space.nearMe(at, 30)
+	if near and Quality.extras() then
+		Feel.impactFrame(true, Space.bodiesNear(at, SLAM_RADIUS * 1.5))
+		Feel.blur(10, 0.3)
+	elseif Space.nearMe(at, 70) then
+		Feel.impactFrame()
+	end
+	if Space.nearMe(at, 45) then
+		Feel.shake(if near then 1.5 else 0.7)
+		Feel.tint(color, 0.9)
+	end
+	Sfx.play("bass_boom", at)
+	Sfx.play("shockwave", at)
+	Sfx.play("ground_crack", at)
+	task.delay(0.3, Sfx.play, "rock_debris", at)
+	Pool.flash(at + UP * 3, color, 20)
+	Shapes.play("ball", {
+		cframe = CFrame.new(at),
+		from = Vector3.one * 2,
+		to = Vector3.one * 9,
+		color = WHITE,
+		life = 0.12,
+		alpha = { 0.1, 1 },
+	})
+	Shapes.play("ring", {
+		cframe = CFrame.new(at),
+		base = true,
+		from = Vector3.new(4, 1.2, 4),
+		to = Vector3.new(SLAM_RADIUS * 4.5, 0.15, SLAM_RADIUS * 4.5),
+		color = color,
+		life = 0.45,
+		alpha = { 0, 1 },
+	})
+	Shapes.play("ring", {
+		cframe = CFrame.new(at + UP * 0.5),
+		base = true,
+		from = Vector3.new(3, 2, 3),
+		to = Vector3.new(SLAM_RADIUS * 2.5, 0.2, SLAM_RADIUS * 2.5),
+		color = BLACK,
+		life = 0.35,
+		alpha = { 0.3, 1 },
+	})
+	-- needle spikes stabbing up around the crater, white over a dark twin
+	for index = 1, Quality.count(10) do
+		local angle = index / 10 * math.pi * 2 + math.random() * 0.4
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local base = at + out * SLAM_RADIUS * (0.4 + math.random() * 0.5)
+		local tall = 5 + math.random() * 7
+		local tilt = CFrame.lookAlong(base, UP + out * 0.5)
+		Shapes.play("spike", {
+			cframe = tilt * CFrame.Angles(-math.pi / 2, 0, 0),
+			base = true,
+			from = Vector3.new(0.6, 0.5, 0.6),
+			to = Vector3.new(0.35, tall, 0.35),
+			color = if index % 2 == 0 then color else WHITE,
+			life = 0.4,
+			alpha = { 0, 0.2, 1 },
+			ease = 6,
+		})
+	end
+	local kit = Kits.byDomain[fx.domain] or Kits.byDomain.Basic
+	Pool.burst(kit.core, CFrame.new(at), color, 2.2, 8)
+	Pool.burst(Kits.shared.column, CFrame.new(at), Color3.fromRGB(175, 160, 135), 2.2, Quality.count(8))
+	local floor = Space.floor(fx.position)
+	if floor then
+		Debris.crater(floor, SLAM_RADIUS * 0.6, 12, 3.5)
+		Debris.slabs(floor, SLAM_RADIUS * 1.4, 9, 4)
+		Debris.fling(floor, 14, 55, 1.1)
+		Debris.mark(floor, T.crack, SLAM_RADIUS * 3.2, 5, nil, 0.05)
+	end
+	if rootOf(fx.caster) then
+		Moves.play(fx.caster, MoveBook.chase, 0) -- keeps the landing crouch in step if the chase pose ended early
+	end
+	if typeof(fx.target) == "Instance" and fx.target:IsA("Model") then
+		Moves.play(fx.target, MoveBook.reactions.heavy, 0)
+	end
+end
+
+-- The perfect press landed: a black-and-white star bursts on the caster and the hands flare.
+function handlers.Perfect(fx, color)
+	local root = rootOf(fx.caster)
+	if root == nil then
+		return
+	end
+	local at = Space.hand(fx.caster, false) or root.Position
+	Sfx.play("hit_crit_sting", at)
+	Shapes.play("halo", {
+		cframe = Space.facing(at, workspace.CurrentCamera.CFrame.LookVector),
+		from = Vector3.new(1, 0.2, 1),
+		to = Vector3.new(9, 0.05, 9),
+		color = BLACK,
+		life = 0.22,
+		alpha = { 0, 1 },
+	})
+	Pool.burst(Kits.shared.impact, CFrame.new(at), WHITE, 2.4, 2)
+	Pool.burst(Kits.shared.impact, CFrame.new(at), color, 1.6, 1)
+	if mine(fx.caster) then
+		Feel.impactFrame()
+		Feel.shake(0.4)
+	end
+end
+
+-- A dodge that cancels a cast: the pose breaks into a duck, and the charge on the hands blows away.
+function handlers.Cancel(fx, _color)
+	local root = rootOf(fx.caster)
+	if root == nil then
+		return
+	end
+	Moves.play(fx.caster, MoveBook.cancel, 0)
+	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(Space.ground(root.Position)), WHITE, 0.8, 4)
+end
+
+-- The basic string's last hit drove someone into a wall: cracks spread on the wall and chips fly off it.
+function handlers.WallSlam(fx, color)
+	if typeof(fx.position) ~= "Vector3" or typeof(fx.normal) ~= "Vector3" then
+		return
+	end
+	local delay = if type(fx.delay) == "number" then math.clamp(fx.delay, 0, 0.5) else 0
+	task.delay(delay, function()
+		local wall: Space.Floor =
+			{ position = fx.position, normal = fx.normal, color = color, material = Enum.Material.Slate }
+		local hit = workspace:Raycast(fx.position + fx.normal, -fx.normal * 3)
+		if hit and hit.Instance:IsA("BasePart") then
+			wall.color, wall.material = hit.Instance.Color, hit.Material
+		end
+		Debris.mark(wall, T.crack, 7, 4, nil, 0.05)
+		Debris.fling(wall, 6, 25, 0.6)
+		Pool.burst(Kits.shared.impact, CFrame.new(fx.position), WHITE, 2, 2)
+		Sfx.play("hit_heavy", fx.position)
+		Sfx.play("rock_debris", fx.position)
+		if Space.nearMe(fx.position, 30) then
+			Feel.shake(0.8)
+		end
+	end)
+end
+
+--[[
+	Runs a Combat.Fx payload of one of this module's kinds. Returns false for other kinds.
+]]
+function Interact.handle(fx: any): boolean
+	local handler = handlers[fx.kind]
+	if handler == nil then
+		return false
+	end
+	if typeof(fx.caster) ~= "Instance" and fx.kind ~= "WallSlam" and fx.kind ~= "Slam" then
+		return true
+	end
+	if fx.kind == "Slam" and typeof(fx.position) ~= "Vector3" then
+		return true
+	end
+	handler(fx, if typeof(fx.color) == "Color3" then fx.color else WHITE)
+	return true
+end
+
+--[[
+	The perfect-press cue on the local caster's hands at `seconds` into the windup: a white glint and a tick.
+]]
+function Interact.cue(caster: Model, seconds: number)
+	task.delay(seconds, function()
+		local at = Space.hand(caster, false)
+		if at == nil then
+			return
+		end
+		Pool.burst(Kits.shared.impact, CFrame.new(at), WHITE, 1.4, 1, 0.12)
+		Shapes.play("halo", {
+			cframe = Space.facing(at, workspace.CurrentCamera.CFrame.LookVector),
+			from = Vector3.new(5, 0.1, 5),
+			to = Vector3.new(0.5, 0.1, 0.5),
+			color = WHITE,
+			life = 0.12,
+			alpha = { 0.2, 0 },
+		})
+		Sfx.ui("charge_up", { volume = 0.5, pitch = 2 })
+	end)
+end
+
+-- The chase prompt: a launched enemy of mine glows for the length of the window, with "Click" over it.
+local prompt: BillboardGui? = nil
+local outline: Highlight? = nil
+hidePrompt = function()
+	if prompt then
+		prompt.Enabled = false
+	end
+	if outline then
+		outline.Enabled = false
+	end
+end
+
+local function onChase(target: any, seconds: any)
+	if typeof(target) ~= "Instance" or not target:IsA("Model") or type(seconds) ~= "number" then
+		return
+	end
+	local root = rootOf(target)
+	if root == nil then
+		return
+	end
+	local gui = prompt or Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(120, 36)
+	gui.StudsOffset = Vector3.new(0, 3.5, 0)
+	gui.AlwaysOnTop = true
+	gui.Adornee = root
+	gui.Enabled = true
+	if prompt == nil then
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Text = "CLICK  ▲"
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = WHITE
+		label.TextStrokeTransparency = 0.2
+		label.Parent = gui
+		gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+		prompt = gui
+	end
+	local glow = outline or Instance.new("Highlight")
+	glow.FillTransparency, glow.OutlineTransparency = 0.7, 0
+	glow.FillColor, glow.OutlineColor = WHITE, WHITE
+	glow.Adornee = target
+	glow.Enabled = true
+	glow.Parent = Pool.folder()
+	outline = glow
+	local shown = os.clock()
+	task.delay(math.clamp(seconds, 0.1, 2), function()
+		if os.clock() - shown >= seconds - 0.01 then
+			gui.Enabled = false
+			glow.Enabled = false
+		end
+	end)
+end
+
+function Interact.start()
+	Net.onClient("Combat.Chase", onChase)
+end
+
+return Interact

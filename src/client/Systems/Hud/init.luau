@@ -15,6 +15,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
+local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local Fx = require(script.Parent.Fx)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
@@ -267,8 +269,23 @@ local function basic(useMouse: boolean)
 	Net.fireServer("Combat.Basic", aimPoint(useMouse))
 end
 
+local move: (direction: any, distance: any, duration: any, steer: any) -> ()
+local DODGE_LOCKOUT = 0.6 -- same as the server's; a press inside it is not predicted
+local dodgeReady = 0
+
+-- Shift: the dodge starts on this client at once (no wait for the server); the server pays for it and sends
+-- Combat.Halt if it refuses, which stops it.
 local function dodge()
-	Net.fireServer("Combat.Dodge", dodgeDirection())
+	local direction = dodgeDirection()
+	local character = player.Character
+	local stamina = if character then character:GetAttribute("Stamina") else nil
+	local now = os.clock()
+	if now >= dodgeReady and type(stamina) == "number" and stamina >= 20 then
+		dodgeReady = now + DODGE_LOCKOUT
+		move(direction, Frames.DODGE_DISTANCE, Frames.DODGE_TIME, nil)
+		Fx.dashed(direction, Frames.DODGE_DISTANCE, Frames.DODGE_TIME)
+	end
+	Net.fireServer("Combat.Dodge", direction)
 end
 
 -- Combat.Move: the server asks this client to move its own character (dash, dodge, leap).
@@ -276,7 +293,8 @@ end
 -- moves in 3D (launches, floats, dives). With `steer` true the move follows the player's movement input each
 -- frame; with `steer` false it is a precise move that brakes at its end (not after an upward launch), so the
 -- character stops where the server meant. Without `steer` (dodge) the character keeps its momentum, as before.
-local function move(direction: any, distance: any, duration: any, steer: any)
+local current: Attachment? = nil -- the move running now (a new one replaces it; Combat.Halt stops it)
+function move(direction: any, distance: any, duration: any, steer: any)
 	if typeof(direction) ~= "Vector3" or type(distance) ~= "number" or type(duration) ~= "number" then
 		return
 	end
@@ -299,6 +317,10 @@ local function move(direction: any, distance: any, duration: any, steer: any)
 	velocity.VectorVelocity = (if vertical then direction.Unit else flat.Unit) * speed
 	velocity.Parent = attachment
 	attachment.Parent = root
+	if current then
+		current:Destroy()
+	end
+	current = attachment
 	local steering = if steer == true
 		then RunService.RenderStepped:Connect(function()
 			velocity.VectorVelocity = dodgeDirection() * speed -- movement input, or the camera's look
@@ -833,6 +855,12 @@ function Hud.start()
 		end
 	end)
 	Net.onClient("Combat.Move", move)
+	Net.onClient("Combat.Halt", function()
+		if current then
+			current:Destroy()
+			current = nil
+		end
+	end)
 end
 
 return Hud
