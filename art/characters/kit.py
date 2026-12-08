@@ -25,6 +25,13 @@ SIGNATURE = {  # piece name -> builder; colours are applied in Roblox
     "WingsBat": lambda: lib.wings_bat(WHITE),
     "ShoulderSpike": lambda: lib.shoulder_spike(WHITE),
     "EarsPointed": lambda: lib.ears("pointed", WHITE),
+    "EarsElf": lambda: lib.ears("elf", WHITE),
+    "Halo": lambda: lib.halo(WHITE),
+    "WingsFeather": lambda: lib.wings_feather(WHITE),
+    "Antlers": lambda: lib.antlers(WHITE),
+    "Hood": lambda: lib.hood(WHITE),
+    "HornsDragon": lambda: lib.horns("dragon", WHITE),
+    "TailDragon": lambda: lib.tail("dragon", WHITE, WHITE),
 }
 
 

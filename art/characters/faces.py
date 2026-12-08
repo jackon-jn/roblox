@@ -20,7 +20,7 @@ for body, lead in BODIES.items():
     for i, face in enumerate(FACES, 1):
         path = os.path.join(out, f"{body}_{i}.png")
         if not os.path.exists(path):
-            subprocess.run(["mflux-generate-flux2", "-m", "flux2-klein-4b", "--steps", "4", "--seed", str(10 + i), "--width",
+            subprocess.run(["mflux-generate-flux2", "-m", "flux2-klein-4b", "--steps", "4", "--seed", "7", "--width",
                             "1024", "--height", "1024", "--image", "template/template_front.png", "0.4", "--output", path,
                             "--prompt", STYLE + lead + face + "."], check=True, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

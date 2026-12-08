@@ -13,7 +13,7 @@ local IS_SANDBOX = DEV_PLACE_IDS[game.PlaceId] == true or RunService:IsStudio()
 local STORE_NAME = if IS_SANDBOX then `PlayerData_Dev_{game.PlaceId}` else "PlayerData"
 
 local TEMPLATE = {
-	Avatar = { Body = "" },
+	Avatar = { Body = "", Look = nil :: any, Outfits = {} :: { [string]: boolean } },
 	Affinity = { Active = "Unbound" },
 	Abilities = { Loadout = { "", "", "", "" } },
 }

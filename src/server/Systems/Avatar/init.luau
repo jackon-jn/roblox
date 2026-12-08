@@ -1,427 +1,117 @@
 --!strict
--- Avatar system: players never use their own avatar. On first ever join they pick a boy or girl default human
--- (saved). Every affinity has a full generated model per body in ServerStorage.AffinityModels ("<Id>_<Body>",
--- built in the place, not in git: see tools/models/README.md); its 15 body parts replace the character's, plus
--- the family's extra meshes (wings, halos...) from ServerStorage.AffinityExtras. An affinity without a model falls
--- back to the default body plus the welded-part look from Looks.luau. A model look also removes the default outfit's
--- clothes and accessories, and puts them back when the character leaves it. The Demon's model is built in Blender
--- (art/demon/build.py) and installed into the place by tools/looks/install.py.
--- Changing affinity re-dresses the living character in place (no respawn, no free heal).
+-- Avatar system (docs/MVP-SPEC.md "Character looks", decisions.md 2026-12-08). Players never use their own Roblox
+-- avatar: everyone wears the blocky base from ReplicatedStorage.CharacterKit, dressed in the look they made in the
+-- character creator (skin, face, hair, outfit) plus their active affinity's signature (shared/Avatar/Builder).
+-- New players spawn in the default look and get the creator; later changes are free at a part tagged Mirror (or
+-- anywhere in the test build). Changing look or affinity re-dresses the living character in place (no respawn,
+-- no free heal).
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
 
-local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
-local Looks = require(ReplicatedStorage.Shared.Affinity.Looks)
+local Builder = require(ReplicatedStorage.Shared.Avatar.Builder)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Options = require(ReplicatedStorage.Shared.Avatar.Options)
 local PlayerData = require(script.Parent.PlayerData)
 
-type Look = Looks.Look
-type Piece = Looks.Piece
+type Look = Options.Look
 
 local Avatar = {}
 
-local OUTFITS = { Boy = 131929496, Girl = 131929497 }
 local RESPAWN_DELAY = 3
 local SPAWN_ATTEMPTS = 4
--- Test build: players may switch body later from the Test panel. Turn off for release (first choice is final).
+local MIRROR_RANGE = 12
+-- Test build: the creator may be reopened anywhere (Test panel). Turn off for release: changes only at a Mirror.
 local TEST_MODE = true
-local FETCH_ATTEMPTS = 3
-local SHIRT_PARTS = { "UpperTorso", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm" }
-local PANTS_PARTS =
-	{ "LowerTorso", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot" }
-local SKIN_PARTS = { "Head", "LeftHand", "RightHand" }
-local STASHED = { Accessory = true, Shirt = true, Pants = true, ShirtGraphic = true } -- removed under a model look
-
-local BODY_PARTS = {
-	"Head",
-	"UpperTorso",
-	"LowerTorso",
-	"LeftUpperArm",
-	"LeftLowerArm",
-	"LeftHand",
-	"RightUpperArm",
-	"RightLowerArm",
-	"RightHand",
-	"LeftUpperLeg",
-	"LeftLowerLeg",
-	"LeftFoot",
-	"RightUpperLeg",
-	"RightLowerLeg",
-	"RightFoot",
-}
--- joints and collision helpers inside a generated model; the character keeps its own
+-- joints and collision helpers inside the kit's body parts; the character keeps its own
 local JOINT_CLASSES = { "Motor6D", "AnimationConstraint", "BallSocketConstraint", "NoCollisionConstraint" }
 
-local baseDescriptions: { [string]: HumanoidDescription } = {}
-local baseBodies: { [string]: Model } = {} -- the default body per Body, to put back when a model is missing
 local spawning: { [Player]: boolean } = {}
+local warnedNoKit = false
 
-local function fetchDescription(body: string): HumanoidDescription?
-	for attempt = 1, FETCH_ATTEMPTS do
-		local ok, result = pcall(function()
-			return Players:GetHumanoidDescriptionFromOutfitIdAsync(OUTFITS[body])
-		end)
-		if ok and result then
-			return result
-		end
-		warn(`[Avatar] outfit for {body} failed (attempt {attempt}): {result}`)
-		task.wait(attempt)
+local function kit(): Instance?
+	local found = ReplicatedStorage:FindFirstChild("CharacterKit")
+	if found == nil and not warnedNoKit then
+		warnedNoKit = true
+		warn("[Avatar] ReplicatedStorage.CharacterKit is missing: install it with tools/looks/install_kit.luau")
 	end
-	return nil
+	return found
 end
 
-local function descriptionFor(body: string): HumanoidDescription
-	local fetched: HumanoidDescription? = baseDescriptions[body] or fetchDescription(body)
-	if fetched then
-		baseDescriptions[body] = fetched
+local function lookOf(player: Player): Look
+	local data = PlayerData.get(player)
+	if data and type(data.Avatar.Look) == "table" and Options.valid(data.Avatar.Look, data.Avatar.Outfits) then
+		return data.Avatar.Look
 	end
-	local description = if fetched then fetched:Clone() else Instance.new("HumanoidDescription")
-	local look = Looks.bodies[body]
-	if look and look.skin then
-		description.HeadColor = look.skin
-		description.LeftArmColor = look.shirt or look.skin
-		description.RightArmColor = look.shirt or look.skin
-		description.TorsoColor = look.shirt or look.skin
-		description.LeftLegColor = look.pants or look.skin
-		description.RightLegColor = look.pants or look.skin
+	local look = table.clone(Options.DEFAULT)
+	if data and (data.Avatar.Body == "Boy" or data.Avatar.Body == "Girl") then
+		look.Body = data.Avatar.Body
 	end
-	return description
+	return look
 end
 
-local function mirrored(offset: CFrame): CFrame
-	local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = offset:GetComponents()
-	return CFrame.new(-x, y, z, r00, -r01, -r02, -r10, r11, r12, -r20, r21, r22)
-end
-
-local function weldPiece(character: Model, folder: Model, piece: Piece, offset: CFrame)
-	local bodyPart = character:FindFirstChild(piece.part)
-	if bodyPart == nil or not bodyPart:IsA("BasePart") then
-		return
-	end
-	local part = Instance.new("Part")
-	part.Shape = (Enum.PartType :: any)[piece.shape]
-	part.Size = piece.size
-	part.Color = piece.color
-	part.Material = (Enum.Material :: any)[piece.material]
-	part.Transparency = piece.transparency or 0
-	part.Massless = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Anchored = false
-	part.CFrame = bodyPart.CFrame * offset
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = bodyPart
-	weld.Part1 = part
-	weld.Parent = part
-	part.Parent = folder
-end
-
-local function paint(character: Model, names: { string }, color: Color3)
-	for _, name in names do
-		local part = character:FindFirstChild(name)
-		if part and part:IsA("BasePart") then
-			part.Color = color
-		end
-	end
-end
-
-local function modelFor(id: string, body: string): Instance?
-	local folder = ServerStorage:FindFirstChild("AffinityModels")
-	return folder and folder:FindFirstChild(`{id}_{body}`)
-end
-
-local function baseBody(body: string): Model?
-	local cached = baseBodies[body]
-	if cached then
-		return cached
-	end
-	local ok, model = pcall(function()
-		return Players:CreateHumanoidModelFromDescriptionAsync(descriptionFor(body), Enum.HumanoidRigType.R15)
-	end)
-	if ok and model then
-		baseBodies[body] = model
-		return model
-	end
-	warn(`[Avatar] default {body} body failed: {model}`)
-	return nil
-end
-
--- A humanoid's own RequiresNeck, read once before the first swap, and the latest swap on it. A second swap inside
--- the 0.5 s below would otherwise read the `false` the first one set and "restore" that for good.
+-- A humanoid's own RequiresNeck, read once before the first swap: swapping the Head briefly breaks the neck joint.
 local neckOriginal: { [Humanoid]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-local neckSwap: { [Humanoid]: number } = setmetatable({}, { __mode = "k" }) :: any
 
--- Replaces the character's 15 body parts with the ones in `source`. The neck check is off meanwhile, because
--- swapping the Head briefly breaks the neck joint and would kill the character.
-local function swapBody(character: Model, source: Instance): boolean
+-- Replaces the character's 15 body parts with the kit's (once per character).
+local function swapBody(character: Model, source: Instance)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if humanoid == nil then
-		return false
+	if humanoid == nil or character:GetAttribute("KitBody") then
+		return
 	end
 	if neckOriginal[humanoid] == nil then
 		neckOriginal[humanoid] = humanoid.RequiresNeck
 	end
-	local swap = (neckSwap[humanoid] or 0) + 1
-	neckSwap[humanoid] = swap
 	humanoid.RequiresNeck = false
-	local swapped = 0
-	for _, name in BODY_PARTS do
+	for _, name in Builder.BODY_PARTS do
 		local part = source:FindFirstChild(name)
 		if part and part:IsA("BasePart") then
 			local copy = part:Clone()
-			copy.Anchored = false -- stored models (tools/models/build.luau) are anchored; an anchored limb pins the character
+			copy.Anchored = false
 			for _, child in copy:GetDescendants() do
 				if table.find(JOINT_CLASSES, child.ClassName) then
 					child:Destroy()
 				end
 			end
-			if humanoid:ReplaceBodyPartR15((Enum.BodyPartR15 :: any)[name], copy) then
-				swapped += 1
-			end
+			humanoid:ReplaceBodyPartR15((Enum.BodyPartR15 :: any)[name], copy)
 		end
 	end
-	task.delay(0.5, function()
-		if humanoid.Parent and neckSwap[humanoid] == swap then -- only the latest swap turns the check back on
-			humanoid.RequiresNeck = neckOriginal[humanoid]
-		end
-	end)
-	return swapped == #BODY_PARTS
-end
-
--- A model look replaces the character's own clothes and accessories. Leaving it puts the default body's back
--- (copied from baseBody, so nothing has to be kept on the character meanwhile).
-local function clearOutfit(character: Model)
-	for _, child: Instance in character:GetChildren() do
-		if STASHED[child.ClassName] then
+	for _, child in character:GetChildren() do -- nothing from a Roblox avatar survives on the kit body
+		if child:IsA("Accessory") or child:IsA("Shirt") or child:IsA("Pants") or child:IsA("ShirtGraphic") then
 			child:Destroy()
 		end
 	end
+	character:SetAttribute("KitBody", true)
+	task.delay(0.5, function()
+		if humanoid.Parent then
+			humanoid.RequiresNeck = neckOriginal[humanoid]
+		end
+	end)
 end
 
-local function restoreOutfit(character: Model, body: string)
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local base = baseBody(body)
-	if humanoid == nil or base == nil then
-		return
-	end
-	for _, child: Instance in base:GetChildren() do
-		if child:IsA("Accessory") then
-			local copy = child:Clone()
-			for _, joint in copy:GetDescendants() do
-				if joint:IsA("JointInstance") or joint:IsA("RigidConstraint") then
-					joint:Destroy() -- still points at the base model; AddAccessory makes a new one
-				end
-			end
-			humanoid:AddAccessory(copy)
-		elseif STASHED[child.ClassName] then
-			child:Clone().Parent = character
-		end
-	end
-end
-
--- Marketplace hair for a model look (the model's "CatalogHair" attribute, a catalog asset id). Loaded once through a
--- HumanoidDescription, which works for any catalog item without owning it, then cloned onto characters.
-local catalogHair: { [number]: Accessory } = {}
-local function hairFor(model: Instance): Accessory?
-	local id = tonumber(model:GetAttribute("CatalogHair"))
-	if id == nil then
-		return nil
-	end
-	local cached: Accessory? = catalogHair[id]
-	if cached == nil then
-		local ok, dummy = pcall(function()
-			local description = Instance.new("HumanoidDescription")
-			description.HairAccessory = tostring(id)
-			return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
-		end)
-		local hair = if ok and dummy then dummy:FindFirstChildOfClass("Accessory") else nil
-		if hair == nil then
-			warn(`[Avatar] catalog hair {id} failed: {dummy}`)
-			return nil
-		end
-		hair.Parent = nil
-		dummy:Destroy()
-		for _, joint in hair:GetDescendants() do
-			if joint:IsA("JointInstance") or joint:IsA("RigidConstraint") then
-				joint:Destroy()
-			end
-		end
-		catalogHair[id] = hair
-		cached = hair
-	end
-	return if cached then cached:Clone() else nil
-end
-
--- Extra meshes from ServerStorage.AffinityExtras: the model's "Extras" attribute ("Family.Piece,...") when set,
--- otherwise every piece of the family marked Default.
-local function extrasFor(model: Instance, family: string): { BasePart }
-	local root = ServerStorage:FindFirstChild("AffinityExtras")
-	local pieces: { BasePart } = {}
-	if root == nil then
-		return pieces
-	end
-	local listed = model:GetAttribute("Extras")
-	if type(listed) == "string" then
-		for _, path in string.split(listed, ",") do
-			local familyName, pieceName = string.match(path, "^%s*([%w_]+)%.([%w_]+)%s*$")
-			local folder = familyName and root:FindFirstChild(familyName)
-			local piece = folder and pieceName and folder:FindFirstChild(pieceName)
-			if piece and piece:IsA("BasePart") then
-				table.insert(pieces, piece)
-			end
-		end
-		return pieces
-	end
-	local folder = root:FindFirstChild(family)
-	if folder then
-		for _, piece in folder:GetChildren() do
-			if piece:IsA("BasePart") and piece:GetAttribute("Default") == true then
-				table.insert(pieces, piece)
-			end
-		end
-	end
-	return pieces
-end
-
-local function attachExtra(character: Model, folder: Model, piece: BasePart)
-	local attach = piece:GetAttribute("Attach")
-	local offset = piece:GetAttribute("Offset")
-	local bodyPart = if type(attach) == "string" then character:FindFirstChild(attach) else nil
-	if bodyPart == nil or not bodyPart:IsA("BasePart") or typeof(offset) ~= "CFrame" then
-		return
-	end
-	local copy = piece:Clone()
-	copy.Anchored = false
-	copy.Massless = true
-	copy.CanCollide = false
-	copy.CanQuery = false
-	copy.CanTouch = false
-	copy.CFrame = bodyPart.CFrame * offset
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = bodyPart
-	weld.Part1 = copy
-	weld.Parent = copy
-	copy.Parent = folder
-end
-
---[[
-	Builds the look of the body and the active affinity on a freshly spawned character. Later layers win for
-	colours, eyes and transparency (node over family over body); pieces from every layer are added.
-]]
 local function dress(player: Player, character: Model)
-	local layers: { Look } = {}
-	local body = player:GetAttribute("Body")
-	local bodyLook = if type(body) == "string" then Looks.bodies[body] else nil
-	if bodyLook then
-		table.insert(layers, bodyLook)
-	end
-	local id = player:GetAttribute("Affinity")
-	local affinity = if type(id) == "string" then Affinities.byId[id] else nil
-
-	local old = character:FindFirstChild("AffinityLook")
-	if old then
-		old:Destroy()
-	end
-	local model = if affinity and type(body) == "string" then modelFor(affinity.id, body) else nil
-	if affinity and model and swapBody(character, model) then
-		clearOutfit(character)
-		local hair = hairFor(model)
-		local humanoid = character:FindFirstChildOfClass("Humanoid")
-		if hair and humanoid then
-			humanoid:AddAccessory(hair)
-		end
-		character:SetAttribute("AffinityModel", model.Name)
-		local folder = Instance.new("Model")
-		folder.Name = "AffinityLook"
-		for _, piece in extrasFor(model, affinity.family) do
-			attachExtra(character, folder, piece)
-		end
-		folder.Parent = character
+	local source = kit()
+	if source == nil then
 		return
 	end
-	if character:GetAttribute("AffinityModel") ~= nil and type(body) == "string" then
-		-- the last affinity had a model and this one has none: put the default body back first
-		local base = baseBody(body)
-		if base then
-			swapBody(character, base)
-		end
-		clearOutfit(character) -- the model look's own hair, if any
-		restoreOutfit(character, body)
+	local body = source:FindFirstChild("Body")
+	if body then
+		swapBody(character, body)
 	end
-	character:SetAttribute("AffinityModel", nil)
-
-	if affinity then
-		local nodeLook = Looks.nodes[affinity.id]
-		local familyLook = Looks.families[affinity.family]
-		if familyLook and not (nodeLook and nodeLook.replaceFamily) then
-			table.insert(layers, familyLook)
-		end
-		if nodeLook then
-			table.insert(layers, nodeLook)
-		end
-	end
-
-	local folder = Instance.new("Model")
-	folder.Name = "AffinityLook"
-	local skin, shirt, pants, eyes, transparency = nil, nil, nil, nil, 0
-	for _, look in layers do
-		for _, piece in look.pieces do
-			weldPiece(character, folder, piece, piece.offset)
-			if piece.mirror then
-				weldPiece(character, folder, piece, mirrored(piece.offset))
-			end
-		end
-		skin = look.skin or skin
-		shirt = look.shirt or shirt
-		pants = look.pants or pants
-		eyes = look.eyes or eyes
-		transparency = look.bodyTransparency or transparency
-	end
-	if skin then
-		paint(character, SKIN_PARTS, skin)
-	end
-	if shirt then
-		paint(character, SHIRT_PARTS, shirt)
-	end
-	if pants then
-		paint(character, PANTS_PARTS, pants)
-	end
-	do
-		for _, part in character:GetChildren() do
-			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-				part.Transparency = transparency
-			end
-		end
-	end
-	if eyes then
-		local eye: Piece = {
-			part = "Head",
-			shape = "Ball",
-			size = Vector3.new(0.16, 0.16, 0.16),
-			offset = CFrame.new(0.17, 0.12, -0.55),
-			color = eyes,
-			material = "Neon",
-		}
-		weldPiece(character, folder, eye, eye.offset)
-		weldPiece(character, folder, eye, mirrored(eye.offset))
-	end
-	folder.Parent = character
+	local affinity = player:GetAttribute("Affinity")
+	Builder.apply(character, lookOf(player), if type(affinity) == "string" then affinity else nil, source)
 end
 
 local function spawnCharacter(player: Player, keepPivot: CFrame?)
-	local body = player:GetAttribute("Body")
-	if type(body) ~= "string" or OUTFITS[body] == nil or spawning[player] or player.Parent ~= Players then
+	if spawning[player] or player.Parent ~= Players then
 		return
 	end
 	spawning[player] = true
 	local loaded = false
 	for attempt = 1, SPAWN_ATTEMPTS do
 		local ok, err = pcall(function()
-			player:LoadCharacterWithHumanoidDescriptionAsync(descriptionFor(body))
+			player:LoadCharacterWithHumanoidDescriptionAsync(Instance.new("HumanoidDescription"))
 		end)
 		if ok or player.Parent ~= Players then
 			loaded = ok
@@ -431,11 +121,8 @@ local function spawnCharacter(player: Player, keepPivot: CFrame?)
 		task.wait(attempt * 2)
 	end
 	spawning[player] = nil
-	if not loaded then
-		return
-	end
 	local character = player.Character
-	if character == nil then
+	if not loaded or character == nil then
 		return
 	end
 	dress(player, character)
@@ -453,16 +140,79 @@ local function spawnCharacter(player: Player, keepPivot: CFrame?)
 	end
 end
 
+local function nearMirror(player: Player): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return false
+	end
+	for _, mirror in CollectionService:GetTagged("Mirror") do
+		if mirror:IsA("BasePart") and (mirror.Position - root.Position).Magnitude <= MIRROR_RANGE then
+			return true
+		end
+	end
+	return false
+end
+
+local function onSaveLook(player: Player, raw: any)
+	local data = PlayerData.get(player)
+	if data == nil or not Options.valid(raw, data.Avatar.Outfits) then
+		return
+	end
+	local first = data.Avatar.Look == nil
+	if not first and not TEST_MODE and not nearMirror(player) then
+		return
+	end
+	if player:GetAttribute("InCombat") == true then
+		return
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil or humanoid.Health <= 0 then
+		return
+	end
+	-- copy field by field: never store a client table as it came
+	data.Avatar.Look = {
+		Body = raw.Body,
+		Skin = raw.Skin,
+		Face = raw.Face,
+		Hair = raw.Hair,
+		HairColor = raw.HairColor,
+		Outfit = raw.Outfit,
+	}
+	data.Avatar.Body = raw.Body
+	player:SetAttribute("Body", raw.Body)
+	if character then
+		dress(player, character)
+	end
+end
+
+local function addMirror(mirror: Instance)
+	if not mirror:IsA("BasePart") or mirror:FindFirstChildOfClass("ProximityPrompt") then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Change look"
+	prompt.ObjectText = "Mirror"
+	prompt.MaxActivationDistance = MIRROR_RANGE - 2
+	prompt.RequiresLineOfSight = false
+	prompt.Triggered:Connect(function(player)
+		if player:GetAttribute("InCombat") ~= true then
+			Net.fire("Avatar.OpenCreator", player, lookOf(player))
+		end
+	end)
+	prompt.Parent = mirror
+end
+
 local function onPlayerAdded(player: Player)
 	local data = PlayerData.whenLoaded(player)
 	if data == nil then
 		return
 	end
-	if data.Avatar.Body == "Boy" or data.Avatar.Body == "Girl" then
-		player:SetAttribute("Body", data.Avatar.Body)
-		spawnCharacter(player, nil)
-	else
-		Net.fire("Avatar.PickBody", player)
+	player:SetAttribute("Body", lookOf(player).Body)
+	spawnCharacter(player, nil)
+	if data.Avatar.Look == nil then
+		Net.fire("Avatar.OpenCreator", player, nil)
 	end
 	player:GetAttributeChangedSignal("Affinity"):Connect(function()
 		local character = player.Character
@@ -473,33 +223,34 @@ local function onPlayerAdded(player: Player)
 	end)
 end
 
-local function onChooseBody(player: Player, body: string)
-	local data = PlayerData.get(player)
-	if data == nil or data.Avatar.Body == body then
-		return
+--[[
+	Opens the creator for a player with their current look (Test panel; test build only).
+]]
+function Avatar.openCreator(player: Player)
+	if TEST_MODE then
+		Net.fire("Avatar.OpenCreator", player, lookOf(player))
 	end
-	local character = player.Character
-	if data.Avatar.Body ~= "" then
-		if not TEST_MODE or player:GetAttribute("InCombat") == true then
-			return
-		end
-	end
-	data.Avatar.Body = body
-	player:SetAttribute("Body", body)
-	spawnCharacter(player, if character then character:GetPivot() else nil)
 end
 
 function Avatar.start()
 	Players.CharacterAutoLoads = false
-	Net.declare("Avatar.PickBody")
-	Net.on("Avatar.ChooseBody", {
-		check = function(_player, body)
-			return body == "Boy" or body == "Girl"
+	Net.declare("Avatar.OpenCreator")
+	Net.on("Avatar.SaveLook", {
+		check = function(_player, look)
+			return type(look) == "table"
 		end,
 		perSecond = 1,
-	}, onChooseBody)
-	task.spawn(descriptionFor, "Boy")
-	task.spawn(descriptionFor, "Girl")
+	}, onSaveLook)
+	Net.on("Avatar.RequestCreator", {
+		check = function()
+			return true
+		end,
+		perSecond = 1,
+	}, Avatar.openCreator)
+	for _, mirror in CollectionService:GetTagged("Mirror") do
+		addMirror(mirror)
+	end
+	CollectionService:GetInstanceAddedSignal("Mirror"):Connect(addMirror)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, player)
