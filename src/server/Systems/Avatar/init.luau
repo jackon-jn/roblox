@@ -156,19 +156,21 @@ end
 
 local function onSaveLook(player: Player, raw: any)
 	local data = PlayerData.get(player)
-	if data == nil or not Options.valid(raw, data.Avatar.Outfits) then
+	if data == nil then
 		return
 	end
 	local first = data.Avatar.Look == nil
-	if not first and not TEST_MODE and not nearMirror(player) then
-		return
-	end
-	if player:GetAttribute("InCombat") == true then
-		return
-	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid == nil or humanoid.Health <= 0 then
+	local allowed = Options.valid(raw, data.Avatar.Outfits)
+		and (first or TEST_MODE or nearMirror(player))
+		and player:GetAttribute("InCombat") ~= true
+		and humanoid ~= nil
+		and humanoid.Health > 0
+	if not allowed then
+		if first then -- a new player must end up with a look: show the creator again
+			Net.fire("Avatar.OpenCreator", player, nil)
+		end
 		return
 	end
 	-- copy field by field: never store a client table as it came
