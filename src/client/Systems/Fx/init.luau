@@ -4,7 +4,7 @@
 -- 144 techniques look different by domain x frame. Everything is pooled local decoration under the camera
 -- (Pool); nothing here affects gameplay. A technique with a signature (Signatures/<Domain>.luau) adds or replaces
 -- its own look. Bodies act out every cast and hit with full-body anime moves (Moves, MoveBook). Private modules:
--- Textures, Kits, Pool, Feel, Moves, MoveBook, EntityFx, Figures, CharacterFx, ReactionFx,
+-- Textures, Kits, Pool, Feel, Moves, MoveBook, Sfx, SoundBank, EntityFx, Figures, CharacterFx, ReactionFx,
 -- Space, Shapes, Debris, Quality, Signatures.
 
 local CollectionService = game:GetService("CollectionService")
@@ -30,6 +30,7 @@ local MoveBook = require(script.MoveBook)
 local Moves = require(script.Moves)
 local Quality = require(script.Quality)
 local ReactionFx = require(script.ReactionFx)
+local Sfx = require(script.Sfx)
 local Shapes = require(script.Shapes)
 local Signatures = require(script.Signatures)
 local Space = require(script.Space)
@@ -222,6 +223,7 @@ function handlers.Bolt(fx, color, kit, big, _frame, technique)
 		return
 	end
 	-- a fake bolt (fx.fake) is drawn exactly like a real one: it is a feint
+	Sfx.play("whoosh_light", fx.origin, { volume = 0.6 })
 	local size = (if type(fx.size) == "number" then fx.size else 1) * big
 	local scale = math.clamp(size / 2, 0.5, 1.4)
 	local back = facing(fx.origin, -direction)
@@ -303,6 +305,7 @@ function handlers.Slash(fx, color, kit, big, _frame, technique)
 	if fx.direction.Magnitude == 0 then
 		return
 	end
+	Sfx.play("whoosh_light", fx.origin)
 	local direction = fx.direction.Unit
 	local range = fx.range * big
 	local hold = chargeOf(fx.technique, fx.origin)
@@ -371,6 +374,7 @@ end
 function handlers.Blast(fx, color, kit, big)
 	local radius = fx.radius * big
 	Pool.burst(Kits.shared.ring, CFrame.new(ground(fx.position)), color, radius, 1)
+	Sfx.play("shockwave", fx.position)
 	if fx.reaction then
 		return -- the reaction's own burst comes from Combat.Reaction; this ring shows how far it reached
 	end
@@ -595,6 +599,10 @@ end
 function handlers.Hit(fx, color, kit)
 	local strong = fx.crit == true or fx.heavy == true
 	Feel.flash(fx.target)
+	Sfx.play(if strong then "hit_heavy" else "hit_light", fx.position)
+	if fx.crit == true then
+		Sfx.play("hit_crit_sting", fx.position)
+	end
 	if fx.target:IsA("Model") then
 		-- the body reacts: a flinch, or a reel on a heavy hit
 		Moves.play(fx.target, if strong then MoveBook.reactions.heavy else MoveBook.reactions.light, 0)
@@ -680,6 +688,7 @@ local function onMove(direction: any, _distance: any, duration: any)
 		return
 	end
 	local unit = direction.Unit
+	Sfx.ui("dash_whoosh", { volume = 0.7 })
 	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground(root.Position)), DUST, 0.7, 4)
 	Pool.burst(Kits.shared.lines, facing(root.Position + unit * 2, -unit), WHITE, 1, 7)
 	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(root.Position), WHITE, 1.1, 30)
@@ -1030,6 +1039,7 @@ local function watchPlayer(player: Player)
 end
 
 function Fx.start()
+	Sfx.preload() -- so the first cast of the session is not silent while its sounds load
 	Feel.start()
 	Moves.start()
 	EntityFx.start()

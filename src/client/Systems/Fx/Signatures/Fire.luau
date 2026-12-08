@@ -15,6 +15,7 @@ local Feel = require(script.Parent.Parent.Feel)
 local Kits = require(script.Parent.Parent.Kits)
 local Pool = require(script.Parent.Parent.Pool)
 local Quality = require(script.Parent.Parent.Quality)
+local Sfx = require(script.Parent.Parent.Sfx)
 local Shapes = require(script.Parent.Parent.Shapes)
 local Space = require(script.Parent.Parent.Space)
 local T = require(script.Parent.Parent.Textures)
@@ -367,6 +368,8 @@ signatures["Fire.EmberBolt"] = {
 			fx.direction.Magnitude > 0 and (now - lastMuzzle.time > 0.1 or (fx.origin - lastMuzzle.at).Magnitude > 2)
 		then
 			lastMuzzle.time, lastMuzzle.at = now, fx.origin
+			Sfx.play("fireball_launch", fx.origin)
+			Sfx.play("fire_ignite", fx.origin, { volume = 0.7 })
 			local direction = fx.direction.Unit
 			Pool.burst(LICK, Space.facing(fx.origin, direction), ORANGE, 0.8 * big, 6)
 			Pool.burst(STAR, CFrame.new(fx.origin), YELLOW, 0.6 * big, 1)
@@ -387,6 +390,7 @@ signatures["Fire.EmberBolt"] = {
 		orb = SMOKE_TRAIL,
 		head = HOT,
 		impact = function(at, direction, _color, scale)
+			Sfx.play("fire_explosion_small", at)
 			explode(at, scale, direction)
 			rumble(at, 0.25, 25)
 		end,
@@ -403,6 +407,8 @@ signatures["Fire.FlameSweep"] = {
 		end
 		local direction = flatDirection.Unit
 		local range = fx.range * big
+		Sfx.play("fire_whoosh", fx.origin)
+		Sfx.play("whoosh_heavy", fx.origin, { volume = 0.8 })
 		-- the swoosh lies flat across the cone (its width runs forward) and sweeps outward
 		local right = direction:Cross(UP).Unit
 		local mid = fx.origin + direction * range * 0.45
@@ -468,9 +474,14 @@ signatures["Fire.CinderField"] = {
 			{ spec = SMOKE_RISE, rate = 2, scale = 1 },
 			{ spec = EMBER, rate = 5, scale = 1 },
 		}
+		-- the wall roars for its whole life (also when it streams in again)
+		local roar = Sfx.loop("flame_loop", part)
+		task.delay(FIELD_LIFE, roar.stop, roar)
 		if not fresh then
 			return layers
 		end
+		Sfx.play("ground_crack", part.Position)
+		Sfx.play("fire_ignite", part.Position)
 		local cframe = part.CFrame
 		local half = part.Size.X / 2
 		-- the eruption runs out from the middle to both ends
@@ -533,6 +544,8 @@ signatures["Fire.BlazingStep"] = {
 			return nil
 		end
 		local feet = Space.ground(root.Position)
+		Sfx.play("fire_ignite", root.Position)
+		Sfx.play("dash_whoosh", root)
 		Pool.burst(BURST, CFrame.new(root.Position), ORANGE, 1.2, 1)
 		Pool.burst(SHOCK, CFrame.new(feet), YELLOW, 4, 1)
 		Pool.burst(LICK, CFrame.new(feet), ORANGE, 1, Quality.count(8))
@@ -597,6 +610,7 @@ signatures["Fire.BlazingStep"] = {
 				Debris.mark(floor, T.crack, 3.5, seconds + 0.4, ORANGE, 0.15)
 			end
 		end
+		local hiss = Sfx.loop("fuse_hiss", from:Lerp(to, 0.5))
 		local spark = Pool.stream(SPARKS, CFrame.new(from), YELLOW, 0.6, 30)
 		local embers = Pool.stream(EMBER, CFrame.new(from), YELLOW, 0.8, 12)
 		local started = os.clock()
@@ -605,6 +619,7 @@ signatures["Fire.BlazingStep"] = {
 			local now = os.clock()
 			if now >= fuse.ends then
 				connection:Disconnect()
+				hiss:stop()
 				local index = table.find(fuses, fuse)
 				if index then
 					table.remove(fuses, index)
@@ -639,6 +654,7 @@ signatures["Fire.BlazingStep"] = {
 		if fuse then
 			fuse.ends = os.clock()
 		end
+		Sfx.play("fire_explosion_small", at)
 		Pool.burst(BURST, CFrame.new(at + UP * radius * 0.5), ORANGE, radius * 0.7, 1)
 		Pool.burst(LICK, CFrame.new(at), ORANGE, radius * 0.4, Quality.count(4))
 		Pool.burst(SHOCK, CFrame.new(at), YELLOW, radius * 1.6, 1)
@@ -678,6 +694,7 @@ signatures["Fire.InfernoPillar"] = {
 		local at = Space.ground(fx.point)
 		local radius = PILLAR_RADIUS
 		local seconds = math.clamp(fx.windup, 0.15, 3)
+		Sfx.play("rumble", at, { duration = seconds + 0.3 })
 		Pool.burst(Kits.shared.rim, CFrame.new(at), color, radius, 1, seconds)
 		Pool.burst(SEAL, CFrame.new(at + Vector3.new(0, 0.05, 0)), ORANGE, radius, 1, seconds)
 		Pool.burst(Kits.shared.inward, CFrame.new(at), ORANGE, radius, 2, seconds)
@@ -712,6 +729,10 @@ signatures["Fire.InfernoPillar"] = {
 			Feel.impactFrame()
 		end
 		rumble(at, 1.4, 45)
+		Sfx.play("fire_explosion_big", at)
+		Sfx.play("bass_boom", at)
+		Sfx.play("shockwave", at)
+		task.delay(0.35, Sfx.play, "rock_debris", at)
 		Pool.flash(at + UP * 4, ORANGE, 24)
 		-- the column: a white-hot core in an orange shell, both shooting up from the ground, and a twister round them
 		Shapes.play("column", {
@@ -798,10 +819,14 @@ signatures["Fire.EmberMantle"] = {
 			{ spec = EMBER, rate = 8, scale = 1 },
 			{ spec = SMOKE_RISE, rate = 1.5, scale = 1.2 },
 		}
+		local crackle = Sfx.loop("crackle_loop", part)
+		task.delay(4, crackle.stop, crackle) -- the aura lasts 4 s (Area.luau)
 		if not fresh then
 			return layers
 		end
 		local at = part.Position
+		Sfx.play("fire_ignite", at)
+		Sfx.play("shockwave", at, { volume = 0.7 })
 		Pool.burst(BURST, CFrame.new(at + UP * 2), ORANGE, 2.5, 1)
 		Pool.burst(SHOCK, CFrame.new(Space.ground(at)), YELLOW, radius * 1.2, 1)
 		Shapes.play("dome", {
