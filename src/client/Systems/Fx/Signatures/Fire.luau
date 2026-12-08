@@ -38,7 +38,7 @@ local FIELD_LIFE = Frames.byId.Field.life
 local PILLAR_RADIUS = Frames.byId.Burst.radius
 local RUN = 4.5 -- Blazing Step's sprint (the server's Movement PARAMS run); the Cast tell does not carry it
 local GROW = 1.2 -- seconds of holding to full size (the server's GROW_TIME in Ranged.ChargeBolt, Area.ChargeLob)
-local FIELD_RANGE = Frames.byId.Field.range
+local LOB_RANGE = 30 -- Ember Bolt lobbed lands at most this far (the server's LOB_RANGE in Ranged)
 
 local function spec(key: string, props: { [string]: any }): Kits.Spec
 	props.key = "Fire." .. key
@@ -511,8 +511,8 @@ local function growBall(
 		if ring and circle and root then
 			local pointer = pointerGround() or root.Position
 			local offset = (pointer - root.Position) * Vector3.new(1, 0, 1)
-			if offset.Magnitude > FIELD_RANGE then
-				pointer = root.Position + offset.Unit * FIELD_RANGE
+			if offset.Magnitude > LOB_RANGE then
+				pointer = root.Position + offset.Unit * LOB_RANGE
 			end
 			local radius = circle(grown)
 			local floor = Space.ground(pointer)
@@ -526,8 +526,52 @@ end
 
 local signatures: { [string]: Signature } = {}
 
--- Ember Bolt: a fireball grows in the hand (three steps, full at 1.2 s, throbbing after), then flies as a solid
--- ball of fire trailing smoke; it bursts where it lands, and a full one goes off in a big explosion.
+-- The lobbed fireball's landing: an explosion, a dome of fire and a torn-up crater.
+local function craterBlast(fx: any): boolean?
+	local radius = fx.radius
+	local at = Space.ground(fx.position)
+	Sfx.play("fire_explosion_big", at)
+	Sfx.play("bass_boom", at)
+	Sfx.play("ground_crack", at)
+	task.delay(0.3, Sfx.play, "rock_debris", at)
+	explode(at + UP, radius / 3, nil)
+	Shapes.play("dome", {
+		cframe = CFrame.new(at),
+		base = true,
+		from = Vector3.new(radius * 0.6, radius * 0.5, radius * 0.6),
+		to = Vector3.new(radius * 2.4, radius * 1.2, radius * 2.4),
+		color = ORANGE,
+		life = 0.4,
+		alpha = { 0.1, 1 },
+	})
+	Shapes.play("ring", {
+		cframe = CFrame.new(at),
+		base = true,
+		from = Vector3.new(radius, radius * 0.5, radius),
+		to = Vector3.new(radius * 3.2, 0.1, radius * 3.2),
+		color = YELLOW,
+		life = 0.35,
+		alpha = { 0, 1 },
+	})
+	Pool.burst(SHOCK, CFrame.new(at), YELLOW, radius * 2, 1)
+	Pool.burst(PILLAR_FLAME, CFrame.new(at), ORANGE, radius / 4, Quality.count(14))
+	local floor = Space.floor(fx.position)
+	if floor then
+		Debris.crater(floor, radius * 0.8, 12, FIELD_LIFE)
+		Debris.slabs(floor, radius * 0.9, 6, FIELD_LIFE)
+		Debris.fling(floor, 10, 40, radius * 0.12)
+		Debris.mark(floor, T.crack, radius * 2.2, FIELD_LIFE + 0.5, ORANGE, 0.1)
+	end
+	if Space.nearMe(at, 30) then
+		Feel.impactFrame()
+	end
+	rumble(at, 1, 45)
+	return true
+end
+
+-- Ember Bolt: a fireball grows in the hand (three steps, full at 1.2 s, throbbing after) while a faint circle shows
+-- where a lob would land. A click throws it straight and far as a solid ball of fire (a full one goes off in a big
+-- explosion); a right click lobs it close, where it smashes a burning crater.
 local SMALL_BALL, FULL_BALL = 0.9 * 1.6, 3.2 * 1.6 -- the server's bolt radius x 1.6 (Projectiles' fx size)
 
 signatures["Fire.EmberBolt"] = {
@@ -536,19 +580,27 @@ signatures["Fire.EmberBolt"] = {
 		if fx.recast == true then
 			return nil
 		end
-		growBall(fx, function(diameter)
-			local hand = Space.hand(caster, false)
-			local root = caster.PrimaryPart
-			if hand == nil or root == nil then
-				return nil
+		growBall(
+			fx,
+			function(diameter)
+				local hand = Space.hand(caster, false)
+				local root = caster.PrimaryPart
+				if hand == nil or root == nil then
+					return nil
+				end
+				return hand + root.CFrame.LookVector * (diameter / 2 + 0.3)
+			end,
+			SMALL_BALL,
+			FULL_BALL,
+			function(grown)
+				return 4 + 5 * grown -- the lob's crater (Ranged.lobFireball)
 			end
-			return hand + root.CFrame.LookVector * (diameter / 2 + 0.3)
-		end, SMALL_BALL, FULL_BALL)
+		)
 		return nil -- the generic pose and hand glow still play
 	end,
 	CastEnd = function(fx)
 		stopCharge(fx.caster)
-		Moves.play(fx.caster, MoveBook.release.throw, 0)
+		Moves.play(fx.caster, if fx.lob == true then MoveBook.release.hurl else MoveBook.release.throw, 0)
 		return nil
 	end,
 	Bolt = function(fx, _color, _kit, big)
@@ -587,8 +639,11 @@ signatures["Fire.EmberBolt"] = {
 			rumble(at, 0.25, 25)
 		end,
 	},
-	-- a full fireball's explosion: a dome of fire, a shockwave and a scorched crater
+	-- a full fireball's explosion: a dome of fire, a shockwave and a scorched crater (a lob: the crater)
 	Blast = function(fx, _color, _kit, _big)
+		if fx.lob == true then
+			return craterBlast(fx)
+		end
 		local at = fx.position
 		local radius = fx.radius
 		Sfx.play("fire_explosion_big", at)
@@ -624,6 +679,25 @@ signatures["Fire.EmberBolt"] = {
 		end
 		rumble(at, 0.9, 40)
 		return true
+	end,
+	-- the crater burns for its whole life (also when it streams in again)
+	entity = function(_twin, part, _color, kind, fresh)
+		if kind ~= "Field" then
+			return nil
+		end
+		local roar = Sfx.loop("flame_loop", part)
+		task.delay(FIELD_LIFE, roar.stop, roar)
+		local floor = if fresh then Space.floor(part.Position) else nil
+		if floor then
+			Debris.mark(floor, T.scorch, math.max(part.Size.Y, part.Size.Z) * 1.1, FIELD_LIFE + 1, nil, 0.2)
+		end
+		local layers: { Kits.Layer } = {
+			{ spec = GROUND_FLAME, rate = 16, scale = 1.1, at = "rim" },
+			{ spec = WALL_FLAME, rate = 6, scale = 0.6 },
+			{ spec = EMBER, rate = 8, scale = 1 },
+			{ spec = SMOKE_RISE, rate = 2, scale = 1.2 },
+		}
+		return layers
 	end,
 	Hit = fireHit,
 }
@@ -700,42 +774,28 @@ signatures["Fire.FlameSweep"] = {
 	Hit = fireHit,
 }
 
--- Cinder Field: a meteor grows over the caster's head (both hands up) while the circle on the ground shows where
--- it would land and how wide; thrown, it arcs down as a solid ball of fire and smashes a burning crater.
-local METEOR_SMALL, METEOR_FULL = 2, 7 -- the server's lob size (Area.ChargeLob)
-
-signatures["Fire.CinderField"] = {
+-- Cinder Rain: the caster thrusts both hands at the sky; meteors whistle down one after another onto the circle
+-- they steer (Interact Rain), each a solid ball of fire that bursts in a small blast and scorches the ground.
+signatures["Fire.CinderRain"] = {
 	Cast = function(fx, _color, _kit, _big)
 		local caster: Model = fx.caster
-		growBall(
-			fx,
-			function(diameter)
-				local head = caster:FindFirstChild("Head")
-				if head == nil or not head:IsA("BasePart") then
-					return nil
-				end
-				return head.Position + UP * (diameter / 2 + 1.6)
-			end,
-			METEOR_SMALL,
-			METEOR_FULL,
-			function(grown)
-				return 4 + 5 * grown -- the server's crater radius
-			end
-		)
-		return nil
-	end,
-	CastEnd = function(fx)
-		stopCharge(fx.caster)
-		Moves.play(fx.caster, MoveBook.release.hurl, 0)
+		local head = caster:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			local windup = math.clamp(fx.windup, 0.15, 1)
+			task.delay(windup, function()
+				Sfx.play("fire_whoosh", head.Position)
+				Pool.burst(PILLAR_FLAME, CFrame.new(head.Position + UP * 2), ORANGE, 0.6, Quality.count(8))
+				Pool.flash(head.Position + UP * 6, ORANGE, 20)
+			end)
+		end
 		return nil
 	end,
 	Bolt = function(fx, _color, _kit, _big)
-		Sfx.play("fireball_launch", fx.origin, { pitch = 0.8 })
-		Sfx.play("fire_whoosh", fx.origin)
+		Sfx.play("fireball_launch", fx.origin, { pitch = 0.7, volume = 0.45 })
 		return nil
 	end,
 	bolt = {
-		trailWidth = 0.5,
+		trailWidth = 0.6,
 		core = FLAME_BALL,
 		orb = SMOKE_TRAIL,
 		head = HOT,
@@ -743,64 +803,19 @@ signatures["Fire.CinderField"] = {
 		impact = function() end, -- the server's Blast draws the landing
 	},
 	Blast = function(fx, _color, _kit, _big)
-		local radius = fx.radius
 		local at = Space.ground(fx.position)
-		Sfx.play("fire_explosion_big", at)
-		Sfx.play("bass_boom", at)
-		Sfx.play("ground_crack", at)
-		task.delay(0.3, Sfx.play, "rock_debris", at)
-		explode(at + UP, radius / 3, nil)
-		Shapes.play("dome", {
-			cframe = CFrame.new(at),
-			base = true,
-			from = Vector3.new(radius * 0.6, radius * 0.5, radius * 0.6),
-			to = Vector3.new(radius * 2.4, radius * 1.2, radius * 2.4),
-			color = ORANGE,
-			life = 0.4,
-			alpha = { 0.1, 1 },
-		})
-		Shapes.play("ring", {
-			cframe = CFrame.new(at),
-			base = true,
-			from = Vector3.new(radius, radius * 0.5, radius),
-			to = Vector3.new(radius * 3.2, 0.1, radius * 3.2),
-			color = YELLOW,
-			life = 0.35,
-			alpha = { 0, 1 },
-		})
-		Pool.burst(SHOCK, CFrame.new(at), YELLOW, radius * 2, 1)
-		Pool.burst(PILLAR_FLAME, CFrame.new(at), ORANGE, radius / 4, Quality.count(14))
+		Sfx.play("fire_explosion_small", at, { volume = 0.8 })
+		explode(at + UP * 0.5, fx.radius / 2.5, nil)
+		Pool.burst(SHOCK, CFrame.new(at), YELLOW, fx.radius * 1.6, 1)
 		local floor = Space.floor(fx.position)
 		if floor then
-			Debris.crater(floor, radius * 0.8, 12, FIELD_LIFE)
-			Debris.slabs(floor, radius * 0.9, 6, FIELD_LIFE)
-			Debris.fling(floor, 10, 40, radius * 0.12)
-			Debris.mark(floor, T.crack, radius * 2.2, FIELD_LIFE + 0.5, ORANGE, 0.1)
+			Debris.mark(floor, T.scorch, fx.radius * 2, 5, nil, 0.15)
+			if Quality.extras() then
+				Debris.fling(floor, 3, 30, 0.3)
+			end
 		end
-		if Space.nearMe(at, 30) then
-			Feel.impactFrame()
-		end
-		rumble(at, 1, 45)
+		rumble(at, 0.3, 30)
 		return true
-	end,
-	-- the crater burns for its whole life (also when it streams in again)
-	entity = function(_twin, part, _color, kind, fresh)
-		if kind ~= "Field" then
-			return nil
-		end
-		local roar = Sfx.loop("flame_loop", part)
-		task.delay(FIELD_LIFE, roar.stop, roar)
-		local floor = if fresh then Space.floor(part.Position) else nil
-		if floor then
-			Debris.mark(floor, T.scorch, math.max(part.Size.Y, part.Size.Z) * 1.1, FIELD_LIFE + 1, nil, 0.2)
-		end
-		local layers: { Kits.Layer } = {
-			{ spec = GROUND_FLAME, rate = 16, scale = 1.1, at = "rim" },
-			{ spec = WALL_FLAME, rate = 6, scale = 0.6 },
-			{ spec = EMBER, rate = 8, scale = 1 },
-			{ spec = SMOKE_RISE, rate = 2, scale = 1.2 },
-		}
-		return layers
 	end,
 	Hit = fireHit,
 }

@@ -45,6 +45,7 @@ export type ModelState = {
 	heldUntil: number, -- grabbed (Hold): cannot act until then
 	liftedBy: Player?, -- who last launched this model (chase follow-up), and until when they can chase it (os.clock)
 	chaseUntil: number,
+	aim: Vector3?, -- the pointer this player streams while a steered technique runs (Combat.Aim; Cinder Rain)
 }
 
 export type Hit = {

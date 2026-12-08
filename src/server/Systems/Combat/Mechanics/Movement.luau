@@ -43,7 +43,7 @@ local PARAMS: { [string]: { [string]: number } } = {
 	["Lightning.Flashstep"] = { distance = 8, time = 0.15 },
 	["Metal.MagnetAnchor"] = { dragRadius = 6, drag = 5, pullSpeed = 45 },
 	["Beast.PredatorLeap"] = { time = 0.5, height = 6, huntedRange = 1.5, land = 0.85, radius = 4 },
-	["Wind.Skystride"] = {
+	["Wind.SkyStrike"] = {
 		up = 55, -- studs straight up
 		time = 0.4,
 		hover = 3.2, -- seconds aiming from above (the client dives by itself at the end)
@@ -477,7 +477,7 @@ function handlers.Jump(cast, character, root, aim, context)
 	return true
 end
 
--- Skystride: launch up and forward, lifting enemies touched. Lightfall: float up, then crash down at the aim.
+-- Sky Strike: launch up and forward, lifting enemies touched. Lightfall: float up, then crash down at the aim.
 function handlers.Air(cast, character, root, aim, context)
 	local p = PARAMS[cast.technique.id]
 	if p == nil then
@@ -515,7 +515,7 @@ function handlers.Air(cast, character, root, aim, context)
 end
 
 --[[
-	Skystride: shoot straight up (what stands there is lifted) and hang in the sky with a bird's-eye view; the
+	Sky Strike: shoot straight up (what stands there is lifted) and hang in the sky with a bird's-eye view; the
 	caster's client shows a circle on the ground (Fx SkyAim) and the recast dive-bombs it: a slam that launches
 	what it hits, which the chase can follow.
 ]]
@@ -555,7 +555,7 @@ function handlers.SkyDrop(cast, character, root, aim, context)
 				domain = cast.domain,
 			})
 			for _, enemy in ReactionEngine.enemiesNear(landing, p.radius, nil) do
-				Hit.apply(cast, enemy, p.coefScale) -- Skystride's options lift: the slam launches them
+				Hit.apply(cast, enemy, p.coefScale) -- Sky Strike's options lift: the slam launches them
 			end
 		end)
 		return true

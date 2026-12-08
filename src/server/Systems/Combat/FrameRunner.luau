@@ -27,6 +27,7 @@ local FrameRunner = {}
 export type Context = {
 	phase: "Fire" | "Start" | "Release" | "Recast",
 	hold: number,
+	lob: boolean?, -- a Hold let go with a right click: thrown close in an arc instead of straight
 	recast: { expires: number, step: number, data: { [string]: any } }?,
 	openRecast: (data: { [string]: any }?) -> (),
 	closeRecast: () -> (),

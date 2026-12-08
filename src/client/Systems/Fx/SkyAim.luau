@@ -1,13 +1,15 @@
 --!strict
 --[[
-	Skystride's aim from the sky, on the caster's own screen only. While the caster hangs in the air the camera
-	eases up into a bird's-eye view over them and a circle on the ground follows the mouse (on touch: the last
-	finger, else the screen centre), clamped to the dive's reach. Pressing the technique again, or clicking, dives at
+	Sky Strike's aim from the sky, on the caster's own screen only. While the caster hangs in the air the camera
+	eases up into a straight-down view over them; the strike zone (how far the dive reaches) lies on the ground as
+	a pale disc, and the circle follows the mouse (on touch: the last finger, else the screen centre), held inside
+	the zone. Pressing the technique again, or clicking, dives at
 	the circle (Hud sends the recast through SkyAim.fire); at the end of the hover it dives by itself.
-	The default camera keeps running underneath, so the view eases back to where the player left it.
+	The camera is taken over (Scriptable) for the aim: the default camera reads its own last angle each frame, so
+	leaving it running would keep the view pointing down afterwards. The player's view (relative to their body) is
+	saved at the start and handed back exactly when the view has eased back.
 ]]
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -17,10 +19,9 @@ local Space = require(script.Parent.Space)
 
 local SkyAim = {}
 
-local BLEND = 0.3 -- seconds to ease into the view, and back out after the dive
-local HEIGHT = 30 -- studs above the caster
-local BACK = 12 -- studs behind, so the view is tilted a little, not straight down
-local AHEAD = 10 -- the view looks this far ahead of the caster on the ground
+local BLEND = 0.3 -- seconds to ease into the view, and back out after the dive (also with Reduced Motion: the
+-- view is how the ability is aimed)
+local HEIGHT = 35 -- studs above the caster, looking straight down: the whole strike zone fits on screen
 local FOV = 70
 
 type Aim = {
@@ -33,6 +34,10 @@ type Aim = {
 	ends: number,
 	fired: number?, -- when the dive was sent (the view then eases back)
 	point: Vector3,
+	floor: number, -- the ground height under the caster when they took off
+	zone: Part,
+	home: CFrame, -- the player's camera at the start, relative to the caster's position (rotation kept)
+	fov: number,
 	parts: { Part },
 }
 
@@ -73,6 +78,20 @@ function SkyAim.aim(technique: string, root: BasePart, rise: number, seconds: nu
 	line.Color = Color3.fromRGB(235, 250, 255)
 	line.Transparency = 0.6
 	table.insert(parts, line)
+	local home = if camera then camera.CFrame - root.Position else CFrame.new(0, 8, 14)
+	local fov = if camera then camera.FieldOfView else FOV
+	if camera then
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
+	local ground = Space.ground(root.Position)
+	local zone = Pool.part("SkyAimZone")
+	zone.Shape = Enum.PartType.Cylinder
+	zone.Material = Enum.Material.Neon
+	zone.Color = Color3.fromRGB(150, 220, 255)
+	zone.Transparency = 0.86
+	zone.Size = Vector3.new(0.1, reach * 2, reach * 2)
+	zone.CFrame = CFrame.new(ground + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	table.insert(parts, zone)
 	local now = os.clock()
 	aim = {
 		technique = technique,
@@ -83,7 +102,11 @@ function SkyAim.aim(technique: string, root: BasePart, rise: number, seconds: nu
 		started = now,
 		ends = now + rise + seconds - 0.1,
 		fired = nil,
-		point = Space.ground(root.Position),
+		point = ground,
+		floor = ground.Y,
+		zone = zone,
+		home = home,
+		fov = fov,
 		parts = parts,
 	}
 end
@@ -119,23 +142,38 @@ function SkyAim.stop()
 		for _, part in current.parts do
 			part:Destroy()
 		end
+		local camera = workspace.CurrentCamera
+		if camera and camera.CameraType == Enum.CameraType.Scriptable then
+			-- hand the player's own view back exactly as it was
+			camera.CFrame = current.home + current.root.Position
+			camera.FieldOfView = current.fov
+			camera.CameraType = Enum.CameraType.Custom
+		end
 	end
 end
 
--- Where the pointer meets the ground, clamped to the reach round the caster.
+-- Where the pointer points on the ground, held inside the strike zone. The pointer's ray is met with the ground's
+-- height first (so a pointer off the zone, at the sky or past the edge, still gives a point on its edge), then
+-- the real ground is found straight below that point from the caster's height.
 local function pointer(current: Aim, camera: Camera): Vector3
 	local screen = if UserInputService.MouseEnabled
 		then UserInputService:GetMouseLocation()
 		else touchAt or camera.ViewportSize / 2
 	local ray = camera:ViewportPointToRay(screen.X, screen.Y)
-	params.FilterDescendantsInstances = { Players.LocalPlayer.Character :: Instance, camera, Pool.folder() }
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 400, params)
-	local at = if hit then hit.Position else current.root.Position
-	local offset = (at - current.root.Position) * Vector3.new(1, 0, 1)
-	if offset.Magnitude > current.reach then
-		at = current.root.Position + offset.Unit * current.reach
+	local root = current.root.Position
+	local flat = Vector3.new(root.X, current.floor, root.Z)
+	local at = flat
+	if ray.Direction.Y < -0.05 then
+		at = ray.Origin + ray.Direction * ((current.floor - ray.Origin.Y) / ray.Direction.Y)
 	end
-	return Space.ground(at)
+	local offset = (at - flat) * Vector3.new(1, 0, 1)
+	if offset.Magnitude > current.reach then
+		offset = offset.Unit * current.reach
+	end
+	params.FilterDescendantsInstances = { Players.LocalPlayer.Character :: Instance, camera, Pool.folder() }
+	local column = Vector3.new(root.X + offset.X, root.Y, root.Z + offset.Z)
+	local hit = workspace:Raycast(column, Vector3.new(0, -(root.Y - current.floor + 60), 0), params)
+	return if hit then hit.Position else Vector3.new(column.X, current.floor, column.Z)
 end
 
 local function step()
@@ -167,14 +205,12 @@ local function step()
 			return
 		end
 	end
-	if GuiService.ReducedMotionEnabled then
-		weight *= 0.5 -- a calmer, partial lift of the view
-	end
 	weight = weight * weight * (3 - 2 * weight)
-	local eye = root.Position + Vector3.new(0, HEIGHT, 0) - current.look * BACK
-	local target = root.Position + current.look * AHEAD - Vector3.new(0, 40, 0)
-	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, target), weight)
-	camera.FieldOfView = camera.FieldOfView + (FOV - camera.FieldOfView) * weight
+	-- straight down, the caster's forward at the top of the screen, eased from and back to the player's own view
+	local eye = root.Position + Vector3.new(0, HEIGHT, 0)
+	local home = current.home + root.Position
+	camera.CFrame = home:Lerp(CFrame.lookAt(eye, eye - Vector3.new(0, 10, 0), current.look), weight)
+	camera.FieldOfView = current.fov + (FOV - current.fov) * weight
 	if current.fired then
 		return
 	end
@@ -182,9 +218,13 @@ local function step()
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	current.point = pointer(current, camera)
 	local throb = 1 + 0.06 * math.sin(now * 10)
+	current.zone.CFrame = CFrame.new(Vector3.new(root.Position.X, current.floor + 0.1, root.Position.Z))
+		* CFrame.Angles(0, 0, math.pi / 2)
 	for _, part in current.parts do
 		local share = part:GetAttribute("Share")
-		if type(share) == "number" then
+		if part == current.zone then
+			continue
+		elseif type(share) == "number" then
 			local size = current.radius * 2 * share * throb
 			part.Size = Vector3.new(0.12, size, size)
 			part.CFrame = CFrame.new(current.point + Vector3.new(0, 0.15 + share * 0.05, 0))
