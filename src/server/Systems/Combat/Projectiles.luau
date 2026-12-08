@@ -363,7 +363,7 @@ function Projectiles.lob(
 		direction = offset.Unit,
 		speed = offset.Magnitude / duration,
 		range = offset.Magnitude,
-		size = 1.6,
+		size = style.size or 1.6,
 		color = color,
 		domain = style.domain,
 		technique = style.technique,

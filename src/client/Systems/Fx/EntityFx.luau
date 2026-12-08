@@ -335,24 +335,30 @@ local function dress(part: Instance)
 		entry.rig = { model = model, root = root, born = bornAt, placed = os.clock(), scale = scale }
 		local ground = Space.ground(part.Position)
 		root.CFrame = CFrame.new(ground + Vector3.new(0, -2, 0)) * part.CFrame.Rotation
-		if workspace:GetServerTimeNow() - bornAt < FRESH then
-			-- the ground tears open in a ring of torn slabs, a grave-glow rises, and it claws its way out
-			Moves.play(model, MoveBook.emerge, 0)
-			Sfx.play("ground_crack", ground)
-			Sfx.play("rumble", ground, { duration = EMERGE })
-			Sfx.play("bass_boom", ground)
-			Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground), Color3.fromRGB(120, 110, 95), 1.8, 10)
-			Pool.burst(Kits.shared.ring, CFrame.new(ground), color, 6, 1)
-			Pool.burst(Kits.shared.column, CFrame.new(ground), color, 1.6, 6, EMERGE)
-			Pool.burst(Kits.shared.inward, CFrame.new(ground), color, 4, 2, EMERGE * 0.7)
-			Pool.flash(ground + Vector3.new(0, 2, 0), color, 14)
-			local floor = Space.floor(part.Position)
-			if floor then
-				Debris.crater(floor, 3.2, 10, EMERGE + 2.5)
-				Debris.slabs(floor, 5, 6, EMERGE + 2.5)
-				Debris.fling(floor, 8, 35, 0.6)
-				Debris.mark(floor, T.crack, 10, EMERGE + 5, color, 0.05)
-			end
+		local wait = bornAt - workspace:GetServerTimeNow() -- a pack climbs out one after another (Born ahead)
+		if wait > -FRESH then
+			task.delay(math.max(wait, 0), function()
+				if model.Parent == nil then
+					return
+				end
+				-- the ground tears open in a ring of torn slabs, a grave-glow rises, and it claws its way out
+				Moves.play(model, MoveBook.emerge, 0)
+				Sfx.play("ground_crack", ground)
+				Sfx.play("rumble", ground, { duration = EMERGE })
+				Sfx.play("bass_boom", ground)
+				Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground), Color3.fromRGB(120, 110, 95), 1.8, 10)
+				Pool.burst(Kits.shared.ring, CFrame.new(ground), color, 6, 1)
+				Pool.burst(Kits.shared.column, CFrame.new(ground), color, 1.6, 6, EMERGE)
+				Pool.burst(Kits.shared.inward, CFrame.new(ground), color, 4, 2, EMERGE * 0.7)
+				Pool.flash(ground + Vector3.new(0, 2, 0), color, 14)
+				local floor = Space.floor(part.Position)
+				if floor then
+					Debris.crater(floor, 3.2, 10, EMERGE + 2.5)
+					Debris.slabs(floor, 5, 6, EMERGE + 2.5)
+					Debris.fling(floor, 8, 35, 0.6)
+					Debris.mark(floor, T.crack, 10, EMERGE + 5, color, 0.05)
+				end
+			end)
 		end
 	elseif kind == "Summon" then
 		entry.figure = Figures.build(figureKind(part, domain), color, part.Size.Y / 2.4, twin)

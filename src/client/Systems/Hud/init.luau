@@ -193,6 +193,10 @@ local function aim(useMouse: boolean): (Instance?, Vector3)
 end
 
 local function aimPoint(useMouse: boolean): Vector3
+	local sky = Fx.SkyAim.point()
+	if sky then
+		return sky -- Skystride: the circle on the ground is the aim
+	end
 	local _, point = aim(useMouse)
 	return point
 end
@@ -259,6 +263,19 @@ local function cast(slot: number, useMouse: boolean)
 		refreshHint()
 	end
 	Net.fireServer("Combat.Cast", slot, aimPoint(useMouse))
+	if view.technique ~= "" and view.technique == Fx.SkyAim.technique() then
+		Fx.SkyAim.dived() -- that press was the dive
+	end
+end
+
+-- The slot holding a technique, if equipped.
+local function slotOf(technique: string): number?
+	for slot, view in slots do
+		if view.technique == technique then
+			return slot
+		end
+	end
+	return nil
 end
 
 -- The end of a hold (key or button up). Only Hold techniques listen for it.
@@ -272,10 +289,16 @@ local function release(slot: number, useMouse: boolean)
 end
 
 local function basic(useMouse: boolean)
+	local sky = Fx.SkyAim.technique()
+	local skySlot = if sky then slotOf(sky) else nil
+	if skySlot then
+		cast(skySlot, useMouse) -- aiming from the sky: a click dives
+		return
+	end
 	Net.fireServer("Combat.Basic", aimPoint(useMouse))
 end
 
-local move: (direction: any, distance: any, duration: any, steer: any) -> ()
+local move: (direction: any, distance: any, duration: any, steer: any, stop: any) -> ()
 local current: Attachment? = nil -- the move running now (a new one replaces it)
 local predicted: Attachment? = nil -- the dodge this client started itself (Combat.Halt stops it)
 local DODGE_LOCKOUT = 0.6 -- same as the server's; a press inside it is not predicted
@@ -302,7 +325,8 @@ end
 -- moves in 3D (launches, floats, dives). With `steer` true the move follows the player's movement input each
 -- frame; with `steer` false it is a precise move that brakes at its end (not after an upward launch), so the
 -- character stops where the server meant. Without `steer` (dodge) the character keeps its momentum, as before.
-function move(direction: any, distance: any, duration: any, steer: any)
+-- `stop` true brakes at the end whatever the direction (the chase stops dead at its target in the air).
+function move(direction: any, distance: any, duration: any, steer: any, stop: any)
 	if typeof(direction) ~= "Vector3" or type(distance) ~= "number" or type(duration) ~= "number" then
 		return
 	end
@@ -346,9 +370,10 @@ function move(direction: any, distance: any, duration: any, steer: any)
 		if stillMine then
 			current = nil
 		end
-		if stillMine and steer == false and direction.Y <= 0.01 and root:IsA("BasePart") and root.Parent then
+		local brake = stop == true or (steer == false and direction.Y <= 0.01)
+		if stillMine and brake and root:IsA("BasePart") and root.Parent then
 			-- a dive (pointing down) lands dead still, so the body does not bounce or trip on the impact
-			local keepFall = if direction.Y < -0.3 then 0 else root.AssemblyLinearVelocity.Y
+			local keepFall = if direction.Y < -0.3 or stop == true then 0 else root.AssemblyLinearVelocity.Y
 			root.AssemblyLinearVelocity = Vector3.new(0, keepFall, 0)
 		end
 		attachment:Destroy() -- takes the LinearVelocity with it; harmless if the character is already gone
@@ -883,6 +908,12 @@ function Hud.start()
 		end
 	end)
 	Net.onClient("Combat.Move", move)
+	Fx.SkyAim.fire = function(technique: string)
+		local slot = slotOf(technique)
+		if slot then
+			cast(slot, true)
+		end
+	end
 	Net.onClient("Combat.Halt", function()
 		-- the server refused a dodge: stop the dodge this client predicted, never a glide, dive or dash
 		local dodging = predicted

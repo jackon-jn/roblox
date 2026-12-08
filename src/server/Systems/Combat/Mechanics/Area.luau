@@ -1,6 +1,6 @@
 --!strict
 -- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
--- (Zone, DrawLine, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
+-- (Zone, ChargeLob, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
 -- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
 -- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
 
@@ -31,7 +31,7 @@ local TRAP = Frames.byId.Trap
 -- Per-technique numbers (studs, seconds, coefficients of Power). A missing key uses the mechanic's default.
 local PARAMS: { [string]: { [string]: any } } = {
 	-- Pillar: `delay` after the 0.8 s windup (0.9 s tell in total)
-	["Fire.InfernoPillar"] = { lift = true },
+	["Fire.InfernoPillar"] = { lift = true, launch = 150 }, -- launch: studs/s up (about 57 studs high)
 	["Light.Dawnfall"] = { reveal = true },
 	-- Implode: pull for `delay`, then pop
 	["Poison.PlagueBloom"] = { pull = 3, spreadFrom = "Toxin" },
@@ -186,6 +186,9 @@ handlers.Pillar = function(cast, character, _root, aim, context)
 		for _, enemy in inside do
 			if p.lift then
 				Status.apply(enemy, "Lifted", cast.player, nil, true)
+			end
+			if p.launch then
+				Status.launch(enemy, cast.player, p.launch)
 			end
 			if p.reveal then
 				Core.reveal(enemy, cast.player)
@@ -488,43 +491,36 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 	return true
 end
 
--- A burning line on the ground, `cframe` at its middle with its X axis along it, `length` studs long.
-local function hazardLine(cast: Cast, cframe: CFrame, length: number, kit: any)
-	local life = FIELD.life
-	local size = Vector3.new(length, 1, 3)
-	local color = Domains.byId[cast.domain].color
-	local part = Entities.makePart(Enum.PartType.Block, size, cframe, color, 0.4)
-	local line = Entities.spawn("Field", cast.player, part, life, cast.domain, size.X / 2)
-	part:SetAttribute("EntityKind", "HazardLine")
-	part:SetAttribute("Technique", cast.technique.id)
-	local period = 0.5
-	line.act = every(period, true, function()
-		local parts = workspace:GetPartBoundsInBox(cframe, Vector3.new(size.X, 7, size.Z), kit.overlap)
-		local tick = Entities.tickCast(cast, cast.coef / life * period, "Direct")
-		for _, enemy in kit.enemiesInParts(parts) do
-			Hit.apply(tick, enemy)
-		end
-	end)
-end
+local HORDE_SLOTS = 0.375 -- 5 x 0.375 = 1.875 summon slots (exact in binary, so the cap of 2 keeps all five)
+local GROW_TIME = 1.2 -- Cinder Field: seconds of holding to reach full size (the client grows the meteor in step)
 
-local DRAW_MIN, DRAW_MAX = 6, 18
-local drawStarts: { [Player]: Vector3 } = setmetatable({}, { __mode = "k" }) :: any
-
--- Cinder Field: the press marks where the line starts; the release (the dragged aim) is where it ends.
-handlers.DrawLine = function(cast, character, root, aim, context)
-	local kit = context.kit
-	if context.phase == "Start" then
-		drawStarts[cast.player] = aim
-		return true
+--[[
+	Cinder Field: a meteor grows over the caster's head while the key is held; the release hurls it at the aim.
+	Where it lands it bursts, and the bigger it grew, the wider the burning crater it leaves.
+]]
+handlers.ChargeLob = function(cast, _character, root, aim, context)
+	if context.phase ~= "Release" then
+		return true -- growing: the client draws the meteor and the landing circle from the Cast tell
 	end
-	local from = drawStarts[cast.player] or kit.groundBelow(root.Position + kit.flatLook(root, aim) * 4, character)
-	drawStarts[cast.player] = nil
-	local along = (aim - from) * Vector3.new(1, 0, 1)
-	local direction = if along.Magnitude > 0.5 then along.Unit else kit.flatLook(root, aim):Cross(Vector3.yAxis)
-	local length = math.clamp(along.Magnitude, DRAW_MIN, DRAW_MAX)
-	local middle = from + direction * length / 2
-	local cframe = CFrame.fromMatrix(middle + Vector3.new(0, 0.5, 0), direction, Vector3.yAxis)
-	hazardLine(cast, cframe, length, kit)
+	local maxHold = Mechanics.byId.ChargeLob.maxHold or GROW_TIME
+	local grown = math.clamp(context.hold * maxHold / GROW_TIME, 0, 1)
+	local radius = 4 + 5 * grown
+	local flight = 0.5 + 0.3 * grown
+	local color = Domains.byId[cast.domain].color
+	fx(cast, "Telegraph", { position = aim, radius = radius, duration = flight })
+	local style = { domain = cast.domain, technique = cast.technique.id, size = 2 + 5 * grown }
+	Projectiles.lob(root.Position + Vector3.new(0, 5, 0), aim, flight, color, style, function(position)
+		if cast.player.Parent == nil then
+			return
+		end
+		fx(cast, "Blast", { position = position, radius = radius })
+		for _, enemy in enemies(position, radius) do
+			Hit.apply(cast, enemy, 0.6 + 0.6 * grown)
+		end
+		local burning = table.clone(cast)
+		burning.coef = cast.coef * 0.5
+		Entities.field(burning, position, radius, FIELD.life * (0.6 + 0.4 * grown))
+	end)
 	return true
 end
 
@@ -688,6 +684,36 @@ local function summon(cast: Cast, _character: Model, _root: BasePart, aim: Vecto
 end
 
 handlers.Minion = summon
+
+local HORDE = 5
+local HORDE_STAGGER = 0.18 -- seconds between two skeletons climbing out
+
+-- Raise Skeleton: a pack climbs out of the ground in an arc round the aim, one after another; a press while any
+-- of them lives sends them all (Entities.command). Five small fighters share the summon slots one would use.
+handlers.Horde = function(cast, character, root, aim, context)
+	if context.phase == "Recast" then
+		if not Entities.command(cast.player, aim, cast.technique.id) then
+			context.closeRecast()
+		end
+		return true
+	end
+	local look = context.kit.flatLook(root, aim)
+	for index = 1, HORDE do
+		local angle = (index - (HORDE + 1) / 2) * 0.55
+		local at = aim + CFrame.Angles(0, angle, 0):VectorToWorldSpace(-look) * 3.5
+		local entity = Entities.summon(
+			cast,
+			context.kit.groundBelow(at + Vector3.new(0, 4, 0), character),
+			"Melee",
+			HORDE_SLOTS,
+			SUMMON.life,
+			(index - 1) * HORDE_STAGGER
+		)
+		entity.flank = index * (2 * math.pi / HORDE)
+	end
+	context.openRecast()
+	return true
+end
 handlers.Turret = summon
 handlers.Healer = summon
 handlers.Decoy = summon

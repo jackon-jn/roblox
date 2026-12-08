@@ -72,12 +72,14 @@ local PERFECT_BONUS = 0.25
 local CANCEL_COST = 15 -- extra stamina for a dodge that cancels a cast's windup or recovery
 local STRING_RESET = 1.0 -- seconds without a basic attack before the string starts over
 local STRING_RECOVERY = { 0.3, 0.3, 0.35, 0.75 }
-local CHASE_RANGE = 40
+local CHASE_RANGE = 75 -- Inferno Pillar throws enemies about 57 studs up
 local CHASE_REACH = 9 -- at the grab, the chaser (as the server sees them) must be this close to the target
 local CHASE_LAG = 0.4 -- how long the server waits for the chaser's flight to reach it
-local CHASE_TIME = 0.18 -- flight to the target
-local CHASE_HANG = 0.12 -- the grab at the top
-local SLAM_TIME = 0.22 -- the dive
+local CHASE_SPEED = 160 -- studs/s flying up to the target (0.18-0.4 s)
+local CHASE_HANG = 0.3 -- the grab at the top: the chaser hoists the body over their head (MoveBook.chase)
+local THROW_SPEED = 160 -- studs/s the body is thrown down at
+local DROP_AFTER = 0.15 -- the chaser follows the throw down this long after it
+local SLAM_TIME = 0.35 -- the chaser's own drop to the ground
 local CONSTRUCT_FRAMES = { Field = true, Wall = true, Trap = true, Summon = true } -- Arcane Pure cooldown bonus
 
 local runtimes: { [Player]: Runtime } = {}
@@ -272,7 +274,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	end
 	local mechanic = Mechanics.byId[technique.mechanic]
 	local frame = Frames.byId[technique.frame]
-	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
+	local range = if technique.frame == "Bolt" then 300 else math.max(mechanic.range or frame.range, 1)
 	if technique.options.teleport then
 		range *= 1 + Core.mod(player, "moveRange") -- Space Attuned: teleports reach further
 	end
@@ -462,10 +464,13 @@ end
 local function chaseTarget(player: Player, root: BasePart): Model?
 	local best, bestDistance = nil, CHASE_RANGE
 	local now = os.clock()
-	for _, enemy in Entities.enemiesIn(root.Position, CHASE_RANGE) do
-		local state = Core.states[enemy]
+	-- every enemy in the folder, by real distance: a launched body is high above the ground (enemiesIn only sees
+	-- bodies standing on it)
+	for _, model in Core.enemyFolder:GetChildren() do
+		local enemy = model :: Model
+		local state = if model:IsA("Model") and Core.alive(enemy) then Core.states[enemy] else nil
 		local enemyRoot = Core.root(enemy)
-		if state and enemyRoot and state.liftedBy == player and now - state.liftedAt <= Status.CHASE_WINDOW then
+		if state and enemyRoot and state.liftedBy == player and now <= state.chaseUntil then
 			local distance = (enemyRoot.Position - root.Position).Magnitude
 			if distance < bestDistance and not Hold.isHeld(enemy) then
 				best, bestDistance = enemy, distance
@@ -479,27 +484,49 @@ local slamParams = RaycastParams.new()
 slamParams.FilterType = Enum.RaycastFilterType.Exclude
 
 --[[
-	The chase: fly up to a launched enemy, grab it at the top, dive and slam it into the ground.
+	The chase: fly up to a launched enemy, grab it, hoist it over the head and throw it down into the ground, then
+	drop after it. The client plays the same timeline (MoveBook.chase, Interact Chase) from `flight`.
 ]]
 local function chase(player: Player, character: Model, root: BasePart, target: Model)
 	local state = runtime(player)
 	local targetRoot = Core.root(target) :: BasePart
-	state.castLock = os.clock() + CHASE_TIME + CHASE_HANG + SLAM_TIME + 0.35
+	local offset = targetRoot.Position + Vector3.new(0, 1.5, 0) - root.Position
+	local flight = math.clamp(offset.Magnitude / CHASE_SPEED, 0.18, 0.4)
+	state.castLock = os.clock() + flight + CHASE_HANG + DROP_AFTER + SLAM_TIME + 0.35
 	state.basicReady = state.castLock
 	state.chasingUntil = state.castLock
 	state.basicStep = 0
 	local color = if Domains.byId[state.lastDomain] then Domains.byId[state.lastDomain].color else Color3.new(1, 1, 1)
 	Core.state(target).liftedBy = nil -- one chase per launch
-	local offset = targetRoot.Position + Vector3.new(0, 1.5, 0) - root.Position
-	Core.state(character).dodgeUntil = os.clock() + CHASE_TIME -- untouchable while flying in
-	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), CHASE_TIME)
-	Core.fx({ kind = "Chase", caster = character, target = target, color = color, domain = state.lastDomain })
+	Core.state(character).dodgeUntil = os.clock() + flight -- untouchable while flying in
+	-- the launched body hangs where it is while the chaser flies up (the anime freeze), so the grab meets it
+	targetRoot.AssemblyLinearVelocity = Vector3.zero
+	targetRoot.AssemblyAngularVelocity = Vector3.zero
+	targetRoot.Anchored = true
+	local function unfreeze()
+		if targetRoot.Parent and targetRoot.Anchored then
+			targetRoot.Anchored = false
+		end
+	end
+	task.delay(flight + CHASE_LAG + 0.1, unfreeze) -- never left hanging, whatever happens below
+	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), flight, false, true)
+	Core.fx({
+		kind = "Chase",
+		caster = character,
+		target = target,
+		flight = flight,
+		hang = CHASE_HANG,
+		color = color,
+		domain = state.lastDomain,
+	})
 	local function stillThere(): boolean
 		return player.Character == character and Core.alive(character)
 	end
-	task.delay(CHASE_TIME, function()
+	task.delay(flight, function()
+		-- hang in the air while grabbing and hoisting (sent now: the chaser's client ends its flight about now)
+		Net.fire("Combat.Move", player, Vector3.yAxis, 0.01, CHASE_HANG + DROP_AFTER + 0.1, false)
 		-- the server sees the chaser's own flight late: wait (briefly) until it is in reach of the target. A
-		-- chaser that never gets there (blocked, or the client did not move) gets no grab and no slam.
+		-- chaser that never gets there (blocked, or the client did not move) gets no grab and no throw.
 		local deadline = os.clock() + CHASE_LAG
 		local function gap(): number
 			local start, there = Core.root(character), Core.root(target)
@@ -508,29 +535,54 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 		while gap() > CHASE_REACH and os.clock() < deadline and stillThere() and Core.alive(target) do
 			task.wait()
 		end
+		unfreeze()
 		if not (stillThere() and Core.alive(target)) or gap() > CHASE_REACH then
 			state.chasingUntil = 0
 			return
 		end
-		local handle = Hold.grab(character, target, CHASE_HANG + SLAM_TIME + 0.1, Vector3.new(0, -1.5, -2.5))
+		local handle = Hold.grab(character, target, CHASE_HANG + 0.2, Vector3.new(0, -1.5, -2.5))
 		Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
+		task.delay(CHASE_HANG * 0.35, function()
+			if handle and not handle.ended then
+				handle.grip.Position = Vector3.new(0, 4.5, 0.5) -- overhead, both arms up
+			end
+		end)
 		task.wait(CHASE_HANG)
 		local here = Core.root(character)
-		if here == nil or not stillThere() then
+		local body = Core.root(target)
+		if here == nil or body == nil or not stillThere() then
 			if handle then
 				Hold.release(handle, nil)
 			end
 			return
 		end
 		slamParams.FilterDescendantsInstances = { character, target, Core.entityFolder, Core.enemyFolder }
-		local ground = workspace:Raycast(here.Position, Vector3.new(0, -80, 0), slamParams)
-		local landing = if ground then ground.Position else here.Position - Vector3.new(0, 10, 0)
-		local drop = math.max(here.Position.Y - landing.Y - 3, 0)
-		Net.fire("Combat.Move", player, Vector3.new(0, -1, 0), drop, SLAM_TIME)
-		task.wait(SLAM_TIME)
+		local look = here.CFrame.LookVector * Vector3.new(1, 0, 1)
+		look = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
+		local ground = workspace:Raycast(body.Position + look * 4, Vector3.new(0, -120, 0), slamParams)
+		local landing = if ground then ground.Position else body.Position - Vector3.new(0, 10, 0)
+		local fall = math.max(body.Position.Y - landing.Y, 0)
+		local throwTime = math.clamp(fall / THROW_SPEED, 0.05, 0.75)
 		if handle then
-			Hold.release(handle, Vector3.new(0, -40, 0))
+			-- thrown down and a little forward, so the body lands in front of where the chaser comes down
+			Hold.release(handle, look * (4 / throwTime) + Vector3.new(0, -THROW_SPEED, 0))
 		end
+		Core.fx({ kind = "Throw", caster = character, target = target, color = color, domain = state.lastDomain })
+		task.delay(DROP_AFTER, function()
+			local now = Core.root(character)
+			if now and stillThere() then
+				local below = workspace:Raycast(now.Position, Vector3.new(0, -120, 0), slamParams)
+				local floor = if below then below.Position.Y else now.Position.Y - 10
+				Net.fire(
+					"Combat.Move",
+					player,
+					Vector3.new(0, -1, 0),
+					math.max(now.Position.Y - floor - 3, 0),
+					SLAM_TIME
+				)
+			end
+		end)
+		task.wait(throwTime)
 		if not stillThere() then
 			return
 		end
@@ -541,7 +593,6 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 			position = landing,
 			color = color,
 			domain = state.lastDomain,
-			cine = "slam",
 		})
 		if Core.alive(target) then
 			Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK * 2 })

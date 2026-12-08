@@ -1,13 +1,13 @@
 --!strict
--- The interactive layer of combat on screen: the chase after a launch (fly up, grab, dive, slam), the perfect-press
--- cue and its flash, the dodge that cancels a cast, the basic string's wall slam, and the chase prompt over a
--- launched enemy. Fx kinds Chase, Slam, Perfect, Cancel, WallSlam (from Combat.Fx) and the Combat.Chase cue.
+-- The interactive layer of combat on screen: the chase after a launch (fly up, grab, hoist, throw down), the
+-- perfect-press cue and its flash, the dodge that cancels a cast, the basic string's wall slam, Skystride's launch
+-- and aim from the sky, summons acting, and the chase prompt over a launched enemy. Fx kinds Chase, Throw, Slam,
+-- Perfect, Cancel, WallSlam, SkyAim, SummonStrike, SummonCommand (from Combat.Fx) and the Combat.Chase cue.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Cine = require(script.Parent.Cine)
 local Debris = require(script.Parent.Debris)
 local EntityFx = require(script.Parent.EntityFx)
 local Feel = require(script.Parent.Feel)
@@ -19,6 +19,7 @@ local Pool = require(script.Parent.Pool)
 local Quality = require(script.Parent.Quality)
 local Sfx = require(script.Parent.Sfx)
 local Shapes = require(script.Parent.Shapes)
+local SkyAim = require(script.Parent.SkyAim)
 local Space = require(script.Parent.Space)
 local T = require(script.Parent.Textures)
 
@@ -27,7 +28,6 @@ local Interact = {}
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 local UP = Vector3.yAxis
-local CHASE_SHOT = 0.95 -- the local chaser's camera: fly in, grab, dive, land
 local SLAM_RADIUS = 9
 
 local function mine(model: any): boolean
@@ -45,14 +45,16 @@ end
 local handlers: { [string]: (fx: any, color: Color3) -> () } = {}
 local hidePrompt: () -> () = function() end
 
--- The chase: the chaser streaks up at the launched target, leaving speed lines and an afterimage.
+-- The chase: the chaser streaks up at the launched target (for `flight` seconds), grabs it with a flash and a
+-- freeze of both bodies, and hoists it over their head; the Throw follows.
 function handlers.Chase(fx, color)
 	local caster, target = fx.caster, fx.target
 	local root, targetRoot = rootOf(caster), rootOf(target)
 	if root == nil then
 		return
 	end
-	Moves.play(caster, MoveBook.chase, 0)
+	local flight = if type(fx.flight) == "number" then math.clamp(fx.flight, 0.1, 0.6) else 0.18
+	Moves.play(caster, MoveBook.chase, flight)
 	Sfx.play("whoosh_heavy", root.Position)
 	local toward = if targetRoot then (targetRoot.Position - root.Position) else UP
 	local unit = if toward.Magnitude > 0.1 then toward.Unit else UP
@@ -67,57 +69,107 @@ function handlers.Chase(fx, color)
 		life = 0.25,
 		alpha = { 0, 1 },
 	})
-	if targetRoot then
-		task.delay(0.18, function()
+	local streak = Pool.stream(Kits.shared.ghost, CFrame.new(root.Position), WHITE, 1, 30)
+	task.delay(flight, function()
+		if streak then
+			Pool.finish(streak)
+		end
+		if targetRoot then
 			-- the grab at the top: a flash on the victim and a short freeze of both bodies
-			Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), WHITE, 2, 2)
-			Feel.hitstop({ caster, target }, 0.09)
+			Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), WHITE, 2.2, 2)
+			Pool.burst(Kits.shared.ring, CFrame.new(targetRoot.Position), color, 5, 1)
+			Feel.hitstop({ caster, target }, 0.1)
 			Sfx.play("hit_heavy", targetRoot.Position)
 			Moves.play(target, MoveBook.reactions.launch, 0)
+		end
+	end)
+	if streak then
+		task.spawn(function()
+			local ends = os.clock() + flight
+			while os.clock() < ends and root.Parent do
+				streak.attachment.WorldPosition = root.Position
+				task.wait()
+			end
 		end)
 	end
 	if mine(caster) then
 		hidePrompt()
-		Cine.play("slam", root, CHASE_SHOT)
 	end
 end
 
--- Skystride's flight: a cyclone kicks off the ground, then wind streams off the body while it glides.
-function handlers.Glide(fx, color)
+-- The throw: the body is hurled down out of the chaser's hands, trailing speed lines, spinning.
+function handlers.Throw(fx, color)
+	local targetRoot = rootOf(fx.target)
+	if targetRoot == nil then
+		return
+	end
+	Sfx.play("whoosh_heavy", targetRoot.Position, { pitch = 0.8 })
+	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, 1.6, 1)
+	Moves.play(fx.target, MoveBook.reactions.launch, 0)
+	local lines = Pool.stream(Kits.shared.lines, Space.facing(targetRoot.Position, UP), color, 1.4, 40)
+	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(targetRoot.Position), WHITE, 1.2, 30)
+	local ends = os.clock() + 0.8
+	local connection: RBXScriptConnection
+	connection = RunService.Heartbeat:Connect(function()
+		local done = os.clock() > ends or targetRoot.Parent == nil or targetRoot.AssemblyLinearVelocity.Y > -5
+		for _, unit in { lines, ghost } do
+			if unit then
+				if done then
+					Pool.finish(unit)
+				else
+					unit.attachment.WorldPosition = targetRoot.Position
+				end
+			end
+		end
+		if done then
+			connection:Disconnect()
+		end
+	end)
+end
+
+-- Skystride: a cyclone kicks the caster straight up, wind streams off the body while they hang in the sky, and
+-- on the caster's own screen the bird's-eye aim starts (SkyAim).
+function handlers.SkyAim(fx, color)
 	local caster = fx.caster
 	local root = rootOf(caster)
-	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.2, 3) else 1.5
+	local rise = if type(fx.rise) == "number" then math.clamp(fx.rise, 0.1, 1) else 0.4
+	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.2, 5) else 3
 	if root == nil then
 		return
 	end
-	Moves.play(caster, MoveBook.glide, 0)
+	Moves.play(caster, MoveBook.skyLaunch, rise)
 	local at = Space.ground(root.Position)
 	Sfx.play("whoosh_heavy", at)
+	Sfx.play("dash_whoosh", root)
 	Shapes.play("twister", {
 		cframe = CFrame.new(at),
 		base = true,
-		from = Vector3.new(3, 2, 3),
-		to = Vector3.new(7, 14, 7),
+		from = Vector3.new(3, 4, 3),
+		to = Vector3.new(6, 40, 6),
 		color = color,
-		life = 0.45,
-		spin = 900,
+		life = 0.5,
+		spin = 1100,
 		alpha = { 0.1, 0.3, 1 },
 	})
 	Shapes.play("ring", {
 		cframe = CFrame.new(at),
 		base = true,
 		from = Vector3.new(3, 0.8, 3),
-		to = Vector3.new(16, 0.1, 16),
+		to = Vector3.new(20, 0.1, 20),
 		color = WHITE,
-		life = 0.35,
+		life = 0.4,
 		alpha = { 0, 1 },
 	})
-	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), WHITE, 1.2, 6)
+	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), WHITE, 1.4, 8)
+	local floor = Space.floor(root.Position)
+	if floor then
+		Debris.mark(floor, T.crack, 6, 2, color, 0.2)
+	end
 	local streams = {
 		Pool.stream(Kits.shared.lines, CFrame.new(root.Position), color, 1.2, 26),
 		Pool.stream(Kits.shared.ghost, CFrame.new(root.Position), WHITE, 1.1, 22),
 	}
-	local ends = os.clock() + seconds
+	local ends = os.clock() + rise + seconds
 	local connection: RBXScriptConnection
 	connection = RunService.Heartbeat:Connect(function()
 		local done = os.clock() > ends or root.Parent == nil
@@ -134,6 +186,11 @@ function handlers.Glide(fx, color)
 			connection:Disconnect()
 		end
 	end)
+	if mine(caster) and type(fx.technique) == "string" then
+		local reach = if type(fx.reach) == "number" then fx.reach else 55
+		local radius = if type(fx.radius) == "number" then fx.radius else 9
+		SkyAim.aim(fx.technique, root, rise, seconds, reach, radius)
+	end
 end
 
 -- A summon strikes: its body rakes (or grabs, after a command) and the hit flares on the target.
@@ -165,15 +222,6 @@ function handlers.SummonCommand(fx, color)
 	end
 	if typeof(fx.summon) == "Instance" and fx.summon:IsA("BasePart") then
 		Sfx.play("whoosh_heavy", fx.summon.Position)
-	end
-end
-
--- A camera shot the server asks for on the caster's own screen (Fuse Run's detonation).
-function handlers.Cine(fx, _color)
-	local root = rootOf(fx.caster)
-	local shot = fx.shot
-	if root and mine(fx.caster) and (shot == "side" or shot == "push" or shot == "orbit" or shot == "slam") then
-		Cine.play(shot, root, if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.2, 2) else 0.8)
 	end
 end
 
@@ -325,6 +373,7 @@ function Interact.handle(fx: any): boolean
 		return false
 	end
 	local needsCaster = fx.kind ~= "WallSlam"
+		and fx.kind ~= "Throw"
 		and fx.kind ~= "Slam"
 		and fx.kind ~= "SummonStrike"
 		and fx.kind ~= "SummonCommand"

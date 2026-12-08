@@ -1,0 +1,219 @@
+--!strict
+--[[
+	Skystride's aim from the sky, on the caster's own screen only. While the caster hangs in the air the camera
+	eases up into a bird's-eye view over them and a circle on the ground follows the mouse (on touch: the last
+	finger, else the screen centre), clamped to the dive's reach. Pressing the technique again, or clicking, dives at
+	the circle (Hud sends the recast through SkyAim.fire); at the end of the hover it dives by itself.
+	The default camera keeps running underneath, so the view eases back to where the player left it.
+]]
+
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Pool = require(script.Parent.Pool)
+local Space = require(script.Parent.Space)
+
+local SkyAim = {}
+
+local BLEND = 0.3 -- seconds to ease into the view, and back out after the dive
+local HEIGHT = 30 -- studs above the caster
+local BACK = 12 -- studs behind, so the view is tilted a little, not straight down
+local AHEAD = 10 -- the view looks this far ahead of the caster on the ground
+local FOV = 70
+
+type Aim = {
+	technique: string,
+	root: BasePart,
+	look: Vector3,
+	reach: number,
+	radius: number,
+	started: number,
+	ends: number,
+	fired: number?, -- when the dive was sent (the view then eases back)
+	point: Vector3,
+	parts: { Part },
+}
+
+local aim: Aim? = nil
+local touchAt: Vector2? = nil
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Exclude
+
+-- Sends the recast for `technique` (set by Hud, which knows the slot).
+SkyAim.fire = nil :: ((technique: string) -> ())?
+
+--[[
+	Starts the aim for the local caster: after `rise` seconds of launch, `seconds` of hover. `reach`: how far (flat)
+	the dive can land; `radius`: the slam's size (the circle's).
+]]
+function SkyAim.aim(technique: string, root: BasePart, rise: number, seconds: number, reach: number, radius: number)
+	SkyAim.stop()
+	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	local camera = workspace.CurrentCamera
+	if camera then
+		local cameraFlat = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+		if cameraFlat.Magnitude > 0.1 then
+			flat = cameraFlat -- keep the player's own heading: up on the screen stays forward
+		end
+	end
+	local parts = {}
+	for index, size in { 1, 0.18 } do
+		local disc = Pool.part(if index == 1 then "SkyAimRing" else "SkyAimDot")
+		disc.Shape = Enum.PartType.Cylinder
+		disc.Material = Enum.Material.Neon
+		disc.Color = if index == 1 then Color3.fromRGB(235, 250, 255) else Color3.fromRGB(255, 255, 255)
+		disc.Transparency = if index == 1 then 0.55 else 0.1
+		disc:SetAttribute("Share", size)
+		table.insert(parts, disc)
+	end
+	local line = Pool.part("SkyAimLine")
+	line.Material = Enum.Material.Neon
+	line.Color = Color3.fromRGB(235, 250, 255)
+	line.Transparency = 0.6
+	table.insert(parts, line)
+	local now = os.clock()
+	aim = {
+		technique = technique,
+		root = root,
+		look = if flat.Magnitude > 0.1 then flat.Unit else Vector3.zAxis,
+		reach = reach,
+		radius = radius,
+		started = now,
+		ends = now + rise + seconds - 0.1,
+		fired = nil,
+		point = Space.ground(root.Position),
+		parts = parts,
+	}
+end
+
+-- The technique being aimed, while the circle is up.
+function SkyAim.technique(): string?
+	local current = aim
+	return if current and current.fired == nil then current.technique else nil
+end
+
+-- Where the circle is, while it is up (Hud sends this as the recast's aim).
+function SkyAim.point(): Vector3?
+	local current = aim
+	return if current and current.fired == nil then current.point else nil
+end
+
+-- The dive was sent: the circle goes, the view eases back.
+function SkyAim.dived()
+	local current = aim
+	if current and current.fired == nil then
+		current.fired = os.clock()
+		for _, part in current.parts do
+			part:Destroy()
+		end
+		current.parts = {}
+	end
+end
+
+function SkyAim.stop()
+	local current = aim
+	aim = nil
+	if current then
+		for _, part in current.parts do
+			part:Destroy()
+		end
+	end
+end
+
+-- Where the pointer meets the ground, clamped to the reach round the caster.
+local function pointer(current: Aim, camera: Camera): Vector3
+	local screen = if UserInputService.MouseEnabled
+		then UserInputService:GetMouseLocation()
+		else touchAt or camera.ViewportSize / 2
+	local ray = camera:ViewportPointToRay(screen.X, screen.Y)
+	params.FilterDescendantsInstances = { Players.LocalPlayer.Character :: Instance, camera, Pool.folder() }
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 400, params)
+	local at = if hit then hit.Position else current.root.Position
+	local offset = (at - current.root.Position) * Vector3.new(1, 0, 1)
+	if offset.Magnitude > current.reach then
+		at = current.root.Position + offset.Unit * current.reach
+	end
+	return Space.ground(at)
+end
+
+local function step()
+	local current = aim
+	local camera = workspace.CurrentCamera
+	if current == nil or camera == nil then
+		return
+	end
+	local now = os.clock()
+	local root = current.root
+	if root.Parent == nil then
+		SkyAim.stop()
+		return
+	end
+	if current.fired == nil and now >= current.ends then
+		-- the hover is over: dive at the circle as it is
+		local fire = SkyAim.fire
+		if fire then
+			fire(current.technique)
+		end
+		SkyAim.dived()
+	end
+	-- the view: in over BLEND, held while aiming, out over BLEND after the dive
+	local weight = math.min((now - current.started) / BLEND, 1)
+	if current.fired then
+		weight = math.min(weight, 1 - (now - current.fired) / BLEND)
+		if weight <= 0 then
+			SkyAim.stop()
+			return
+		end
+	end
+	if GuiService.ReducedMotionEnabled then
+		weight *= 0.5 -- a calmer, partial lift of the view
+	end
+	weight = weight * weight * (3 - 2 * weight)
+	local eye = root.Position + Vector3.new(0, HEIGHT, 0) - current.look * BACK
+	local target = root.Position + current.look * AHEAD - Vector3.new(0, 40, 0)
+	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, target), weight)
+	camera.FieldOfView = camera.FieldOfView + (FOV - camera.FieldOfView) * weight
+	if current.fired then
+		return
+	end
+	-- the mouse is free while aiming (Shift Lock would pin it to the centre)
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	current.point = pointer(current, camera)
+	local throb = 1 + 0.06 * math.sin(now * 10)
+	for _, part in current.parts do
+		local share = part:GetAttribute("Share")
+		if type(share) == "number" then
+			local size = current.radius * 2 * share * throb
+			part.Size = Vector3.new(0.12, size, size)
+			part.CFrame = CFrame.new(current.point + Vector3.new(0, 0.15 + share * 0.05, 0))
+				* CFrame.Angles(0, 0, math.pi / 2)
+		else
+			-- a faint line from the caster down to the circle: where the dive will go
+			local from = root.Position
+			local length = (current.point - from).Magnitude
+			part.Size = Vector3.new(0.15, 0.15, length)
+			part.CFrame = CFrame.lookAt(from:Lerp(current.point, 0.5), current.point)
+		end
+	end
+end
+
+function SkyAim.start()
+	-- after the default camera and Feel's shake (Camera + 2), so the aim view is what the player sees
+	RunService:BindToRenderStep("FxSkyAim", Enum.RenderPriority.Camera.Value + 3, step)
+	UserInputService.TouchStarted:Connect(function(input, processed)
+		if processed then
+			return -- a tap on a button (the technique's own) is not an aim
+		end
+		touchAt = Vector2.new(input.Position.X, input.Position.Y)
+	end)
+	UserInputService.TouchMoved:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		touchAt = Vector2.new(input.Position.X, input.Position.Y)
+	end)
+end
+
+return SkyAim

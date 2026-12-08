@@ -61,25 +61,66 @@ local LIFT_SPEED = 65 -- about 11 studs up, 0.65 s in the air: time for the laun
 local CHASE_WINDOW = 1.2
 
 -- Launches a target into a tumble and opens the launcher's chase window (Combat.Chase tells their HUD).
-local function liftTarget(target: Model, owner: Player?)
+local GRAVITY = 196.2
+
+-- A high launch would outlast FallingDown (the humanoid stands up by itself in mid-air): the body goes limp
+-- (Physics, which never ends by itself) and is stood up here once it is back on the ground.
+local function getUpOnLanding(target: Model, root: BasePart, humanoid: Humanoid)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { target }
+	local started = os.clock()
+	task.spawn(function()
+		while os.clock() - started < 4 do
+			task.wait(0.1)
+			if root.Parent == nil or humanoid.Health <= 0 then
+				return
+			end
+			local state = Core.state(target)
+			local held = state.heldUntil > os.clock() -- a chase grab owns the body now (Hold stands it up)
+			local ground = workspace:Raycast(root.Position, Vector3.new(0, -4, 0), params)
+			if not held and os.clock() - started > 0.3 and ground and root.AssemblyLinearVelocity.Y > -2 then
+				break
+			end
+		end
+		if root.Parent and humanoid.Health > 0 and Core.state(target).heldUntil <= os.clock() then
+			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+	end)
+end
+
+local function liftTarget(target: Model, owner: Player?, speed: number?)
 	local root = Core.root(target)
 	local humanoid = Core.humanoid(target)
 	if root == nil or humanoid == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) then
 		return
 	end
-	humanoid:ChangeState(Enum.HumanoidStateType.FallingDown) -- tumbles, gets up by itself on landing
+	local up = speed or LIFT_SPEED
+	if up > LIFT_SPEED then
+		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+		getUpOnLanding(target, root, humanoid)
+	else
+		humanoid:ChangeState(Enum.HumanoidStateType.FallingDown) -- tumbles, gets up by itself on landing
+	end
 	root.AssemblyLinearVelocity =
-		Vector3.new(root.AssemblyLinearVelocity.X * 0.3, LIFT_SPEED, root.AssemblyLinearVelocity.Z * 0.3)
+		Vector3.new(root.AssemblyLinearVelocity.X * 0.3, up, root.AssemblyLinearVelocity.Z * 0.3)
 	root.AssemblyAngularVelocity = root.CFrame.RightVector * (if math.random() < 0.5 then -6 else 6)
+	-- the chase can start until the body is well on its way down
+	local window = math.max(CHASE_WINDOW, 1.6 * up / GRAVITY)
 	local state = Core.state(target)
 	state.liftedBy = owner
-	state.liftedAt = os.clock()
+	state.chaseUntil = os.clock() + window
 	if owner then
-		Net.fire("Combat.Chase", owner, target, CHASE_WINDOW)
+		Net.fire("Combat.Chase", owner, target, window)
 	end
 end
 
-Status.CHASE_WINDOW = CHASE_WINDOW
+--[[
+	Blasts an enemy straight up at `speed` studs/s (Inferno Pillar: about 57 studs high); its launcher can chase.
+]]
+function Status.launch(target: Model, owner: Player?, speed: number)
+	liftTarget(target, owner, speed)
+end
 
 --[[
 	Applies a domain status. A new application refreshes the timer (8 s maximum) and adds a stack where allowed.

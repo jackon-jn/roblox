@@ -67,6 +67,7 @@ export type Entity = {
 	goal: Vector3?, -- summon: a point its owner sent it to
 	rushUntil: number?, -- summon: sprinting to a commanded target until then
 	commandedAt: number?, -- summon: when its owner last commanded it (commands have a cooldown)
+	flank: number?, -- summon in a pack: the side (radians) it takes round a target, so the pack surrounds it
 	projectiles: string?, -- wall: what an enemy projectile does on it ("Reflect" or "Absorb")
 	absorbLeft: number,
 	removed: boolean, -- set by remove(): the update loop skips the rest of a tick for an entity that removed itself
@@ -359,8 +360,19 @@ function Entities.wall(cast: Hit.Cast, position: Vector3, facing: Vector3, healt
 	return entity
 end
 
-function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots: number, life: number): Entity
-	local size = if slots > 1 then 3.5 else 2.4
+--[[
+	A summon at `position`. `slots` below 1 makes a small pack fighter (smaller body, weaker). `delay` seconds
+	before it starts climbing out of the ground (a pack comes out one after another).
+]]
+function Entities.summon(
+	cast: Hit.Cast,
+	position: Vector3,
+	kind: string,
+	slots: number,
+	life: number,
+	delay: number?
+): Entity
+	local size = if slots > 1 then 3.5 elseif slots < 1 then 1.9 else 2.4
 	local part = makePart(
 		if kind == "Melee" then Enum.PartType.Block else Enum.PartType.Ball,
 		Vector3.new(size, size, size),
@@ -376,12 +388,17 @@ function Entities.summon(cast: Hit.Cast, position: Vector3, kind: string, slots:
 	entity.cast = cast
 	entity.slots = slots
 	entity.summon = kind
+	local late = delay or 0
+	if late > 0 then
+		part:SetAttribute("Born", workspace:GetServerTimeNow() + late) -- the client starts the climb out then
+	end
 	if kind == "Melee" then
-		entity.wakeAt = os.clock() + EMERGE
-		entity.nextAttack = os.clock() + EMERGE + 0.2
+		entity.wakeAt = os.clock() + late + EMERGE
+		entity.nextAttack = os.clock() + late + EMERGE + 0.2
 	end
 	part:SetAttribute("Summon", kind) -- the client Fx picks the summon's look from this
 	entity.health = Frames.byId.Summon.magnitude
+		* math.min(slots, 1)
 		* Core.power(cast.player)
 		* (1 + Core.mod(cast.player, "entityHealth") + Core.mod(cast.player, "minionHealth"))
 	entity.maxHealth = entity.health
@@ -771,14 +788,22 @@ local function summonAct(entity: Entity, now: number)
 		local targetRoot = Core.root(target)
 		local speed = if entity.rushUntil and now < entity.rushUntil then RUSH_SPEED else MELEE_SPEED
 		local goal = if targetRoot then targetRoot.Position else entity.goal
+		local flank = entity.flank
+		if goal and flank then
+			-- a pack spreads round its target (or the commanded spot) instead of stacking on one side
+			goal += Vector3.new(math.cos(flank), 0, math.sin(flank)) * (if targetRoot then 3 else 2.5)
+		end
 		if goal then
 			local offset = (goal - position) * Vector3.new(1, 0, 1)
-			local stop = if targetRoot then 3.5 else 0.5
+			local stop = if targetRoot and not flank then 3.5 else 0.5
 			if offset.Magnitude > stop and offset.Magnitude > 0.05 then
 				local step = offset.Unit * math.min(offset.Magnitude - stop, speed * TICK)
 				entity.part.CFrame = CFrame.lookAlong(position + step, offset.Unit)
-			elseif targetRoot and offset.Magnitude > 0.05 then
-				entity.part.CFrame = CFrame.lookAlong(position, offset.Unit)
+			elseif targetRoot then
+				local face = (targetRoot.Position - position) * Vector3.new(1, 0, 1)
+				if face.Magnitude > 0.05 then
+					entity.part.CFrame = CFrame.lookAlong(position, face.Unit)
+				end
 			else
 				entity.goal = nil
 			end
@@ -800,7 +825,9 @@ local function summonAct(entity: Entity, now: number)
 			domain = entity.domain,
 			grab = rushed,
 		})
-		local magnitude = Frames.SUMMON_HIT * (if entity.slots > 1 then 1.6 else 1) * (if rushed then 1.5 else 1)
+		local magnitude = Frames.SUMMON_HIT
+			* (if entity.slots > 1 then 1.6 else math.max(entity.slots, 0.375))
+			* (if rushed then 1.5 else 1)
 		Hit.apply(tickCast(cast, magnitude, "Summon"), target, nil, empowerAt(entity.owner, position))
 		if rushed then
 			-- the commanded strike ends in a hold: the summon pins its target for the owner

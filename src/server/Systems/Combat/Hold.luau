@@ -1,9 +1,9 @@
 --!strict
--- Grabs, carries and throws. A held NPC is pinned to a grip point in front of its holder by constraints; a player
--- holder's client simulates it (network owner), so the victim moves in step with the holder's body on their
--- screen. The server always frees the victim when the hold ends, times out, or either side dies, takes ownership
--- back before a throw, and puts the victim back where it was grabbed if the holder's client moved it somewhere
--- impossible.
+-- Grabs, carries and throws. A held NPC is pinned to a grip point on its holder by constraints, simulated by the
+-- server (handing it to the holder's client let that client's copy of the humanoid fight the pin: the body flew
+-- off it). Holders stand still while they hold (the chase hovers), so the server's view lags nothing visible. The
+-- server always frees the victim when the hold ends, times out, or either side dies, and puts it back where it
+-- was grabbed if it ended up somewhere impossible.
 -- ponytail: NPC victims only. Players are never targets of player techniques yet (PvE); PvP worlds need the
 -- victim-client path from the plan (Combat.Hold message, victim aligns itself) before grabbing players.
 
@@ -19,6 +19,8 @@ local IMMUNE = 3 -- seconds after a release before the same body can be grabbed 
 local GET_UP = 0.5 -- seconds after a throw before a thrown body stands up again
 local MAX_DRIFT = 15 -- studs a held body may end up from its holder (server view) before it is put back
 local FALLEN = -200 -- below this height a held body is put back
+local CLEAR = 0.3 -- at most this long a thrown body passes through everything before it collides again
+local SEPARATE = 6 -- studs from the thrower at which it collides again
 
 export type Handle = {
 	holder: Model?,
@@ -78,17 +80,29 @@ function Hold.release(handle: Handle, velocity: Vector3?)
 	handle.pin:Destroy()
 	handle.grip:Destroy()
 	Core.state(handle.victim).heldUntil = 0
-	for part, group in handle.groups do
-		if part.Parent then
-			part.CollisionGroup = group
+	-- a thrown body still overlaps its thrower: it collides again only once clear of them (else the physics
+	-- pushes the two apart and the throw goes up instead of down)
+	local thrown = velocity ~= nil
+	task.spawn(function()
+		local started = os.clock()
+		local root = Core.root(handle.victim)
+		while thrown and root and os.clock() - started < CLEAR do
+			if (root.Position - handle.holderRoot.Position).Magnitude > SEPARATE then
+				break -- clear of the thrower: it may hit the ground now
+			end
+			task.wait()
 		end
-	end
+		for part, group in handle.groups do
+			if part.Parent and part.CollisionGroup == HELD then
+				part.CollisionGroup = group
+			end
+		end
+	end)
 	local root = Core.root(handle.victim)
 	local humanoid = Core.humanoid(handle.victim)
 	if root == nil or humanoid == nil then
 		return
 	end
-	setOwner(root, nil) -- the server throws it, not the holder's client
 	-- a holder's client that moved the body somewhere impossible: back to where it was grabbed
 	local drift = (root.Position - handle.holderRoot.Position).Magnitude
 	if root.Position.Y < FALLEN or (handle.holderRoot.Parent and drift > MAX_DRIFT) then
@@ -171,10 +185,7 @@ function Hold.grab(holder: Model?, victim: Model, seconds: number, offset: Vecto
 		links = {},
 	}
 	active[victim] = handle
-	local player = if holder then Players:GetPlayerFromCharacter(holder) else nil
-	if player then
-		setOwner(victimRoot, player)
-	end
+	setOwner(victimRoot, nil)
 	task.delay(duration, Hold.release, handle, nil)
 	table.insert(
 		handle.links,

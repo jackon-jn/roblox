@@ -43,8 +43,8 @@ export type ModelState = {
 	selfSlows: { [string]: { amount: number, expires: number } },
 	ambushUntil: number, -- Illusion Devoted: the next hit before this time is an ambush (stealth or decoy swap)
 	heldUntil: number, -- grabbed (Hold): cannot act until then
-	liftedBy: Player?, -- who last launched this model (chase follow-up), and when (os.clock)
-	liftedAt: number,
+	liftedBy: Player?, -- who last launched this model (chase follow-up), and until when they can chase it (os.clock)
+	chaseUntil: number,
 }
 
 export type Hit = {
@@ -205,7 +205,7 @@ function Core.state(model: Model): ModelState
 		ambushUntil = 0,
 		heldUntil = 0,
 		liftedBy = nil,
-		liftedAt = 0,
+		chaseUntil = 0,
 	}
 	Core.states[model] = created
 	model.Destroying:Once(function()

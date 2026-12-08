@@ -51,24 +51,24 @@ t(
 	"Fire.EmberBolt",
 	"Ember Bolt",
 	1,
-	"Volley",
-	"3 embers in a fan; all 3 hit at point-blank range.",
+	"ChargeBolt",
+	"Hold to grow a fireball; full size at 1.2 s, and you can keep it 2 s more. Flies far; a full one explodes.",
 	"Fire + Wet = Steam Veil (R01)."
 )
 t(
 	"Fire.FlameSweep",
 	"Flame Sweep",
 	1,
-	"Sweep",
-	"Short cone; leaves embers on the ground for 1.5 s.",
+	"Spin",
+	"A spinning kick that throws a ring of fire all around you; knocks enemies away and leaves embers.",
 	"Fire + Oilcoat = Flashover (R04)."
 )
 t(
 	"Fire.CinderField",
 	"Cinder Field",
 	2,
-	"DrawLine",
-	"Hold and drag to draw a wall of fire (6-18 studs); crossing it scorches.",
+	"ChargeLob",
+	"Hold to grow a meteor over your head; release to hurl it. The bigger it is, the wider the burning crater.",
 	"Wind spreads the zone (R05)."
 )
 t(
@@ -76,7 +76,7 @@ t(
 	"Blazing Step",
 	2,
 	"Fuse",
-	"Dash where you steer and lay a burning fuse; recast within 2 s to blow the whole line.",
+	"Burst into a 4.5 s fire sprint that lays a fuse where you run; recast to blow the whole line.",
 	"Nature vines ignite along the fuse (R06)."
 )
 t(
@@ -84,7 +84,7 @@ t(
 	"Inferno Pillar",
 	3,
 	"Pillar",
-	"0.9 s telegraph, then a pillar that launches enemies.",
+	"0.9 s telegraph, then a pillar that blasts enemies high into the sky; M1 to chase and throw them down.",
 	"Gravity gathers targets inside it.",
 	{ stagger = 30 }
 )
@@ -339,8 +339,8 @@ t(
 	"Wind.Skystride",
 	"Skystride",
 	3,
-	"Glide",
-	"Launch up and forward, glide where you steer; press again to dive and slam, launching what you hit.",
+	"SkyDrop",
+	"Shoot into the sky for a bird's-eye view, move the circle, press again (or click) to dive-bomb it.",
 	"Force knocks lifted targets down (R16).",
 	{ lift = true }
 )
@@ -691,7 +691,15 @@ t(
 	"Splits into 3 shards behind the first target.",
 	"Spirit triggers Wisp Release (R27)."
 )
-t("Undead.RaiseSkeleton", "Raise Skeleton", 1, "Minion", "As now.", "Rune reinforces it (R13).", { summon = "Melee" })
+t(
+	"Undead.RaiseSkeleton",
+	"Raise Skeleton",
+	1,
+	"Horde",
+	"5 skeletons claw out of the ground one after another; press again to send the pack at an enemy.",
+	"Rune reinforces it (R13).",
+	{ summon = "Melee" }
+)
 t(
 	"Undead.GraveRing",
 	"Grave Ring",
