@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Core = require(script.Parent.Core)
+local Net = require(ReplicatedStorage.Shared.Net)
 local StatusData = require(ReplicatedStorage.Shared.Abilities.Statuses)
 
 local Status = {}
@@ -56,13 +57,29 @@ function Status.consume(target: Model, id: string): Core.StatusRecord?
 	return record
 end
 
-local function liftTarget(target: Model)
+local LIFT_SPEED = 65 -- about 11 studs up, 0.65 s in the air: time for the launcher to chase
+local CHASE_WINDOW = 1.2
+
+-- Launches a target into a tumble and opens the launcher's chase window (Combat.Chase tells their HUD).
+local function liftTarget(target: Model, owner: Player?)
 	local root = Core.root(target)
-	if root == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) then
+	local humanoid = Core.humanoid(target)
+	if root == nil or humanoid == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) then
 		return
 	end
-	root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 30, root.AssemblyLinearVelocity.Z)
+	humanoid:ChangeState(Enum.HumanoidStateType.FallingDown) -- tumbles, gets up by itself on landing
+	root.AssemblyLinearVelocity =
+		Vector3.new(root.AssemblyLinearVelocity.X * 0.3, LIFT_SPEED, root.AssemblyLinearVelocity.Z * 0.3)
+	root.AssemblyAngularVelocity = root.CFrame.RightVector * (if math.random() < 0.5 then -6 else 6)
+	local state = Core.state(target)
+	state.liftedBy = owner
+	state.liftedAt = os.clock()
+	if owner then
+		Net.fire("Combat.Chase", owner, target, CHASE_WINDOW)
+	end
 end
+
+Status.CHASE_WINDOW = CHASE_WINDOW
 
 --[[
 	Applies a domain status. A new application refreshes the timer (8 s maximum) and adds a stack where allowed.
@@ -112,7 +129,7 @@ function Status.apply(target: Model, id: string, owner: Player?, durationBonus: 
 		Core.addStagger(target, data.stagger)
 	end
 	if data.kind == "Lift" then
-		liftTarget(target)
+		liftTarget(target, owner)
 	end
 	Status.sync(target)
 end

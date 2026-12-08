@@ -555,6 +555,15 @@ handlers.Aura = function(cast, character, root, _aim, context)
 	local start = kit.groundBelow(root.Position, character)
 	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, 4)
 	aura.part:SetAttribute("EntityKind", "Aura")
+	-- while it burns, the caster's basic string carries the domain (FrameRunner.basic)
+	local mark = os.clock()
+	character:SetAttribute("Mantle", cast.domain)
+	character:SetAttribute("MantleAt", mark)
+	task.delay(4, function()
+		if character:GetAttribute("MantleAt") == mark then
+			character:SetAttribute("Mantle", nil)
+		end
+	end)
 	aura.act = function(entity)
 		local current = Core.root(character)
 		if current then
