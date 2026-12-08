@@ -259,6 +259,65 @@ local function dodgeDirection(): Vector3
 end
 
 local TAP = 0.3 -- a Hold key let go sooner than this latches the charge instead of firing it
+-- What each mouse button does to a charge, shown by the cursor while charging (like an alt-fire prompt). A Hold
+-- technique not listed only has the left: let it go.
+local CLICK_HINTS: { [string]: { string } } = {
+	["Fire.EmberBolt"] = { "THROW", "LOB" },
+}
+
+type ClickHint = { gui: ScreenGui, root: Frame, right: Frame, leftText: TextLabel, rightText: TextLabel }
+
+-- A small mouse drawn in UI with one button lit (left or right), and what that button does next to it.
+local function mouseChip(parent: Instance, lit: "left" | "right", order: number): (Frame, TextLabel)
+	local chip = Theme.box(parent, { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38) })
+	chip.LayoutOrder = order
+	Theme.list(chip, Enum.FillDirection.Horizontal, 6).VerticalAlignment = Enum.VerticalAlignment.Center
+	local body = Theme.box(chip, {
+		Size = UDim2.fromOffset(26, 36),
+		BackgroundTransparency = 0.25,
+		BackgroundColor3 = Theme.color.ink,
+		ClipsDescendants = true,
+	})
+	Theme.corner(body, 12)
+	Theme.stroke(body, Theme.color.text, 1.5)
+	for _, side in { "left", "right" } do
+		local button = Theme.box(body, {
+			Position = UDim2.fromScale(if side == "left" then 0 else 0.5, 0),
+			Size = UDim2.fromScale(0.5, 0.45),
+			BackgroundTransparency = if side == lit then 0 else 1,
+			BackgroundColor3 = Theme.color.gold,
+		})
+		Theme.stroke(button, Theme.color.text, 1)
+	end
+	local text = Theme.label(chip, "", {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 36),
+		TextWrapped = false,
+		FontFace = Theme.font.bold,
+		TextSize = Theme.size.heading,
+		TextStrokeTransparency = 0.4,
+	})
+	return chip, text
+end
+
+local function buildClickHint(): ClickHint
+	local gui = Theme.screen("ChargeHint", 2)
+	gui.IgnoreGuiInset = true -- placed by the mouse position, which counts the top bar
+	gui.Enabled = false
+	-- a dark plate, so it reads over fire and sky
+	local root = Theme.box(gui, {
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 0.35,
+		BackgroundColor3 = Theme.color.ink,
+	})
+	Theme.corner(root, 8)
+	Theme.pad(root, 6)
+	Theme.list(root, Enum.FillDirection.Horizontal, 14)
+	local _, leftText = mouseChip(root, "left", 1)
+	local right, rightText = mouseChip(root, "right", 2)
+	return { gui = gui, root = root, right = right, leftText = leftText, rightText = rightText }
+end
 
 -- Lets go of a charging Hold technique: `lob` (right click) throws it close in an arc instead of straight.
 local function letGo(slot: number, useMouse: boolean, lob: boolean)
@@ -899,7 +958,21 @@ function Hud.start()
 	-- One loop reads the current character every frame, so nothing needs rebinding on respawn.
 	local shownHealth, shownShield = -1, -1
 	local primedAt = 0
+	local clickHint = if TOUCH then nil else buildClickHint()
 	RunService.RenderStepped:Connect(function()
+		if clickHint then
+			-- while a Hold technique charges: what each mouse button does, just by the cursor
+			local charging = chargingSlot()
+			clickHint.gui.Enabled = charging ~= nil
+			if charging then
+				local labels = CLICK_HINTS[slots[charging].technique] or { "RELEASE" }
+				clickHint.leftText.Text = labels[1]
+				clickHint.rightText.Text = labels[2] or ""
+				clickHint.right.Visible = labels[2] ~= nil
+				local mouse = UserInputService:GetMouseLocation()
+				clickHint.root.Position = UDim2.fromOffset(mouse.X + 28, mouse.Y + 24)
+			end
+		end
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		gui.Enabled = humanoid ~= nil
