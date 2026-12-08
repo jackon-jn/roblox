@@ -2,8 +2,9 @@
 -- Visual effects: draws Combat.Fx, Combat.Reaction and Combat.Popup, and status chips + stagger bars above
 -- characters and enemies. The frame of an effect gives its shape and the domain its material (Kits), so the
 -- 144 techniques look different by domain x frame. Everything is pooled local decoration under the camera
--- (Pool); nothing here affects gameplay. Private modules: Textures, Kits, Pool, Feel, Pose, EntityFx, Figures,
--- CharacterFx, ReactionFx.
+-- (Pool); nothing here affects gameplay. A technique with a signature (Signatures/<Domain>.luau) adds or replaces
+-- its own look. Private modules: Textures, Kits, Pool, Feel, Pose, EntityFx, Figures, CharacterFx, ReactionFx,
+-- Space, Shapes, Debris, Quality, Signatures.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -19,19 +20,23 @@ local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
 
 local CharacterFx = require(script.CharacterFx)
+local Debris = require(script.Debris)
 local EntityFx = require(script.EntityFx)
 local Feel = require(script.Feel)
 local Kits = require(script.Kits)
 local Pool = require(script.Pool)
 local Pose = require(script.Pose)
+local Quality = require(script.Quality)
 local ReactionFx = require(script.ReactionFx)
+local Shapes = require(script.Shapes)
+local Signatures = require(script.Signatures)
+local Space = require(script.Space)
 
 local Fx = {}
 
 local ENEMY_TAG = "Enemy"
 local MAX_POPUPS = 40
 local RANK_3_SCALE = 1.25 -- rank 3 techniques are drawn a little bigger
-local GROUND_LIFT = 0.15 -- flat ground effects sit just above the floor
 local HOLD_STAGES = 3 -- a held charge steps up this many times before it is full
 local FOLLOW_BEAT = 0.2 -- seconds between the rings of a mark that follows a model
 local CHANNEL_GAP = 0.45 -- a channelled beam lives this long after its last tick (ticks come every 0.2 s)
@@ -64,6 +69,7 @@ type Bolt = {
 	kit: Kits.Kit,
 	scale: number,
 	arc: number, -- peak height of a lob (0 = flies straight)
+	impact: ((at: Vector3, direction: Vector3, color: Color3, scale: number) -> ())?, -- a signature's own splash
 }
 type Cast = {
 	caster: Model,
@@ -119,51 +125,10 @@ local livePopups = 0
 
 -- Helpers -------------------------------------------------------------------------------------------------------
 
--- A CFrame at `position` whose up axis is `direction` (emitters send their particles along up).
-local function facing(position: Vector3, direction: Vector3): CFrame
-	local hint = if math.abs(direction.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
-	return CFrame.lookAlong(position, direction, hint) * CFrame.Angles(-math.pi / 2, 0, 0)
-end
-
-local groundParams = RaycastParams.new()
-groundParams.FilterType = Enum.RaycastFilterType.Exclude
-local groundFilterAt = 0
-
--- The floor under a point, so rings lie on the ground and not on a head or a field disc.
-local function ground(position: Vector3): Vector3
-	local now = os.clock()
-	if now - groundFilterAt > 0.5 then
-		groundFilterAt = now
-		local ignore: { Instance } = CollectionService:GetTagged(ENEMY_TAG)
-		table.insert(ignore, workspace.CurrentCamera)
-		table.insert(ignore, workspace:FindFirstChild("CombatEntities"))
-		for _, player in Players:GetPlayers() do
-			table.insert(ignore, player.Character)
-		end
-		groundParams.FilterDescendantsInstances = ignore
-	end
-	local result = workspace:Raycast(position + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0), groundParams)
-	return (if result then result.Position else position) + Vector3.new(0, GROUND_LIFT, 0)
-end
-
-local function handOf(caster: Model, twoHanded: boolean): Vector3?
-	local right = caster:FindFirstChild("RightHand")
-	local left = caster:FindFirstChild("LeftHand")
-	if right and right:IsA("BasePart") then
-		if twoHanded and left and left:IsA("BasePart") then
-			return (right.Position + left.Position) / 2
-		end
-		return right.Position
-	end
-	local root = caster.PrimaryPart
-	return if root then root.Position else nil
-end
-
-local function nearMe(position: Vector3, range: number): boolean
-	local character = Players.LocalPlayer.Character
-	local root = if character then character.PrimaryPart else nil
-	return root ~= nil and (root.Position - position).Magnitude <= range
-end
+local facing = Space.facing
+local ground = Space.ground
+local handOf = Space.hand
+local nearMe = Space.nearMe
 
 -- A lit outline on a body until `seconds` pass or endGlow. At most MAX_GLOWS at once; more are skipped.
 local function startGlow(model: Model, color: Color3, seconds: number, armor: boolean)
@@ -215,7 +180,9 @@ local function endBolt(id: any, impact: Vector3?)
 	if bolt.head then
 		Pool.finish(bolt.head)
 	end
-	if impact then
+	if impact and bolt.impact then
+		bolt.impact(impact, bolt.direction, bolt.color, bolt.scale)
+	elseif impact then
 		-- the splash flies back toward where the bolt came from
 		local at = facing(impact, -bolt.direction)
 		Pool.burst(bolt.kit.core, at, bolt.color, bolt.scale, 6)
@@ -275,12 +242,17 @@ function handlers.Bolt(fx, color, kit, big, _frame, technique)
 		bolt.orb = Pool.stream(Kits.shared.orb, back, color, size * 2.4)
 		bolt.trail = Pool.trail(fx.origin, color, size * 0.5 * TRAIL_WIDE, 0.5)
 	else
-		-- a coloured streak and glow with a small white-hot head; never thinner than 0.6 studs (a full Ice Needle)
+		-- a coloured streak and glow with a small white-hot head; never thinner than 0.6 studs (a full Ice Needle).
+		-- A technique's signature may swap any of the three for its own look.
+		local signature = if technique then Signatures.byTechnique[technique.id] else nil
+		local look = if signature then signature.bolt else nil
 		local width = math.max(size * 0.8, 0.6)
-		bolt.trail = Pool.trail(fx.origin, color, width * TRAIL_WIDE, if bolt.arc > 0 then 0.35 else 0.25)
-		bolt.core = Pool.stream(kit.core, back, color, scale, 30)
-		bolt.orb = Pool.stream(Kits.shared.orb, back, color, math.max(size * 1.4, 1.2))
-		bolt.head = Pool.stream(Kits.shared.head, back, color, math.max(size * 0.4, 0.35))
+		local trailWidth = width * TRAIL_WIDE * (if look and look.trailWidth then look.trailWidth else 1)
+		bolt.trail = Pool.trail(fx.origin, color, trailWidth, if bolt.arc > 0 then 0.35 else 0.25)
+		bolt.core = Pool.stream(look and look.core or kit.core, back, color, scale, 30)
+		bolt.orb = Pool.stream(look and look.orb or Kits.shared.orb, back, color, math.max(size * 1.4, 1.2))
+		bolt.head = Pool.stream(look and look.head or Kits.shared.head, back, color, math.max(size * 0.4, 0.35))
+		bolt.impact = if look then look.impact else nil
 	end
 	bolts[fx.id] = bolt
 	if technique and technique.mechanic == "Hook" and fx.speed > 0 then
@@ -613,6 +585,14 @@ function handlers.Hit(fx, color, kit)
 	local mine = Players.LocalPlayer.Character
 	if mine and (fx.target == mine or fx.attacker == mine) then
 		Feel.shake(if strong then 0.75 else 0.4)
+		if strong then
+			-- hitstop: both bodies hold still for a few frames, so the blow lands
+			local bodies: { Model } = { fx.target }
+			if typeof(fx.attacker) == "Instance" and fx.attacker:IsA("Model") then
+				table.insert(bodies, fx.attacker)
+			end
+			Feel.hitstop(bodies, 0.07)
+		end
 		if strong and fx.attacker == mine then
 			Feel.punch()
 			if fx.crit == true then
@@ -651,14 +631,16 @@ local function onFx(fx: any)
 		endCast(fx.caster) -- a Hold technique was released: that caster's charge ends now
 		return
 	end
-	handlers[fx.kind](
-		fx,
-		if typeof(fx.color) == "Color3" then fx.color else Theme.color.text,
-		Kits.byDomain[fx.domain] or Kits.byDomain.Basic,
-		if technique and technique.rank == 3 then RANK_3_SCALE else 1,
-		if technique then technique.frame else nil,
-		technique
-	)
+	local color = if typeof(fx.color) == "Color3" then fx.color else Theme.color.text
+	local kit = Kits.byDomain[fx.domain] or Kits.byDomain.Basic
+	local big = if technique and technique.rank == 3 then RANK_3_SCALE else 1
+	-- a technique's own look first; it may leave the rest to the generic handler
+	local signature = if technique then Signatures.byTechnique[technique.id] else nil
+	local own = if signature then (signature :: any)[fx.kind] else nil
+	if technique and own and own(fx, color, kit, big, technique) == true then
+		return
+	end
+	handlers[fx.kind](fx, color, kit, big, if technique then technique.frame else nil, technique)
 end
 
 local function onReaction(info: any)
@@ -799,6 +781,9 @@ local function step(dt: number)
 	end
 	stepFollows(now)
 	stepGlows(now)
+	Quality.step(dt)
+	Shapes.step(dt)
+	Debris.step(dt)
 	Pool.step(dt)
 	EntityFx.step()
 	CharacterFx.step(dt)
