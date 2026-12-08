@@ -143,10 +143,10 @@ local LICK = spec("lick", {
 	spread = 15,
 	accel = Vector3.new(0, 10, 0),
 	rot = { -15, 15 },
-	emission = 0.8,
-	brightness = 4,
+	emission = 0.55,
+	brightness = 2.5,
 	tint = ORANGE,
-	shades = { 0.6, 0, -0.5 },
+	shades = { 0.45, 0, -0.5 },
 	flipbook = false,
 })
 local EMBER = spec("ember", {
@@ -170,10 +170,10 @@ local PILLAR_FLAME = spec("pillarFlame", {
 	spread = 8,
 	drag = 2,
 	rot = { -10, 10 },
-	emission = 0.85,
-	brightness = 5,
+	emission = 0.55,
+	brightness = 2.5,
 	tint = ORANGE,
-	shades = { 0.7, 0.1, -0.5 },
+	shades = { 0.45, 0, -0.5 },
 	flipbook = false,
 })
 -- a crisp ring that races out flat along the ground
@@ -230,10 +230,10 @@ local WALL_FLAME = spec("wallFlame", {
 	spread = 8,
 	accel = Vector3.new(0, 10, 0),
 	rot = { -10, 10 },
-	emission = 0.8,
-	brightness = 4,
+	emission = 0.55,
+	brightness = 2.5,
 	tint = ORANGE,
-	shades = { 0.65, 0.05, -0.5 },
+	shades = { 0.45, 0, -0.5 },
 	flipbook = false,
 })
 local GROUND_FLAME = spec("groundFlame", {
@@ -243,10 +243,10 @@ local GROUND_FLAME = spec("groundFlame", {
 	speed = { 1, 3 },
 	spread = 15,
 	accel = Vector3.new(0, 6, 0),
-	emission = 0.8,
-	brightness = 4,
+	emission = 0.55,
+	brightness = 2.5,
 	tint = ORANGE,
-	shades = { 0.6, 0, -0.5 },
+	shades = { 0.45, 0, -0.5 },
 	flipbook = false,
 })
 local SMOKE_RISE = spec("smokeRise", {
@@ -273,10 +273,10 @@ local MANTLE_FLAME = spec("mantleFlame", {
 	spread = 10,
 	accel = Vector3.new(0, 12, 0),
 	rot = { -10, 10 },
-	emission = 0.85,
-	brightness = 4,
+	emission = 0.55,
+	brightness = 2.5,
 	tint = ORANGE,
-	shades = { 0.65, 0.05, -0.5 },
+	shades = { 0.45, 0, -0.5 },
 	flipbook = false,
 })
 
@@ -562,9 +562,8 @@ signatures["Fire.InfernoPillar"] = {
 			to = Vector3.new(radius * 1.1, radius * 7, radius * 1.1),
 			color = ORANGE,
 			life = 0.6,
-			alpha = { 0, 0.2, 1 },
+			alpha = { 0.35, 0.55, 1 },
 			ease = 5,
-			material = Enum.Material.ForceField,
 		})
 		Shapes.play("column", {
 			cframe = CFrame.new(at),
@@ -613,7 +612,7 @@ signatures["Fire.InfernoPillar"] = {
 		local floor = Space.floor(fx.position)
 		if floor then
 			Debris.crater(floor, radius * 1.1, 14, 3)
-			Debris.fling(floor, 10, 50, radius * 0.35)
+			Debris.fling(floor, 10, 40, radius * 0.18)
 			Debris.mark(floor, T.scorch, radius * 3, 7, nil, 0.1)
 			Debris.mark(floor, T.crack, radius * 2.6, 3, ORANGE, 0)
 		end
