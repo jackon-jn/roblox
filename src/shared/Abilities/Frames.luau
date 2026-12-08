@@ -141,4 +141,6 @@ return {
 	AID_SHIELD = 0.5,
 	BASIC_ATTACK = 0.4,
 	BASIC_RECOVERY = 0.65,
+	DODGE_DISTANCE = 12, -- the client runs the dodge on key press (prediction); the server checks and pays it
+	DODGE_TIME = 0.25,
 }

@@ -229,11 +229,62 @@ function handlers.Bolt(cast, character, root, aim, context)
 	return true
 end
 
--- Ember Bolt: 3 in a fan; at point-blank range all 3 land on one target.
-function handlers.Volley(cast, _character, root, aim, context)
+local RUSH_RANGE = 6.5 -- Ember Bolt: an enemy this close is beaten up instead of shot at
+local RUSH_GAP = 0.11
+
+--[[
+	Ember Bolt: 3 embers leave the hand one after another in a fan. An enemy at point-blank range gets the embers
+	driven in by hand instead: a 3-hit flaming rush, the last hit knocking it back.
+]]
+function handlers.Volley(cast, character, root, aim, context)
+	local kit = context.kit
+	local look = kit.flatLook(root, aim)
+	if cast.technique.id == "Fire.EmberBolt" then
+		local near = kit.enemiesInParts(
+			workspace:GetPartBoundsInBox(
+				CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -RUSH_RANGE / 2),
+				Vector3.new(5, 7, RUSH_RANGE),
+				kit.overlap
+			)
+		)
+		if #near > 0 then
+			local target = near[1]
+			for index = 1, 3 do
+				task.delay((index - 1) * RUSH_GAP, function()
+					if not (Core.alive(character) and Core.alive(target)) then
+						return
+					end
+					Core.fx({
+						kind = "Slash",
+						origin = root.Position,
+						direction = look,
+						range = 4,
+						caster = character,
+						step = if index == 3 then 4 else index, -- the string's poses: jab, cross, then the kick
+						finisher = index == 3,
+						color = kit.colorOf(cast),
+						domain = cast.domain,
+						technique = cast.technique.id,
+					})
+					local hitCast: Hit.Cast = cast
+					if index == 3 then
+						hitCast = table.clone(cast)
+						hitCast.options = table.clone(cast.options)
+						hitCast.options.push = 10
+					end
+					Hit.apply(hitCast, target, (paramsOf(cast).coef or 1) * 1.1)
+				end)
+			end
+			return true
+		end
+	end
 	local forward = aim - muzzle(root)
-	for _, degrees in { -12, 0, 12 } do
-		shoot(cast, root, aim, context, { direction = rotateY(forward, degrees) })
+	for index, degrees in { 0, -12, 12 } do
+		task.delay((index - 1) * 0.07, function()
+			if Core.alive(character) then
+				shoot(cast, root, aim, context, { direction = rotateY(forward, degrees) })
+			end
+		end)
 	end
 	return true
 end

@@ -26,13 +26,15 @@ type Params = {
 	energySteal: number?, -- energy taken from the first enemy hit
 	wallSlam: number?, -- stagger added when the push would drive the target into a wall
 	delay: number?, -- the real hit lands this long after the visible slash
+	lunge: number?, -- studs the caster steps in before the swing (stops short of the nearest enemy)
+	spike: boolean?, -- a Lifted enemy caught by the swing is kicked down into the ground
 }
 
 local STRIKE = Frames.byId.Strike
 
 local PARAMS: { [string]: Params } = {
 	-- Sweep
-	["Fire.FlameSweep"] = { embers = 1.5 },
+	["Fire.FlameSweep"] = { embers = 1.5, lunge = 5, spike = true },
 	["Water.Wavebreak"] = { width = 10 }, -- push 8 comes from its options
 	["Lightning.ArcPalm"] = { chain = 1 },
 	["Light.LuminousEdge"] = { status = "Blinded" }, -- reveal comes from its options
@@ -216,7 +218,53 @@ function handlers.Sweep(cast, character, root, aim, context)
 		end)
 		return true
 	end
-	strike(cast, character, root, aim, kit)
+	if params.lunge then
+		-- a lunging kick: step in first (stopping short of the nearest enemy), then sweep
+		local look2 = kit.flatLook(root, aim)
+		local reachOut = params.lunge
+		local ahead = kit.enemiesInParts(
+			workspace:GetPartBoundsInBox(
+				CFrame.lookAt(root.Position, root.Position + look2) * CFrame.new(0, 0, -(params.lunge + 3) / 2),
+				Vector3.new(6, 7, params.lunge + 3),
+				kit.overlap
+			)
+		)
+		for _, enemy in ahead do
+			local enemyRoot = Core.root(enemy)
+			if enemyRoot then
+				local gap = ((enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+				reachOut = math.min(reachOut, math.max(gap - 3, 0))
+			end
+		end
+		if reachOut > 0.3 then
+			Net.fire("Combat.Move", cast.player, look2, reachOut, 0.12, false)
+		end
+	end
+	local swept = strike(cast, character, root, aim, kit)
+	if params.spike then
+		-- a launched enemy in the sweep is kicked straight down into the ground
+		for _, enemy in swept do
+			local enemyRoot = Core.root(enemy)
+			if enemyRoot and not Core.isBoss(enemy) and Status.has(enemy, "Lifted") and Core.airborne(enemy) then
+				enemyRoot.AssemblyLinearVelocity = Vector3.new(0, -90, 0)
+				local ground = kit.groundBelow(enemyRoot.Position, character)
+				task.delay(math.clamp((enemyRoot.Position.Y - ground.Y) / 90, 0.05, 0.4), function()
+					Core.fx({
+						kind = "Slam",
+						caster = character,
+						target = enemy,
+						position = ground,
+						color = kit.colorOf(cast),
+						domain = cast.domain,
+					})
+					if Core.alive(enemy) then
+						Hit.apply(cast, enemy, 0.6)
+						Core.addStagger(enemy, 30)
+					end
+				end)
+			end
+		end
+	end
 	if params.embers then
 		local embers = table.clone(cast)
 		embers.coef = cast.coef * 0.5

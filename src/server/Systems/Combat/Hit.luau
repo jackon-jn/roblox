@@ -23,6 +23,7 @@ export type Cast = {
 	marked: { [Model]: boolean },
 	kind: "Direct" | "Summon",
 	bonus: number?, -- extra outgoing bonus on every hit of this cast (class bonus: delayed hits)
+	perfect: boolean?, -- the timed second press landed: empowered, and the client draws the perfect flash
 }
 
 local Hit = {}

@@ -10,6 +10,7 @@ local Entities = require(script.Entities)
 local FrameRunner = require(script.FrameRunner)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Hit)
+local Hold = require(script.Hold)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Resonance = require(ReplicatedStorage.Shared.Abilities.Resonance)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
@@ -29,6 +30,11 @@ type Runtime = {
 	dodgeReady: number,
 	recasts: { [string]: Recast }, -- open recast windows by technique id
 	holding: { slot: number, released: boolean, aim: Vector3 }?, -- a Hold technique being charged
+	perfect: { technique: string, at: number, cast: Hit.Cast }?, -- the timed second press of the current windup
+	basicStep: number, -- position in the 4-hit basic string
+	basicAt: number,
+	lastDomain: string, -- domain of the latest technique cast (colours the chase)
+	chasingUntil: number, -- a chase is running: no second chase, no dodge
 }
 
 local Combat = {}
@@ -45,8 +51,6 @@ local STAMINA_MAX = 100
 local DODGE_COST = 20
 local DODGE_LOCKOUT = 0.6
 local DODGE_IFRAMES = 0.35
-local DODGE_DISTANCE = 12
-local DODGE_TIME = 0.25
 local COOLDOWN_FLOOR = 0.65
 local HASTE = 0.2
 local MAX_COORD = 1e5
@@ -60,6 +64,20 @@ local PATCH_HEAL = 0.01 -- of max health per second
 local PATCH_COOLDOWN = 3
 
 local RECAST_WINDUP = 0.12 -- the tell before a recast's second half
+local PERFECT_AT = 0.7 -- the perfect-press cue shows at this fraction of the windup
+local PERFECT_WINDOW = 0.1 -- seconds either side of the cue (plus half the player's ping)
+local PERFECT_MIN_WINDUP = 0.25
+local PERFECT_LAG = 0.25 -- most latency the perfect window allows for
+local PERFECT_BONUS = 0.25
+local CANCEL_COST = 15 -- extra stamina for a dodge that cancels a cast's windup or recovery
+local STRING_RESET = 1.0 -- seconds without a basic attack before the string starts over
+local STRING_RECOVERY = { 0.3, 0.3, 0.35, 0.75 }
+local CHASE_RANGE = 40
+local CHASE_REACH = 9 -- at the grab, the chaser (as the server sees them) must be this close to the target
+local CHASE_LAG = 0.4 -- how long the server waits for the chaser's flight to reach it
+local CHASE_TIME = 0.18 -- flight to the target
+local CHASE_HANG = 0.12 -- the grab at the top
+local SLAM_TIME = 0.22 -- the dive
 local CONSTRUCT_FRAMES = { Field = true, Wall = true, Trap = true, Summon = true } -- Arcane Pure cooldown bonus
 
 local runtimes: { [Player]: Runtime } = {}
@@ -89,8 +107,18 @@ local function runtime(player: Player): Runtime
 	if existing then
 		return existing
 	end
-	local created: Runtime =
-		{ loadout = { "", "", "", "" }, cooldowns = {}, castLock = 0, basicReady = 0, dodgeReady = 0, recasts = {} }
+	local created: Runtime = {
+		loadout = { "", "", "", "" },
+		cooldowns = {},
+		castLock = 0,
+		basicReady = 0,
+		dodgeReady = 0,
+		recasts = {},
+		basicStep = 0,
+		basicAt = 0,
+		lastDomain = "Basic",
+		chasingUntil = 0,
+	}
 	runtimes[player] = created
 	return created
 end
@@ -227,6 +255,21 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		return
 	end
 	local now = os.clock()
+	local perfect = state.perfect
+	if perfect and perfect.technique == technique.id and state.castLock > now then
+		-- the second press during this technique's own windup: on the cue it empowers the cast, once
+		state.perfect = nil
+		-- an honest press on the cue arrives late by the round trip, never early: the window reaches later only,
+		-- and by at most PERFECT_LAG however laggy the client claims to be
+		local late = math.min(player:GetNetworkPing() * 2, PERFECT_LAG)
+		local offset = now - perfect.at
+		if offset >= -PERFECT_WINDOW and offset <= PERFECT_WINDOW + late then
+			perfect.cast.bonus = (perfect.cast.bonus or 0) + PERFECT_BONUS
+			perfect.cast.perfect = true
+			Core.fx({ kind = "Perfect", caster = character, color = Domains.byId[technique.domain].color })
+		end
+		return
+	end
 	local mechanic = Mechanics.byId[technique.mechanic]
 	local frame = Frames.byId[technique.frame]
 	local range = if technique.frame == "Bolt" then 300 else math.max(frame.range, 1)
@@ -304,6 +347,12 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	local maxHold = mechanic.maxHold or 0
 	state.castLock = now + windup + (if isHold then maxHold else 0) + (mechanic.channel or 0) + mechanic.recovery
 	local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
+	local cast = newCast(player, technique, root.Position)
+	state.lastDomain = technique.domain
+	local canPerfect = not isHold and windup >= PERFECT_MIN_WINDUP
+	state.perfect = if canPerfect
+		then { technique = technique.id, at = now + windup * PERFECT_AT, cast = cast }
+		else nil
 
 	-- the windup tell: every client poses the caster and charges the hands while the technique winds up
 	Core.fx({
@@ -316,10 +365,10 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		color = Domains.byId[technique.domain].color,
 		domain = technique.domain,
 		technique = technique.id,
+		perfectAt = if canPerfect then windup * PERFECT_AT else nil, -- the caster's client flashes the cue here
 	})
 
-	local cast = newCast(player, technique, root.Position)
-	local pending = { cancelled = false, technique = technique.id }
+	local pending = { cancelled = false, technique = technique.id, dodged = false }
 	Core.pendingCasts[character] = pending
 	-- a Hold records its key-up from the start, so a tap released during the windup is not lost
 	local hold = if isHold then { slot = slot, released = false, aim = point } else nil
@@ -335,7 +384,10 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		if hold and state.holding == hold then
 			state.holding = nil
 		end
-		state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
+		-- a dodge-cancel already freed the caster (and a later cast may own castLock now): leave it alone
+		if not pending.dodged then
+			state.castLock = math.min(state.castLock, os.clock() + mechanic.recovery)
+		end
 		if isHold then
 			Core.fx({ kind = "CastEnd", caster = character, technique = technique.id })
 		end
@@ -406,35 +458,166 @@ local function onRelease(player: Player, slot: number, aim: Vector3)
 	end
 end
 
+-- The launched enemy this player can chase now: launched by them, recently, in range, still alive.
+local function chaseTarget(player: Player, root: BasePart): Model?
+	local best, bestDistance = nil, CHASE_RANGE
+	local now = os.clock()
+	for _, enemy in Entities.enemiesIn(root.Position, CHASE_RANGE) do
+		local state = Core.states[enemy]
+		local enemyRoot = Core.root(enemy)
+		if state and enemyRoot and state.liftedBy == player and now - state.liftedAt <= Status.CHASE_WINDOW then
+			local distance = (enemyRoot.Position - root.Position).Magnitude
+			if distance < bestDistance and not Hold.isHeld(enemy) then
+				best, bestDistance = enemy, distance
+			end
+		end
+	end
+	return best
+end
+
+local slamParams = RaycastParams.new()
+slamParams.FilterType = Enum.RaycastFilterType.Exclude
+
+--[[
+	The chase: fly up to a launched enemy, grab it at the top, dive and slam it into the ground.
+]]
+local function chase(player: Player, character: Model, root: BasePart, target: Model)
+	local state = runtime(player)
+	local targetRoot = Core.root(target) :: BasePart
+	state.castLock = os.clock() + CHASE_TIME + CHASE_HANG + SLAM_TIME + 0.35
+	state.basicReady = state.castLock
+	state.chasingUntil = state.castLock
+	state.basicStep = 0
+	local color = if Domains.byId[state.lastDomain] then Domains.byId[state.lastDomain].color else Color3.new(1, 1, 1)
+	Core.state(target).liftedBy = nil -- one chase per launch
+	local offset = targetRoot.Position + Vector3.new(0, 1.5, 0) - root.Position
+	Core.state(character).dodgeUntil = os.clock() + CHASE_TIME -- untouchable while flying in
+	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), CHASE_TIME)
+	Core.fx({ kind = "Chase", caster = character, target = target, color = color, domain = state.lastDomain })
+	local function stillThere(): boolean
+		return player.Character == character and Core.alive(character)
+	end
+	task.delay(CHASE_TIME, function()
+		-- the server sees the chaser's own flight late: wait (briefly) until it is in reach of the target. A
+		-- chaser that never gets there (blocked, or the client did not move) gets no grab and no slam.
+		local deadline = os.clock() + CHASE_LAG
+		local function gap(): number
+			local start, there = Core.root(character), Core.root(target)
+			return if start and there then (start.Position - there.Position).Magnitude else math.huge
+		end
+		while gap() > CHASE_REACH and os.clock() < deadline and stillThere() and Core.alive(target) do
+			task.wait()
+		end
+		if not (stillThere() and Core.alive(target)) or gap() > CHASE_REACH then
+			state.chasingUntil = 0
+			return
+		end
+		local handle = Hold.grab(character, target, CHASE_HANG + SLAM_TIME + 0.1, Vector3.new(0, -1.5, -2.5))
+		Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
+		task.wait(CHASE_HANG)
+		local here = Core.root(character)
+		if here == nil or not stillThere() then
+			if handle then
+				Hold.release(handle, nil)
+			end
+			return
+		end
+		slamParams.FilterDescendantsInstances = { character, target, Core.entityFolder, Core.enemyFolder }
+		local ground = workspace:Raycast(here.Position, Vector3.new(0, -80, 0), slamParams)
+		local landing = if ground then ground.Position else here.Position - Vector3.new(0, 10, 0)
+		local drop = math.max(here.Position.Y - landing.Y - 3, 0)
+		Net.fire("Combat.Move", player, Vector3.new(0, -1, 0), drop, SLAM_TIME)
+		task.wait(SLAM_TIME)
+		if handle then
+			Hold.release(handle, Vector3.new(0, -40, 0))
+		end
+		if not stillThere() then
+			return
+		end
+		Core.fx({
+			kind = "Slam",
+			caster = character,
+			target = target,
+			position = landing,
+			color = color,
+			domain = state.lastDomain,
+			cine = "slam",
+		})
+		if Core.alive(target) then
+			Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK * 2 })
+			Core.addStagger(target, 40)
+		end
+		for _, enemy in Entities.enemiesIn(landing, 8) do
+			if enemy ~= target then
+				Core.damage(enemy, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
+			end
+		end
+	end)
+end
+
 local function onBasic(player: Player, aim: Vector3)
 	local character, root = liveCharacter(player)
 	local state = runtime(player)
 	local now = os.clock()
-	if character == nil or root == nil or not Core.canAct(character) or state.basicReady > now then
+	if character == nil or root == nil or not Core.canAct(character) then
 		return
 	end
-	state.basicReady = now + Frames.BASIC_RECOVERY
-	FrameRunner.basic(player, root, aim)
+	-- the chase cancels the launcher's own recovery: that is the follow-up's whole point
+	if state.chasingUntil > now then
+		return
+	end
+	local target = chaseTarget(player, root)
+	local free = Core.pendingCasts[character] == nil and state.holding == nil
+	if target and free and not Status.has(character, "Sealed") then
+		chase(player, character, root, target)
+		return
+	end
+	if state.basicReady > now or state.castLock > now then
+		return
+	end
+	state.basicStep = if now - state.basicAt > STRING_RESET then 1 else state.basicStep % #STRING_RECOVERY + 1
+	state.basicAt = now
+	state.basicReady = now + STRING_RECOVERY[state.basicStep]
+	FrameRunner.basic(player, root, aim, state.basicStep, #STRING_RECOVERY)
 end
 
-local function onDodge(player: Player, direction: Vector3)
+local function onDodge(player: Player, _direction: Vector3)
 	local character, root = liveCharacter(player)
 	local state = runtime(player)
 	local now = os.clock()
-	if character == nil or root == nil or state.dodgeReady > now or not Core.canAct(character) then
+	-- the client already started the dodge on key press (prediction); a refusal stops it there
+	if
+		character == nil
+		or root == nil
+		or state.dodgeReady > now
+		or state.chasingUntil > now
+		or not Core.canAct(character)
+	then
+		Net.fire("Combat.Halt", player)
 		return
 	end
+	local cancels = state.castLock > now -- dodging out of a windup or recovery costs more
+	local cost = DODGE_COST + (if cancels then CANCEL_COST else 0)
 	local stamina = numberAttribute(character, "Stamina")
-	if stamina < DODGE_COST then
+	if stamina < cost then
+		Net.fire("Combat.Halt", player)
 		Core.notice(player, "Not enough stamina")
 		return
 	end
-	character:SetAttribute("Stamina", stamina - DODGE_COST)
+	character:SetAttribute("Stamina", stamina - cost)
 	state.dodgeReady = now + DODGE_LOCKOUT
 	Core.state(character).dodgeUntil = now + DODGE_IFRAMES
-	local flat = direction * Vector3.new(1, 0, 1)
-	local unit = if flat.Magnitude > 0.1 then flat.Unit else root.CFrame.LookVector
-	Net.fire("Combat.Move", player, unit, DODGE_DISTANCE, DODGE_TIME)
+	if cancels then
+		local pending = Core.pendingCasts[character]
+		if pending then
+			pending.cancelled = true -- the cast never fires; its cooldown stays
+			pending.dodged = true
+			Core.pendingCasts[character] = nil
+		end
+		state.castLock = now
+		state.perfect = nil
+		Core.fx({ kind = "Cancel", caster = character })
+	end
 	Core.provider.onDodge(player)
 end
 
@@ -706,6 +889,8 @@ function Combat.start()
 			"Combat.Notice",
 			"Combat.Reaction",
 			"Combat.Recast",
+			"Combat.Halt",
+			"Combat.Chase",
 		}
 	do
 		Net.declare(name)

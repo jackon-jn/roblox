@@ -490,23 +490,84 @@ function FrameRunner.onGuardedHit(character: Model, attacker: Model)
 	end
 end
 
+local STRING_STEP = 2.5 -- each hit of the string steps the attacker forward (studs)
+local STRING_KNOCKBACK = 14 -- the last hit
+local STRING_REACH = 3.2 -- the string stops stepping this close to an enemy
+local WALL_SLAM_STAGGER = 30
+local stringWall = RaycastParams.new()
+stringWall.FilterType = Enum.RaycastFilterType.Exclude
+
 --[[
-	A basic attack: a short melee hit with no status, no reaction and no affinity on-hit effect.
+	A basic attack: one hit of the 4-hit string (step 1..last). Each hit steps forward; the last hit is heavier and
+	knocks back, and a target knocked into a wall is staggered. While an aura (Ember Mantle) burns on the attacker,
+	the string carries its domain: coloured, and each hit sets the domain's status.
 ]]
-function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3)
+function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3, step: number, last: number)
 	local look = flatLook(root, aim)
-	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -3)
+	local character = root.Parent :: Model
+	local mantle = character:GetAttribute("Mantle")
+	local domain = if type(mantle) == "string" and Domains.byId[mantle] then mantle else nil
+	local finisher = step == last
+	-- step in, but stop at arm's length from the nearest enemy ahead (never run into or past it)
+	local stepLength = STRING_STEP
+	local ahead = workspace:GetPartBoundsInBox(
+		CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -5),
+		Vector3.new(6, 7, 10),
+		overlap
+	)
+	for _, enemy in enemiesInParts(ahead) do
+		local enemyRoot = Core.root(enemy)
+		if enemyRoot then
+			local gap = ((enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+			stepLength = math.min(stepLength, math.max(gap - STRING_REACH, 0))
+		end
+	end
+	if stepLength > 0.2 then
+		Net.fire("Combat.Move", player, look, stepLength, 0.1, false)
+	end
 	Core.fx({
 		kind = "Slash",
 		origin = root.Position,
 		direction = look,
 		range = 5,
-		color = Color3.fromRGB(235, 235, 235),
-		domain = "Basic",
+		color = if domain then Domains.byId[domain].color else Color3.fromRGB(235, 235, 235),
+		domain = domain or "Basic",
+		caster = character,
+		step = step,
+		finisher = finisher,
 	})
-	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(5, 7, 6), overlap)
+	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -3.5)
+	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(6, 7, 7), overlap)
 	for _, enemy in enemiesInParts(parts) do
-		Core.damage(enemy, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
+		Entities.assist(player, enemy)
+		Core.damage(
+			enemy,
+			{ source = player, kind = "Basic", coef = Frames.BASIC_ATTACK * (if finisher then 1.6 else 1) }
+		)
+		if domain then
+			local status = Domains.byId[domain].status
+			if status then
+				Status.apply(enemy, status, player, nil, true)
+			end
+		end
+		if finisher then
+			local enemyRoot = Core.root(enemy)
+			Status.shove(enemy, look * STRING_KNOCKBACK)
+			if enemyRoot then
+				stringWall.FilterDescendantsInstances = { Core.entityFolder, Core.enemyFolder, character }
+				local wall = workspace:Raycast(enemyRoot.Position, look * (STRING_KNOCKBACK + 2), stringWall)
+				if wall then
+					Core.addStagger(enemy, WALL_SLAM_STAGGER)
+					Core.fx({
+						kind = "WallSlam",
+						position = wall.Position,
+						normal = wall.Normal,
+						color = if domain then Domains.byId[domain].color else Color3.fromRGB(235, 235, 235),
+						delay = (wall.Position - enemyRoot.Position).Magnitude / STRING_KNOCKBACK * 0.2,
+					})
+				end
+			end
+		end
 	end
 end
 

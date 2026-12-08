@@ -119,7 +119,15 @@ local LIST: { Mechanic } = {
 	m("Leap", "Burst", 0.25, 0.4, "Leave the landing circle", "Pounce to a point and hit on landing"),
 	-- Fields
 	m("Zone", "Field", 0.4, 0.3, "Do not stand in it", "Area on the ground"),
-	m("HazardLine", "Field", 0.4, 0.3, "Go around", "A line of hazard on the ground"),
+	m(
+		"DrawLine",
+		"Field",
+		0.25,
+		0.3,
+		"Go around; it rises from where the drag started",
+		"Hold and drag to draw a 6-18 stud line on the ground",
+		{ input = "Hold", maxHold = 1.5 }
+	),
 	m("Storm", "Field", 0.5, 0.4, "Outwalk it", "Moving area that drifts toward the aim"),
 	m("Aura", "Field", 0.3, 0.3, "Keep distance", "Area that follows the caster"),
 	m("Cloud", "Field", 0.4, 0.3, "Fight outside it", "Blocks targeting through it"),
@@ -167,6 +175,15 @@ local LIST: { Mechanic } = {
 	),
 	m("Jump", "Dash", 0.25, 0.4, "Leave the landing circle", "Leap to a point", { move = true }),
 	m("Air", "Dash", 0.15, 0.3, "Anti-air", "Launch up and forward", { move = true }),
+	m(
+		"Glide",
+		"Dash",
+		0.15,
+		0.3,
+		"Hit the glider; leave the landing circle",
+		"Launch up, glide where you steer, press again to dive and slam",
+		{ move = true, input = "Recast", recastWindow = 1.7 }
+	),
 	m("PhaseStep", "Dash", 0.15, 0.4, "Hit the end point", "Pass through; projectiles miss", { move = true }),
 	m(
 		"Recall",
@@ -202,7 +219,15 @@ local LIST: { Mechanic } = {
 	m("Ward", "Aid", 0.3, 0.3, "Break the construct", "Reinforce or shield"),
 	-- Constructs (Wall, Summon, Trap frames)
 	m("Wall", "Wall", 0.4, 0.3, "Go around, break it", "Barrier with HP"),
-	m("Minion", "Summon", 0.4, 0.3, "Kill it", "Summons a fighter"),
+	m(
+		"Minion",
+		"Summon",
+		0.4,
+		0.3,
+		"Kill it",
+		"Summons a fighter; press again to send it at an enemy or a spot",
+		{ input = "Recast", recastWindow = 12 }
+	),
 	m("Turret", "Summon", 0.4, 0.3, "Kill it", "Fixed shooter"),
 	m("Healer", "Summon", 0.4, 0.3, "Kill it", "Heals or repairs near it"),
 	m("Decoy", "Summon", 0.3, 0.3, "Find the real one", "Fake target"),

@@ -12,9 +12,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
+local Debris = require(script.Parent.Debris)
 local Figures = require(script.Parent.Figures)
 local Kits = require(script.Parent.Kits)
+local MoveBook = require(script.Parent.MoveBook)
+local Moves = require(script.Parent.Moves)
 local Pool = require(script.Parent.Pool)
+local Rigs = require(script.Parent.Rigs)
+local Sfx = require(script.Parent.Sfx)
+local Space = require(script.Parent.Space)
 local Signatures = require(script.Parent.Signatures)
 local T = require(script.Parent.Textures)
 
@@ -27,6 +33,9 @@ local RICH = 2.2 -- particle rate multiplier on the PC and iPad budget (thinned 
 local ORBIT_SPEED = 3 -- radians per second
 local SUMMON_NOTE = 3 -- seconds a noted summon cast waits for its part
 local FRESH = 0.6 -- seconds after its birth a field still counts as new (its intro plays)
+local EMERGE = 1.1 -- seconds a melee summon takes to climb out of the ground (the server's wake time)
+local RIG_FOLLOW = 14 -- how fast a summon body catches up with its server part (per second)
+local RIG_SCALE = 1.35 -- a summoned warrior stands a head taller than its summoner
 
 type Layer = Signatures.Layer
 
@@ -38,6 +47,7 @@ type Twin = {
 	pad: Vector3, -- studs added round the part
 	rim: { Attachment }, -- these jump round the disc's edge
 	figure: Figures.Figure?, -- a summon's body
+	rig: { model: Model, root: BasePart, born: number, placed: number, scale: number }?, -- a jointed body (Rigs)
 	owner: number?, -- orbit stones: whose they are
 }
 
@@ -317,6 +327,33 @@ local function dress(part: Instance)
 	}
 	if kind == "HazardLine" then
 		groundStrip(twin, part, color)
+	elseif kind == "Summon" and figureKind(part, domain) == "Skeleton" then
+		local scale = RIG_SCALE * part.Size.Y / 2.4
+		local model, root = Rigs.skeleton(color, twin, scale)
+		local born = part:GetAttribute("Born")
+		local bornAt = if type(born) == "number" then born else 0
+		entry.rig = { model = model, root = root, born = bornAt, placed = os.clock(), scale = scale }
+		local ground = Space.ground(part.Position)
+		root.CFrame = CFrame.new(ground + Vector3.new(0, -2, 0)) * part.CFrame.Rotation
+		if workspace:GetServerTimeNow() - bornAt < FRESH then
+			-- the ground tears open in a ring of torn slabs, a grave-glow rises, and it claws its way out
+			Moves.play(model, MoveBook.emerge, 0)
+			Sfx.play("ground_crack", ground)
+			Sfx.play("rumble", ground, { duration = EMERGE })
+			Sfx.play("bass_boom", ground)
+			Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground), Color3.fromRGB(120, 110, 95), 1.8, 10)
+			Pool.burst(Kits.shared.ring, CFrame.new(ground), color, 6, 1)
+			Pool.burst(Kits.shared.column, CFrame.new(ground), color, 1.6, 6, EMERGE)
+			Pool.burst(Kits.shared.inward, CFrame.new(ground), color, 4, 2, EMERGE * 0.7)
+			Pool.flash(ground + Vector3.new(0, 2, 0), color, 14)
+			local floor = Space.floor(part.Position)
+			if floor then
+				Debris.crater(floor, 3.2, 10, EMERGE + 2.5)
+				Debris.slabs(floor, 5, 6, EMERGE + 2.5)
+				Debris.fling(floor, 8, 35, 0.6)
+				Debris.mark(floor, T.crack, 10, EMERGE + 5, color, 0.05)
+			end
+		end
 	elseif kind == "Summon" then
 		entry.figure = Figures.build(figureKind(part, domain), color, part.Size.Y / 2.4, twin)
 	elseif kind == "OrbitStone" then
@@ -385,7 +422,36 @@ function EntityFx.step()
 		if entry.figure then
 			Figures.place(entry.figure, part.CFrame)
 		end
+		local rig = entry.rig
+		if rig then
+			-- the body stands on the ground under the server part, rising out of it while it is newly summoned
+			local now = os.clock()
+			local dt = now - rig.placed
+			rig.placed = now
+			local age = workspace:GetServerTimeNow() - rig.born
+			local rise = math.clamp(age / EMERGE, 0, 1)
+			local sunk = (Rigs.HIP_HEIGHT + 1.2) * (1 - rise) ^ 2
+			local ground = part.Position.Y - size.Y / 2 - 0.5
+			local look = part.CFrame.LookVector * Vector3.new(1, 0, 1)
+			local facing = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
+			local goal = CFrame.lookAlong(
+				Vector3.new(part.Position.X, ground + (Rigs.HIP_HEIGHT - sunk) * rig.scale, part.Position.Z),
+				facing
+			)
+			local before = rig.root.Position
+			rig.root.CFrame = rig.root.CFrame:Lerp(goal, math.min(1, dt * RIG_FOLLOW))
+			local speed = ((rig.root.Position - before) * Vector3.new(1, 0, 1)).Magnitude / math.max(dt, 1e-3)
+			if rise >= 1 and speed > 3 and not Moves.isPlaying(rig.model) then
+				Moves.play(rig.model, MoveBook.stalk, 0)
+			end
+		end
 	end
+end
+
+-- The jointed body standing in for a summon's server part, if it has one.
+function EntityFx.rigOf(part: Instance): Model?
+	local entry = if part:IsA("BasePart") then dressed[part] else nil
+	return if entry and entry.rig then entry.rig.model else nil
 end
 
 -- A summon technique was cast: its part arrives a moment later and takes its body from this.

@@ -42,6 +42,9 @@ export type ModelState = {
 	-- the caster's own slows while channelling, blocking or armored (not capped like enemy slows), per source
 	selfSlows: { [string]: { amount: number, expires: number } },
 	ambushUntil: number, -- Illusion Devoted: the next hit before this time is an ambush (stealth or decoy swap)
+	heldUntil: number, -- grabbed (Hold): cannot act until then
+	liftedBy: Player?, -- who last launched this model (chase follow-up), and when (os.clock)
+	liftedAt: number,
 }
 
 export type Hit = {
@@ -200,6 +203,9 @@ function Core.state(model: Model): ModelState
 		castTaxUntil = 0,
 		selfSlows = {},
 		ambushUntil = 0,
+		heldUntil = 0,
+		liftedBy = nil,
+		liftedAt = 0,
 	}
 	Core.states[model] = created
 	model.Destroying:Once(function()
@@ -309,7 +315,7 @@ end
 Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?, floor: number) -> number }
 
 -- Casts in their windup, by caster. Interrupting one cancels it (no refund) before it fires.
-Core.pendingCasts = {} :: { [Model]: { cancelled: boolean, technique: string } }
+Core.pendingCasts = {} :: { [Model]: { cancelled: boolean, technique: string, dodged: boolean? } }
 
 function Core.interrupt(model: Model): boolean
 	local pending = Core.pendingCasts[model]
@@ -664,7 +670,7 @@ function Core.canAct(model: Model): boolean
 		return true
 	end
 	local now = os.clock()
-	return now >= state.staggerUntil and now >= state.frozenUntil
+	return now >= state.staggerUntil and now >= state.frozenUntil and now >= state.heldUntil
 end
 
 return Core

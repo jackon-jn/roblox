@@ -1,6 +1,6 @@
 --!strict
 -- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
--- (Zone, HazardLine, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
+-- (Zone, DrawLine, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
 -- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
 -- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
 
@@ -13,6 +13,7 @@ local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
+local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Projectiles = require(script.Parent.Parent.Projectiles)
 local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
@@ -487,12 +488,10 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 	return true
 end
 
-handlers.HazardLine = function(cast, _character, root, aim, context)
-	local kit = context.kit
+-- A burning line on the ground, `cframe` at its middle with its X axis along it, `length` studs long.
+local function hazardLine(cast: Cast, cframe: CFrame, length: number, kit: any)
 	local life = FIELD.life
-	local look: Vector3 = kit.flatLook(root, aim)
-	local size = Vector3.new(14, 1, 3) -- across the aim direction
-	local cframe = CFrame.lookAt(aim + Vector3.new(0, 0.5, 0), aim + Vector3.new(0, 0.5, 0) + look)
+	local size = Vector3.new(length, 1, 3)
 	local color = Domains.byId[cast.domain].color
 	local part = Entities.makePart(Enum.PartType.Block, size, cframe, color, 0.4)
 	local line = Entities.spawn("Field", cast.player, part, life, cast.domain, size.X / 2)
@@ -506,6 +505,26 @@ handlers.HazardLine = function(cast, _character, root, aim, context)
 			Hit.apply(tick, enemy)
 		end
 	end)
+end
+
+local DRAW_MIN, DRAW_MAX = 6, 18
+local drawStarts: { [Player]: Vector3 } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Cinder Field: the press marks where the line starts; the release (the dragged aim) is where it ends.
+handlers.DrawLine = function(cast, character, root, aim, context)
+	local kit = context.kit
+	if context.phase == "Start" then
+		drawStarts[cast.player] = aim
+		return true
+	end
+	local from = drawStarts[cast.player] or kit.groundBelow(root.Position + kit.flatLook(root, aim) * 4, character)
+	drawStarts[cast.player] = nil
+	local along = (aim - from) * Vector3.new(1, 0, 1)
+	local direction = if along.Magnitude > 0.5 then along.Unit else kit.flatLook(root, aim):Cross(Vector3.yAxis)
+	local length = math.clamp(along.Magnitude, DRAW_MIN, DRAW_MAX)
+	local middle = from + direction * length / 2
+	local cframe = CFrame.fromMatrix(middle + Vector3.new(0, 0.5, 0), direction, Vector3.yAxis)
+	hazardLine(cast, cframe, length, kit)
 	return true
 end
 
@@ -555,6 +574,15 @@ handlers.Aura = function(cast, character, root, _aim, context)
 	local start = kit.groundBelow(root.Position, character)
 	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, 4)
 	aura.part:SetAttribute("EntityKind", "Aura")
+	-- while it burns, the caster's basic string carries the domain (FrameRunner.basic)
+	local mark = os.clock()
+	character:SetAttribute("Mantle", cast.domain)
+	character:SetAttribute("MantleAt", mark)
+	task.delay(4, function()
+		if character:GetAttribute("MantleAt") == mark then
+			character:SetAttribute("Mantle", nil)
+		end
+	end)
 	aura.act = function(entity)
 		local current = Core.root(character)
 		if current then
@@ -633,11 +661,21 @@ end
 
 local function summon(cast: Cast, _character: Model, _root: BasePart, aim: Vector3, context: any): boolean
 	local p = params(cast)
+	if context.phase == "Recast" then
+		-- a press while the summon lives is a command: strike the enemy at the aim, or go there
+		if not Entities.command(cast.player, aim, cast.technique.id) then
+			context.closeRecast()
+		end
+		return true
+	end
 	local options = cast.options
 	local kind = p.summon or options.summon or "Melee"
 	local entity = Entities.summon(cast, aim, kind, options.slots or 1, p.life or SUMMON.life)
 	entity.prefer = p.prefer
 	entity.living = options.living == true
+	if Mechanics.byId[cast.technique.mechanic].input == "Recast" then
+		context.openRecast() -- the window lasts the summon's life: each press is a command
+	end
 	if p.heal then
 		local power = Core.power(cast.player)
 		entity.act = every(1, true, function(self)
