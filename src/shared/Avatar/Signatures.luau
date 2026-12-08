@@ -22,11 +22,11 @@ local Signatures = {}
 
 -- Eye overlay decal textures, filled in by tools/looks after uploading.
 Signatures.EYES = {
-	yellow = "rbxassetid://138470252550288",
-	red = "rbxassetid://93568395235624",
-	cyan = "rbxassetid://97084620869276",
-	violet = "rbxassetid://90210189883793",
-	gold = "rbxassetid://125055163286272",
+	yellow = "rbxassetid://129116834309391",
+	red = "rbxassetid://83004030680196",
+	cyan = "rbxassetid://129564178368166",
+	violet = "rbxassetid://99667265695145",
+	gold = "rbxassetid://124172155015576",
 }
 
 local LIST: { [string]: Signature } = {

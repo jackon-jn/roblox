@@ -2,7 +2,8 @@
   outfit <crops.json> <front.png> <back.png> <out>  per-part outfit textures with transparent skin (for SurfaceAppearance
       Overlay: the part's Color, i.e. the player's skin tone, shows through). Skin is keyed out by hue where the front
       concept painted it chroma green; the back reuses the front mask, mirrored. Head and hands are fully transparent.
-  face <crops.json> <front.png> <out.png>  a face sticker: the head front with skin keyed out and the hair band removed.
+  face <crops.json> <front.png> <out.png>  a face sticker: the head front with skin keyed out, in the head atlas front
+      cell (head_atlas).
 Needs Pillow. Part textures use the same 3 x 2 cell layout as paint_parts.py.
 """
 import os
@@ -87,6 +88,17 @@ def outfit(crops_path, front_path, back_path, out):
     print("outfit layers ->", out)
 
 
+ATLAS_CELL = 340  # 3 x 2 cells = 1020 x 680, under Roblox's 1024 px image limit (no rescale on upload)
+
+
+def head_atlas(sticker):
+    """A Decal on a MeshPart follows the mesh UVs, and the kit head's front face is the top-left cell of a 3 x 2
+    atlas (art/characters/build.py): the sticker goes in that cell, everything else stays transparent."""
+    atlas = Image.new("RGBA", (3 * ATLAS_CELL, 2 * ATLAS_CELL), (0, 0, 0, 0))
+    atlas.paste(sticker.convert("RGBA").resize((ATLAS_CELL, ATLAS_CELL), Image.LANCZOS), (0, 0))
+    return atlas
+
+
 def find_head(img, guess):
     """The head's box in a bald concept: the topmost run of rows with many skin-hued pixels around the template's head
     position (the head drifts a little between generations)."""
@@ -136,7 +148,7 @@ def face(crops_path, front_path, out_png):
             elif a < 1:  # take the skin out of edge pixels so no light fringe shows on darker skin
                 c = [min(255, max(0, round((v - (1 - a) * skin[i]) / a))) for i, v in enumerate((r, g, b))]
                 px[x, y] = (c[0], c[1], c[2], round(a * 255))
-    sticker.resize((512, 512), Image.LANCZOS).save(out_png)
+    head_atlas(sticker).save(out_png)
     print("face ->", out_png)
 
 

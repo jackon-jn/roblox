@@ -333,6 +333,8 @@ local function show(start: Look?)
 		if found == nil then
 			image.BackgroundTransparency = 1
 			image.Size = UDim2.fromScale(1, 1)
+			-- the sticker is the front cell (top-left) of the head's 3 x 2 atlas (tools/looks/custom_layers.py)
+			image.ImageRectSize = Vector2.new(340, 340)
 			image.Parent = button
 		end
 		image.Image = texture

@@ -44,25 +44,25 @@ Options.HAIR_COLORS = {
 	rgb(120, 40, 60), -- wine
 }
 
--- Face stickers per body (Decal textures for the head's front), 6 each.
--- Face stickers (art/characters/faces.py -> tools/looks/custom_layers.py face -> upload.py), in creator order:
+-- Face stickers, 6 per body: Decal textures in the head atlas front cell (art/characters/faces.py ->
+-- tools/looks/custom_layers.py face -> upload.py), in creator order:
 -- friendly, determined, confident, calm, happy grin, stern.
 Options.FACES = {
 	Boy = {
-		"rbxassetid://100995097561276",
-		"rbxassetid://103473807195558",
-		"rbxassetid://92049347635228",
-		"rbxassetid://114328211527661",
-		"rbxassetid://133497178471171",
-		"rbxassetid://97852778588246",
+		"rbxassetid://92197659205754",
+		"rbxassetid://95045874147621",
+		"rbxassetid://115169310489897",
+		"rbxassetid://86601888056393",
+		"rbxassetid://139316188759167",
+		"rbxassetid://98343694910293",
 	},
 	Girl = {
-		"rbxassetid://122246635353931",
-		"rbxassetid://83864779927847",
-		"rbxassetid://78701167276241",
-		"rbxassetid://91103933965250",
-		"rbxassetid://130068979356291",
-		"rbxassetid://126872248758348",
+		"rbxassetid://93536641122028",
+		"rbxassetid://140663944678243",
+		"rbxassetid://83560627603803",
+		"rbxassetid://138457321860809",
+		"rbxassetid://106427481747078",
+		"rbxassetid://111138618290016",
 	},
 }
 
