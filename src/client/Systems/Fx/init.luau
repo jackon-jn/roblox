@@ -3,7 +3,8 @@
 -- characters and enemies. The frame of an effect gives its shape and the domain its material (Kits), so the
 -- 144 techniques look different by domain x frame. Everything is pooled local decoration under the camera
 -- (Pool); nothing here affects gameplay. A technique with a signature (Signatures/<Domain>.luau) adds or replaces
--- its own look. Private modules: Textures, Kits, Pool, Feel, Pose, EntityFx, Figures, CharacterFx, ReactionFx,
+-- its own look. Bodies act out every cast and hit with full-body anime moves (Moves, MoveBook). Private modules:
+-- Textures, Kits, Pool, Feel, Moves, MoveBook, Sfx, SoundBank, EntityFx, Figures, CharacterFx, ReactionFx,
 -- Space, Shapes, Debris, Quality, Signatures.
 
 local CollectionService = game:GetService("CollectionService")
@@ -25,9 +26,11 @@ local EntityFx = require(script.EntityFx)
 local Feel = require(script.Feel)
 local Kits = require(script.Kits)
 local Pool = require(script.Pool)
-local Pose = require(script.Pose)
+local MoveBook = require(script.MoveBook)
+local Moves = require(script.Moves)
 local Quality = require(script.Quality)
 local ReactionFx = require(script.ReactionFx)
+local Sfx = require(script.Sfx)
 local Shapes = require(script.Shapes)
 local Signatures = require(script.Signatures)
 local Space = require(script.Space)
@@ -41,6 +44,9 @@ local HOLD_STAGES = 3 -- a held charge steps up this many times before it is ful
 local FOLLOW_BEAT = 0.2 -- seconds between the rings of a mark that follows a model
 local CHANNEL_GAP = 0.45 -- a channelled beam lives this long after its last tick (ticks come every 0.2 s)
 local SLASH_WIDTH = 9 -- studs: the widest a slash crescent is drawn, however far the strike reaches
+local CHARGE_WIDEN = 9 -- degrees a rank 3 wind-up widens the caster's view
+local HITSTOP_LIGHT = 0.045 -- seconds both bodies freeze on a hit
+local HITSTOP_STRONG = 0.11
 local SLASH_TILT = math.rad(25) -- a crescent is rolled this far off level, to either side
 local STRIKE_RANGE = Frames.byId.Strike.range
 local CHARGE_MEMORY = 0.6 -- seconds a released charge is remembered for the strike that follows it
@@ -53,6 +59,8 @@ local ROCK = Color3.fromRGB(125, 110, 95)
 local DUST = Color3.fromRGB(175, 160, 135)
 local ICE = Color3.fromRGB(175, 232, 255)
 local SIDEWAYS = CFrame.Angles(0, 0, -math.pi / 2) -- turns an emitter so a `fan` spec spreads level with the ground
+-- frames whose cast glows between both hands (the rest charge in the right hand)
+local TWO_HANDED = { Burst = true, Field = true, Dash = true, Guard = true, Aid = true, Wall = true }
 
 type Bolt = {
 	trail: Pool.TrailUnit?,
@@ -215,6 +223,7 @@ function handlers.Bolt(fx, color, kit, big, _frame, technique)
 		return
 	end
 	-- a fake bolt (fx.fake) is drawn exactly like a real one: it is a feint
+	Sfx.play("whoosh_light", fx.origin, { volume = 0.6 })
 	local size = (if type(fx.size) == "number" then fx.size else 1) * big
 	local scale = math.clamp(size / 2, 0.5, 1.4)
 	local back = facing(fx.origin, -direction)
@@ -296,6 +305,7 @@ function handlers.Slash(fx, color, kit, big, _frame, technique)
 	if fx.direction.Magnitude == 0 then
 		return
 	end
+	Sfx.play("whoosh_light", fx.origin)
 	local direction = fx.direction.Unit
 	local range = fx.range * big
 	local hold = chargeOf(fx.technique, fx.origin)
@@ -364,6 +374,7 @@ end
 function handlers.Blast(fx, color, kit, big)
 	local radius = fx.radius * big
 	Pool.burst(Kits.shared.ring, CFrame.new(ground(fx.position)), color, radius, 1)
+	Sfx.play("shockwave", fx.position)
 	if fx.reaction then
 		return -- the reaction's own burst comes from Combat.Reaction; this ring shows how far it reached
 	end
@@ -532,13 +543,23 @@ function handlers.Cast(fx, color, kit, big)
 	local mechanic = if type(fx.mechanic) == "string" then Mechanics.byId[fx.mechanic] else nil
 	local hold = mechanic ~= nil and mechanic.input == "Hold"
 	local windup = math.clamp(fx.windup, 0.15, 6)
-	local twoHanded = Pose.twoHanded(fx.frame)
+	local twoHanded = TWO_HANDED[fx.frame] == true
 	local hand = handOf(caster, twoHanded)
 	if hand == nil then
 		return
 	end
 	local channel = if mechanic and mechanic.channel then mechanic.channel else 0
-	Pose.play(caster, fx.frame, windup + channel)
+	-- the body acts the cast out: the technique's own move, else its frame's; a recast is a quick snap
+	local technique = if type(fx.technique) == "string" then Techniques.byId[fx.technique] else nil
+	local move = if fx.recast == true
+		then MoveBook.recast
+		else (if technique then MoveBook.byTechnique[technique.id] else nil) or MoveBook.byFrame[fx.frame]
+	if move then
+		Moves.play(caster, move, windup + channel)
+	end
+	if technique and technique.rank == 3 and caster == Players.LocalPlayer.Character and fx.recast ~= true then
+		Feel.charge(CHARGE_WIDEN, windup) -- a big move's wind-up pulls the view wide; the release snaps it back
+	end
 	endCast(caster)
 	local root = caster.PrimaryPart
 	if fx.frame == "Summon" and type(fx.technique) == "string" then
@@ -578,6 +599,14 @@ end
 function handlers.Hit(fx, color, kit)
 	local strong = fx.crit == true or fx.heavy == true
 	Feel.flash(fx.target)
+	Sfx.play(if strong then "hit_heavy" else "hit_light", fx.position)
+	if fx.crit == true then
+		Sfx.play("hit_crit_sting", fx.position)
+	end
+	if fx.target:IsA("Model") then
+		-- the body reacts: a flinch, or a reel on a heavy hit
+		Moves.play(fx.target, if strong then MoveBook.reactions.heavy else MoveBook.reactions.light, 0)
+	end
 	local at = CFrame.new(fx.position)
 	Pool.burst(Kits.shared.impact, at, color, if strong then 1.6 else 1, if strong then 2 else 1)
 	Pool.burst(kit.bits, at, color, if strong then 1 else 0.7, if strong then 10 else 5)
@@ -585,14 +614,12 @@ function handlers.Hit(fx, color, kit)
 	local mine = Players.LocalPlayer.Character
 	if mine and (fx.target == mine or fx.attacker == mine) then
 		Feel.shake(if strong then 0.75 else 0.4)
-		if strong then
-			-- hitstop: both bodies hold still for a few frames, so the blow lands
-			local bodies: { Model } = { fx.target }
-			if typeof(fx.attacker) == "Instance" and fx.attacker:IsA("Model") then
-				table.insert(bodies, fx.attacker)
-			end
-			Feel.hitstop(bodies, 0.07)
+		-- hitstop: both bodies hold still for a few frames so the blow lands (longer on a strong hit)
+		local bodies: { Model } = { fx.target }
+		if typeof(fx.attacker) == "Instance" and fx.attacker:IsA("Model") then
+			table.insert(bodies, fx.attacker)
 		end
+		Feel.hitstop(bodies, if strong then HITSTOP_STRONG else HITSTOP_LIGHT)
 		if strong and fx.attacker == mine then
 			Feel.punch()
 			if fx.crit == true then
@@ -661,6 +688,7 @@ local function onMove(direction: any, _distance: any, duration: any)
 		return
 	end
 	local unit = direction.Unit
+	Sfx.ui("dash_whoosh", { volume = 0.7 })
 	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground(root.Position)), DUST, 0.7, 4)
 	Pool.burst(Kits.shared.lines, facing(root.Position + unit * 2, -unit), WHITE, 1, 7)
 	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(root.Position), WHITE, 1.1, 30)
@@ -898,6 +926,9 @@ local function refresh(model: Model, entry: Tracked)
 		if not had[id] and APPLY_BURST[id] then
 			statusApplied(model, id)
 		end
+		if not had[id] and id == "Lifted" then
+			Moves.play(model, MoveBook.reactions.launch, 0) -- thrown into the air: arched back, limbs flung
+		end
 		-- affinity marks arrive as "~Name": muted gold, without the "~"
 		local isMark = string.sub(id, 1, 1) == "~"
 		local status = Statuses.byId[id]
@@ -1008,8 +1039,9 @@ local function watchPlayer(player: Player)
 end
 
 function Fx.start()
+	Sfx.preload() -- so the first cast of the session is not silent while its sounds load
 	Feel.start()
-	Pose.start()
+	Moves.start()
 	EntityFx.start()
 	CharacterFx.start()
 	RunService.RenderStepped:Connect(step)

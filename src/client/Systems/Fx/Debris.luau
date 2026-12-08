@@ -9,7 +9,7 @@ local Space = require(script.Parent.Space)
 
 local Debris = {}
 
-local MAX_ROCKS = 48
+local MAX_ROCKS = 72
 local MAX_MARKS = 10
 local GRAVITY = 70 -- studs per second squared on flung rocks
 local RISE = 0.12 -- seconds a rim rock takes to punch up

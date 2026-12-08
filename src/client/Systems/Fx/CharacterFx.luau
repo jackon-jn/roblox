@@ -8,7 +8,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
 local Kits = require(script.Parent.Kits)
@@ -18,7 +17,7 @@ local CharacterFx = {}
 
 local AURA_RANGE = 80 -- studs from the camera; no aura particles beyond it
 -- particles alive around one character: 4 on a touch device, 12 on PC
-local AURA_ALIVE = if UserInputService.TouchEnabled then 4 else 12
+local AURA_ALIVE = 12
 local AURA_STRONG = 1.35 -- tier 3 and hybrids: 5.4 alive on touch, 16 on PC
 local GLOW_RATE = 2.5 -- ground glows per second (each lives 0.8 s, so two overlap)
 local FEET = Vector3.new(0, -2.85, 0) -- from the root of a standing character to just above the ground
