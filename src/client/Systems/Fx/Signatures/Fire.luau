@@ -29,6 +29,7 @@ local UP = Vector3.yAxis
 local FLAT = Enum.ParticleOrientation.VelocityPerpendicular
 local PARALLEL = Enum.ParticleOrientation.VelocityParallel
 local FIELD_LIFE = Frames.byId.Field.life
+local PILLAR_RADIUS = Frames.byId.Burst.radius
 local DASH_FOLLOW = 0.35 -- ponytail: seconds the Blazing Step flames follow the caster; the server's dash time is not sent
 
 local function spec(key: string, props: { [string]: any }): Kits.Spec
@@ -40,15 +41,15 @@ end
 
 local FLAME_BALL = spec("ball", {
 	texture = T.flameLoop,
-	size = { 1.9, 1.4, 0.4 },
-	life = { 0.12, 0.2 },
+	size = { 2, 1.4, 0.4 },
+	life = { 0.06, 0.1 },
 	speed = { 0, 1 },
 	rot = { 0, 360 },
 	rotSpeed = { -300, 300 },
-	emission = 0.9,
-	brightness = 4,
+	emission = 0.7,
+	brightness = 2.5,
 	tint = ORANGE,
-	shades = { 0.55, 0, -0.45 },
+	shades = { 0.35, 0, -0.45 },
 	alpha = { 0, 0.1, 1 },
 	flipbook = false,
 })
@@ -395,20 +396,21 @@ signatures["Fire.FlameSweep"] = {
 		local center = CFrame.lookAlong(fx.origin + direction * range * 0.5 + Vector3.new(0, 0.4, 0), direction)
 		Shapes.play("crescent", {
 			cframe = center * CFrame.Angles(0, math.rad(50), 0),
-			from = Vector3.new(range * 1.2, 0.4, range * 0.45),
-			to = Vector3.new(range * 2, 0.6, range * 0.8),
+			from = Vector3.new(range * 1.2, 1, range * 0.45),
+			to = Vector3.new(range * 2.2, 1.6, range * 0.9),
 			color = ORANGE,
-			life = 0.22,
-			alpha = { 0, 0.2, 1 },
+			life = 0.24,
+			alpha = { 0, 0.15, 1 },
 			spin = -450,
+			material = Enum.Material.ForceField,
 		})
 		Shapes.play("crescent", {
 			cframe = center * CFrame.Angles(0, math.rad(50), 0),
-			from = Vector3.new(range * 0.9, 0.25, range * 0.3),
-			to = Vector3.new(range * 1.6, 0.35, range * 0.5),
+			from = Vector3.new(range * 0.9, 0.3, range * 0.25),
+			to = Vector3.new(range * 1.8, 0.4, range * 0.4),
 			color = WHITE_HOT,
 			life = 0.14,
-			alpha = { 0, 1 },
+			alpha = { 0.1, 1 },
 			spin = -450,
 		})
 		-- flames roll along the arc after the blade
@@ -514,15 +516,21 @@ signatures["Fire.BlazingStep"] = {
 -- Inferno Pillar: a fire sigil spins and the ground cracks and rumbles; then a twisting column of fire erupts,
 -- a shockwave races out, rocks are thrown and a scorched crater is left behind.
 signatures["Fire.InfernoPillar"] = {
-	Telegraph = function(fx, _color, _kit, _big)
-		local at = Space.ground(fx.position)
-		local radius = fx.radius
-		local seconds = math.max(fx.duration, 0.15)
+	-- the windup is the real tell (the server's ground telegraph comes only 0.1 s before the eruption), so the
+	-- danger circle, sigil, cracks and licking flames show at the aim point for the whole windup
+	Cast = function(fx, color, _kit, _big)
+		if typeof(fx.point) ~= "Vector3" then
+			return nil
+		end
+		local at = Space.ground(fx.point)
+		local radius = PILLAR_RADIUS
+		local seconds = math.clamp(fx.windup, 0.15, 3)
+		Pool.burst(Kits.shared.rim, CFrame.new(at), color, radius, 1, seconds)
 		Pool.burst(SEAL, CFrame.new(at + Vector3.new(0, 0.05, 0)), ORANGE, radius, 1, seconds)
 		Pool.burst(Kits.shared.inward, CFrame.new(at), ORANGE, radius, 2, seconds)
-		local floor = Space.floor(fx.position)
+		local floor = Space.floor(fx.point)
 		if floor then
-			Debris.mark(floor, T.crack, radius * 2.2, seconds + 0.6, ORANGE, 0.1)
+			Debris.mark(floor, T.crack, radius * 2.2, seconds + 0.8, ORANGE, 0.1)
 		end
 		local steps = 4
 		for index = 1, steps do
@@ -535,7 +543,7 @@ signatures["Fire.InfernoPillar"] = {
 				rumble(at, 0.06 * index, 40)
 			end)
 		end
-		return nil -- the generic rim and fill stay: they are the readable danger area
+		return nil -- the generic pose and hand glow still play
 	end,
 	Blast = function(fx, _color, _kit, big)
 		local radius = fx.radius * big
@@ -554,17 +562,18 @@ signatures["Fire.InfernoPillar"] = {
 			to = Vector3.new(radius * 1.1, radius * 7, radius * 1.1),
 			color = ORANGE,
 			life = 0.6,
-			alpha = { 0.15, 0.3, 1 },
+			alpha = { 0, 0.2, 1 },
 			ease = 5,
+			material = Enum.Material.ForceField,
 		})
 		Shapes.play("column", {
 			cframe = CFrame.new(at),
 			base = true,
 			from = Vector3.new(radius * 0.9, 1, radius * 0.9),
-			to = Vector3.new(radius * 0.45, radius * 7.5, radius * 0.45),
+			to = Vector3.new(radius * 0.3, radius * 7.5, radius * 0.3),
 			color = WHITE_HOT,
-			life = 0.45,
-			alpha = { 0, 0.1, 1 },
+			life = 0.4,
+			alpha = { 0.2, 0.4, 1 },
 			ease = 5,
 		})
 		Shapes.play("twister", {
@@ -610,7 +619,7 @@ signatures["Fire.InfernoPillar"] = {
 		end
 		if Quality.extras() then
 			task.delay(0.25, function()
-				Pool.burst(SMOKE, CFrame.new(at + UP * radius * 3), SOOT, radius * 0.6, Quality.count(6))
+				Pool.burst(SMOKE, CFrame.new(at + UP * radius * 1.5), SOOT, radius * 0.45, Quality.count(6))
 			end)
 		end
 		return true
