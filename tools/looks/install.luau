@@ -38,6 +38,20 @@ local function maps(part, m)
 	sa.Parent = part
 end
 
+-- Mesh ids by MeshPart name, read from uploaded Model assets (a recipe may name models instead of meshes).
+local meshIds = {}
+for _, modelId in { R.bodyModel, R.extrasModel } do
+	if modelId then
+		local model = game:GetService("InsertService"):LoadAsset(tonumber(string.match(modelId, "%d+")))
+		for _, d in model:GetDescendants() do
+			if d:IsA("MeshPart") then
+				meshIds[d.Name] = d.MeshId
+			end
+		end
+		model:Destroy()
+	end
+end
+
 local function mesh(id, name)
 	local part = AssetService:CreateMeshPartAsync(Content.fromUri(id))
 	part.Name = name
@@ -52,7 +66,7 @@ local base = Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("Human
 local model = Instance.new("Folder")
 model.Name = R.name
 for name, p in R.body do
-	local part = mesh(p.mesh, name)
+	local part = mesh(p.mesh or meshIds[name], name)
 	local blocky = base:FindFirstChild(name)
 	part.CanCollide = blocky.CanCollide
 	part.CanQuery = blocky.CanQuery
@@ -82,7 +96,7 @@ local listed = {}
 local extras = Instance.new("Folder")
 extras.Name = R.extrasFolder
 for name, e in R.extras do
-	local part = mesh(e.mesh, name)
+	local part = mesh(e.mesh or meshIds[name], name)
 	part.CanCollide = false
 	part.CanQuery = false
 	part.CanTouch = false

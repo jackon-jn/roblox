@@ -1,4 +1,5 @@
-"""Uploads FBX files to Roblox as Model assets through Open Cloud and prints their asset ids (JSON).
+"""Uploads FBX files (as Model assets) and PNG files (as Image assets) to Roblox through Open Cloud and prints their
+asset ids (JSON).
 
 Usage: python3 upload.py <creator user id> <file.fbx> [...]
 The API key is read from ~/.config/roblox/opencloud-key (never from the repo). It needs the Assets read and write
@@ -24,12 +25,16 @@ def request(method, url, key, body=None, content_type=None):
         return json.loads(resp.read().decode())
 
 
+TYPES = {".fbx": ("Model", "model/fbx"), ".png": ("Image", "image/png")}
+
+
 def upload(path, user_id, key):
     name = os.path.splitext(os.path.basename(path))[0]
+    asset_type, mime = TYPES[os.path.splitext(path)[1].lower()]
     meta = {
-        "assetType": "Model",
-        "displayName": f"Demon {name}",
-        "description": "Toon Demon accessory",
+        "assetType": asset_type,
+        "displayName": name[:50],
+        "description": "Character art",
         "creationContext": {"creator": {"userId": str(user_id)}},
     }
     boundary = uuid.uuid4().hex
@@ -38,7 +43,7 @@ def upload(path, user_id, key):
     body = (
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n{json.dumps(meta)}\r\n"
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"fileContent\"; filename=\"{os.path.basename(path)}\"\r\n"
-        f"Content-Type: model/fbx\r\n\r\n"
+        f"Content-Type: {mime}\r\n\r\n"
     ).encode() + data + f"\r\n--{boundary}--\r\n".encode()
     op = request("POST", f"{API}/assets", key, body, f"multipart/form-data; boundary={boundary}")
     for _ in range(60):  # the upload is an operation: poll until it is done

@@ -1,0 +1,230 @@
+{
+ "name": "Unbound_Boy",
+ "extrasFolder": "Unbound_Boy",
+ "source": "art/characters (concept via mflux, built by build.py); assets on omivie's account",
+ "extrasTexture": "rbxassetid://132045659300801",
+ "body": {
+  "Head": {
+   "centre": [
+    0.0,
+    4.867,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    4.867,
+    0
+   ],
+   "texture": "rbxassetid://127740413404900",
+   "mesh": "rbxassetid://130132643692366"
+  },
+  "UpperTorso": {
+   "centre": [
+    0.0,
+    3.442,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    3.442,
+    0
+   ],
+   "texture": "rbxassetid://103081705933059",
+   "mesh": "rbxassetid://116976438768312"
+  },
+  "LowerTorso": {
+   "centre": [
+    0.0,
+    2.393,
+    0.0
+   ],
+   "base_centre": [
+    0,
+    2.393,
+    0
+   ],
+   "texture": "rbxassetid://138049697166967",
+   "mesh": "rbxassetid://103581611122454"
+  },
+  "LeftUpperArm": {
+   "centre": [
+    -1.472,
+    3.621,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    3.621,
+    0
+   ],
+   "texture": "rbxassetid://119748634188552",
+   "mesh": "rbxassetid://72643349526551"
+  },
+  "RightUpperArm": {
+   "centre": [
+    1.472,
+    3.621,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    3.621,
+    0
+   ],
+   "texture": "rbxassetid://109170923389011",
+   "mesh": "rbxassetid://117542489018405"
+  },
+  "LeftLowerArm": {
+   "centre": [
+    -1.472,
+    2.991,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.991,
+    0
+   ],
+   "texture": "rbxassetid://126151685219772",
+   "mesh": "rbxassetid://131613340720738"
+  },
+  "RightLowerArm": {
+   "centre": [
+    1.472,
+    2.991,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.991,
+    0
+   ],
+   "texture": "rbxassetid://100347003010876",
+   "mesh": "rbxassetid://138656755635615"
+  },
+  "LeftHand": {
+   "centre": [
+    -1.472,
+    2.327,
+    0.0
+   ],
+   "base_centre": [
+    -1.472,
+    2.327,
+    0
+   ],
+   "texture": "rbxassetid://105229582893306",
+   "mesh": "rbxassetid://109608229348425"
+  },
+  "RightHand": {
+   "centre": [
+    1.472,
+    2.327,
+    0.0
+   ],
+   "base_centre": [
+    1.472,
+    2.327,
+    0
+   ],
+   "texture": "rbxassetid://75853184453497",
+   "mesh": "rbxassetid://80844920178424"
+  },
+  "LeftUpperLeg": {
+   "centre": [
+    -0.498,
+    1.721,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    1.721,
+    0
+   ],
+   "texture": "rbxassetid://107384948712498",
+   "mesh": "rbxassetid://136015735577100"
+  },
+  "RightUpperLeg": {
+   "centre": [
+    0.498,
+    1.721,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    1.721,
+    0
+   ],
+   "texture": "rbxassetid://95759751728805",
+   "mesh": "rbxassetid://92643601295320"
+  },
+  "LeftLowerLeg": {
+   "centre": [
+    -0.498,
+    0.858,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    0.858,
+    0
+   ],
+   "texture": "rbxassetid://75514781488423",
+   "mesh": "rbxassetid://86345026391778"
+  },
+  "RightLowerLeg": {
+   "centre": [
+    0.498,
+    0.859,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    0.859,
+    0
+   ],
+   "texture": "rbxassetid://132951477119062",
+   "mesh": "rbxassetid://75349376320446"
+  },
+  "LeftFoot": {
+   "centre": [
+    -0.498,
+    0.156,
+    0.0
+   ],
+   "base_centre": [
+    -0.498,
+    0.156,
+    0
+   ],
+   "texture": "rbxassetid://131720762795016",
+   "mesh": "rbxassetid://77461633305696"
+  },
+  "RightFoot": {
+   "centre": [
+    0.498,
+    0.156,
+    0.0
+   ],
+   "base_centre": [
+    0.498,
+    0.156,
+    0
+   ],
+   "texture": "rbxassetid://132728294917433",
+   "mesh": "rbxassetid://131236885078525"
+  }
+ },
+ "extras": {
+  "Hair": {
+   "attach": "Head",
+   "offset": [
+    0.0,
+    0.29,
+    -0.005
+   ],
+   "neon": false,
+   "mesh": "rbxassetid://93581277590554"
+  }
+ }
+}

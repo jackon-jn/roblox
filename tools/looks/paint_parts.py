@@ -11,7 +11,7 @@ Background pixels are filled with skin colour. Sides blend the front's and back'
 (or the back's only, with "sides": "back", for a face whose eyes and mouth would streak); top and bottom take the
 mean colour of the nearest rows.
 art/demon/body_paint.py maps the box faces onto these cells with the same layout. Also writes skin.json with the
-mean colour of the UpperTorso front (used to colour the extras).
+mean colour of the UpperTorso front and the hair colour (top band of the head front), used to colour 3D pieces.
 """
 import json
 import os
@@ -84,7 +84,15 @@ def main():
         sheet.save(os.path.join(out, f"{part}.png"))
     t = crops["UpperTorso"]["front"]
     skin = ImageStat.Stat(front.crop((t[0] + 20, t[1] + 40, t[0] + 60, t[1] + 80))).mean
-    json.dump({"skin": [round(v / 255, 3) for v in skin]}, open(os.path.join(out, "skin.json"), "w"))
+    h = crops["Head"]["front"]  # hair colour: the upper band of the head, minus background and skin pixels
+    w, hh = h[2] - h[0], h[3] - h[1]
+    face = ImageStat.Stat(front.crop((h[0] + w // 3, h[1] + hh * 11 // 20, h[2] - w // 3, h[1] + hh * 13 // 20))).mean
+    band = front.crop((h[0] + w // 8, h[1] + hh // 14, h[2] - w // 8, h[1] + hh // 4)).getdata()
+    far = lambda p, c: sum((p[i] - c[i]) ** 2 for i in range(3)) > 45**2
+    picked = sorted((p for p in band if far(p, bg) and far(p, face)), key=sum)
+    hair = picked[len(picked) * 3 // 10] if picked else face  # a bit below the median: hair highlights skew light
+    json.dump({"skin": [round(v / 255, 3) for v in skin], "hair": [round(v / 255, 3) for v in hair]},
+              open(os.path.join(out, "skin.json"), "w"))
     print("wrote", len(crops), "part textures to", out)
 
 
