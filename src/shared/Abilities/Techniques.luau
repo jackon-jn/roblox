@@ -52,7 +52,7 @@ t(
 	"Ember Bolt",
 	1,
 	"ChargeBolt",
-	"Hold to grow a fireball; full size at 1.2 s, and you can keep it 2 s more. Flies far; a full one explodes.",
+	"Tap to charge a fireball as you move (full at 1.2 s). Click: throw it far, a full one explodes. Right click: lob it close into a burning crater.",
 	"Fire + Wet = Steam Veil (R01)."
 )
 t(
@@ -64,11 +64,11 @@ t(
 	"Fire + Oilcoat = Flashover (R04)."
 )
 t(
-	"Fire.CinderField",
-	"Cinder Field",
+	"Fire.CinderRain",
+	"Cinder Rain",
 	2,
-	"ChargeLob",
-	"Hold to grow a meteor over your head; release to hurl it. The bigger it is, the wider the burning crater.",
+	"Barrage",
+	"Call down a rain of meteors for 5 s. The storm follows your cursor: steer it onto enemies while you fight.",
 	"Wind spreads the zone (R05)."
 )
 t(
@@ -336,11 +336,11 @@ t(
 	{ push = 2 }
 )
 t(
-	"Wind.Skystride",
-	"Skystride",
+	"Wind.SkyStrike",
+	"Sky Strike",
 	3,
 	"SkyDrop",
-	"Shoot into the sky for a bird's-eye view, move the circle, press again (or click) to dive-bomb it.",
+	"Shoot into the sky and look straight down: move the circle inside your strike zone, click (or press again) to dive-bomb it.",
 	"Force knocks lifted targets down (R16).",
 	{ lift = true }
 )

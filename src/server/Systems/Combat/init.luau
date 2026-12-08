@@ -22,6 +22,8 @@ local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 
 type Recast = { expires: number, step: number, data: { [string]: any } }
 
+type Holding = { slot: number, released: boolean, aim: Vector3, lob: boolean } -- lob: let go with a right click
+
 type Runtime = {
 	loadout: { string },
 	cooldowns: { [string]: number },
@@ -29,7 +31,7 @@ type Runtime = {
 	basicReady: number,
 	dodgeReady: number,
 	recasts: { [string]: Recast }, -- open recast windows by technique id
-	holding: { slot: number, released: boolean, aim: Vector3 }?, -- a Hold technique being charged
+	holding: Holding?, -- a Hold technique being charged
 	perfect: { technique: string, at: number, cast: Hit.Cast }?, -- the timed second press of the current windup
 	basicStep: number, -- position in the 4-hit basic string
 	basicAt: number,
@@ -373,7 +375,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 	local pending = { cancelled = false, technique = technique.id, dodged = false }
 	Core.pendingCasts[character] = pending
 	-- a Hold records its key-up from the start, so a tap released during the windup is not lost
-	local hold = if isHold then { slot = slot, released = false, aim = point } else nil
+	local hold: Holding? = if isHold then { slot = slot, released = false, aim = point, lob = false } else nil
 	state.holding = hold
 	local function interrupted(): boolean
 		local stopped = pending.cancelled or not canFire(player, character)
@@ -416,7 +418,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 			return
 		end
 		-- Hold: Start now, Release when the key comes up (Combat.Release) or at maxHold.
-		local holding = hold :: { slot: number, released: boolean, aim: Vector3 }
+		local holding = hold :: Holding
 		local started = os.clock()
 		local startContext = newContext(player, technique)
 		startContext.phase = "Start"
@@ -443,20 +445,22 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		local releaseContext = newContext(player, technique)
 		releaseContext.phase = "Release"
 		releaseContext.hold = held
+		releaseContext.lob = holding.lob
 		local releasePoint = if technique.frame == "Bolt"
 			then holding.aim
 			else resolveAim(character, Core.root(character) or root, holding.aim, range)
 		FrameRunner.run(cast, character, releasePoint, releaseContext)
 		-- tells every client this caster's charge is over (two players may hold the same technique)
-		Core.fx({ kind = "CastEnd", caster = character, technique = technique.id })
+		Core.fx({ kind = "CastEnd", caster = character, technique = technique.id, lob = holding.lob })
 	end)
 end
 
-local function onRelease(player: Player, slot: number, aim: Vector3)
+local function onRelease(player: Player, slot: number, aim: Vector3, lob: boolean?)
 	local hold = runtime(player).holding
 	if hold and hold.slot == slot then
 		hold.released = true
 		hold.aim = aim
+		hold.lob = lob == true
 	end
 end
 
@@ -958,9 +962,22 @@ function Combat.start()
 		end,
 		perSecond = 15,
 	}, onCast)
+	-- the pointer a steered technique follows (Cinder Rain); only stored while one runs (Core.state.aim set)
+	Net.on("Combat.Aim", {
+		check = function(_player, aim)
+			return isFiniteVector(aim)
+		end,
+		perSecond = 15,
+	}, function(player: Player, aim: Vector3)
+		local character = player.Character
+		local state = if character then Core.states[character] else nil
+		if state and state.aim then
+			state.aim = aim
+		end
+	end)
 	Net.on("Combat.Release", {
-		check = function(_player, slot, aim)
-			return isSlot(slot) and isFiniteVector(aim)
+		check = function(_player, slot, aim, lob)
+			return isSlot(slot) and isFiniteVector(aim) and (lob == nil or type(lob) == "boolean")
 		end,
 		perSecond = 15,
 	}, onRelease)

@@ -79,7 +79,10 @@ type SlotView = {
 	domain: string?, -- of a technique whose hits can trigger combos
 	primed: boolean, -- its technique would trigger a combo on the aimed-at enemy
 	down: boolean, -- its key or button is held
-	charging: number?, -- os.clock() when the server accepted a Hold cast with the key still down
+	charging: number?, -- os.clock() when the server accepted a Hold cast with the key still down (or latched)
+	downAt: number, -- os.clock() of the last press
+	latchedUntil: number, -- a Hold tapped (not held) keeps charging until a click, a second press, or this time
+	thrown: boolean, -- the charge was already let go by a click while the key was still down
 	recastFinish: number, -- os.clock() when the open press-again window closes
 	recastTotal: number,
 	recastCount: number, -- windows opened in a row (Combo: the next press is hit count + 1)
@@ -195,7 +198,7 @@ end
 local function aimPoint(useMouse: boolean): Vector3
 	local sky = Fx.SkyAim.point()
 	if sky then
-		return sky -- Skystride: the circle on the ground is the aim
+		return sky -- Sky Strike: the circle on the ground is the aim
 	end
 	local _, point = aim(useMouse)
 	return point
@@ -255,9 +258,38 @@ local function dodgeDirection(): Vector3
 	return if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
 end
 
+local TAP = 0.3 -- a Hold key let go sooner than this latches the charge instead of firing it
+
+-- Lets go of a charging Hold technique: `lob` (right click) throws it close in an arc instead of straight.
+local function letGo(slot: number, useMouse: boolean, lob: boolean)
+	local view = slots[slot]
+	view.charging = nil
+	view.latchedUntil = 0
+	view.thrown = view.down
+	Net.fireServer("Combat.Release", slot, aimPoint(useMouse), lob)
+end
+
+-- The slot whose Hold technique is charging now (key held, or tapped and latched), if any.
+local function chargingSlot(): number?
+	local now = os.clock()
+	for slot, view in slots do
+		local hold = view.mechanic ~= nil and view.mechanic.input == "Hold"
+		if hold and not view.thrown and ((view.down and view.charging) or view.latchedUntil > now) then
+			return slot
+		end
+	end
+	return nil
+end
+
 local function cast(slot: number, useMouse: boolean)
 	local view = slots[slot]
+	if view.latchedUntil > os.clock() then
+		letGo(slot, useMouse, false) -- a second press throws a latched charge
+		return
+	end
 	view.down = true
+	view.downAt = os.clock()
+	view.thrown = false
 	if TOUCH and view.technique ~= "" and casts < TOUCH_HINT_CASTS then
 		casts += 1
 		refreshHint()
@@ -281,14 +313,29 @@ end
 -- The end of a hold (key or button up). Only Hold techniques listen for it.
 local function release(slot: number, useMouse: boolean)
 	local view = slots[slot]
-	view.down = false
-	view.charging = nil
-	if view.mechanic and view.mechanic.input == "Hold" then
-		Net.fireServer("Combat.Release", slot, aimPoint(useMouse))
+	local mechanic = view.mechanic
+	if not view.down then
+		return
 	end
+	view.down = false
+	if mechanic == nil or mechanic.input ~= "Hold" or view.thrown then
+		view.thrown = false
+		return
+	end
+	if os.clock() - view.downAt < TAP and mechanic.id ~= "Block" then
+		-- a tap: the charge goes on by itself (moving freely) until a click or a second press, or it fires at full
+		view.latchedUntil = view.downAt + mechanic.windup + (mechanic.maxHold or 0) + 0.3
+		return
+	end
+	letGo(slot, useMouse, false)
 end
 
 local function basic(useMouse: boolean)
+	local charging = chargingSlot()
+	if charging then
+		letGo(charging, useMouse, false) -- a click throws the charge
+		return
+	end
 	local sky = Fx.SkyAim.technique()
 	local skySlot = if sky then slotOf(sky) else nil
 	if skySlot then
@@ -390,7 +437,7 @@ local function teach(slot: number, technique: Techniques.Technique, mechanic: Me
 	local how = if mechanic.input == "Recast"
 		then `{if TOUCH then "tap it" else `press {key}`} again within {mechanic.recastWindow or 1} s`
 		elseif mechanic.id == "Block" then `hold {key} to block`
-		else `hold {key} to charge, release to fire`
+		else `tap {key} to charge as you move, then click to throw (right click: lob it close)`
 	showNotice(`{technique.name}: {how}`, TEACH_SECONDS)
 end
 
@@ -421,6 +468,7 @@ local function refreshLoadout(initial: boolean?)
 		view.stripe.BackgroundColor3 = color
 		if changed then
 			view.charging, view.recastFinish, view.recastCount = nil, 0, 0
+			view.latchedUntil = 0
 			if technique and mechanic and not initial then
 				teach(slot, technique, mechanic)
 			end
@@ -575,6 +623,9 @@ local function slotButton(parent: Instance, slot: number): TextButton
 		primed = false,
 		down = false,
 		charging = nil,
+		downAt = 0,
+		latchedUntil = 0,
+		thrown = false,
 		recastFinish = 0,
 		recastTotal = 1,
 		recastCount = 0,
@@ -825,6 +876,11 @@ function Hud.start()
 			dodge()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			basic(true)
+		elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+			local charging = chargingSlot()
+			if charging then
+				letGo(charging, true, true) -- a right click lobs the charge close
+			end
 		end
 	end)
 
@@ -888,7 +944,7 @@ function Hud.start()
 			view.finish = os.clock() + seconds
 			view.total = seconds
 			-- the server took the cast: a Hold still held starts charging
-			if view.down and view.mechanic and view.mechanic.input == "Hold" then
+			if (view.down or view.latchedUntil > os.clock()) and view.mechanic and view.mechanic.input == "Hold" then
 				view.charging = os.clock()
 			end
 		end
@@ -908,6 +964,19 @@ function Hud.start()
 		end
 	end)
 	Net.onClient("Combat.Move", move)
+	-- the player's own body never trips: a dive landing or a dash into a bandit at speed made the humanoid fall
+	-- over (a ragdoll with the joint upgrade). Knockdowns are for enemies; a player is never meant to be floored.
+	local function noTrip(character: Model)
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if humanoid and humanoid:IsA("Humanoid") then
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		end
+	end
+	player.CharacterAdded:Connect(noTrip)
+	if player.Character then
+		task.spawn(noTrip, player.Character)
+	end
 	Fx.SkyAim.fire = function(technique: string)
 		local slot = slotOf(technique)
 		if slot then

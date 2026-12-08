@@ -237,17 +237,70 @@ local GROW_TIME = 1.2 -- Ember Bolt: seconds of holding to reach full size (the 
 local SMALL_RADIUS, FULL_RADIUS = 0.9, 3.2
 local FULL_BLAST = 9 -- studs: a full-size fireball explodes where it ends
 
+local LOB_RANGE = 30 -- Ember Bolt lobbed: lands at most this far (flat)
+
+-- Ember Bolt lobbed (right click): the fireball arcs to the aim and bursts into a burning crater, wider the bigger
+-- it grew.
+local function lobFireball(cast: Hit.Cast, character: Model, root: BasePart, aim: Vector3, context: any, grown: number)
+	local kit = context.kit
+	local flat = (aim - root.Position) * Vector3.new(1, 0, 1)
+	if flat.Magnitude > LOB_RANGE then
+		flat = flat.Unit * LOB_RANGE
+	end
+	worldFilter(character)
+	local above = root.Position + flat + Vector3.new(0, 8, 0)
+	local ground = workspace:Raycast(above, Vector3.new(0, -40, 0), worldParams)
+	local landing = if ground then ground.Position else above - Vector3.new(0, 11, 0)
+	local radius = 4 + 5 * grown
+	local flight = 0.45 + 0.3 * grown
+	local color = kit.colorOf(cast)
+	local style = { domain = cast.domain, technique = cast.technique.id, size = SMALL_RADIUS * 1.6 + 3.5 * grown }
+	Core.fx({
+		kind = "Telegraph",
+		position = landing,
+		radius = radius,
+		duration = flight,
+		color = color,
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
+	Projectiles.lob(muzzle(root) + Vector3.new(0, 1.5, 0), landing, flight, color, style, function(position)
+		if cast.player.Parent == nil then
+			return
+		end
+		Core.fx({
+			kind = "Blast",
+			position = position,
+			radius = radius,
+			lob = true, -- the crater, not the full-shot explosion
+			color = color,
+			domain = cast.domain,
+			technique = cast.technique.id,
+		})
+		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil) do
+			Hit.apply(cast, enemy, 0.5 + 0.6 * grown)
+		end
+		local burning = table.clone(cast)
+		burning.coef = cast.coef * 0.4
+		Entities.field(burning, position, radius, 3 + 2 * grown)
+	end)
+end
+
 --[[
-	Ember Bolt: a fireball grows in the hand while the key is held (full at GROW_TIME, kept up to 2 s more), then
-	is thrown along the aim. Size, speed and damage follow the charge; a full one explodes where it ends, burning
-	and knocking back everything round it.
+	Ember Bolt: a fireball grows in the hand while charging (full at GROW_TIME, kept up to 2 s more). A click (or
+	letting go of the key) throws it straight and far: size, speed and damage follow the charge, and a full one
+	explodes where it ends. A right click lobs it close instead, into a burning crater (lobFireball).
 ]]
-function handlers.ChargeBolt(cast, _character, root, aim, context)
+function handlers.ChargeBolt(cast, character, root, aim, context)
 	if context.phase ~= "Release" then
 		return true -- growing: the client draws the ball in the hand from the Cast tell
 	end
 	local maxHold = Mechanics.byId.ChargeBolt.maxHold or GROW_TIME
 	local grown = math.clamp(context.hold * maxHold / GROW_TIME, 0, 1)
+	if context.lob then
+		lobFireball(cast, character, root, aim, context, grown)
+		return true
+	end
 	local full = grown >= 0.98
 	local radius = SMALL_RADIUS + (FULL_RADIUS - SMALL_RADIUS) * grown
 	local params = paramsOf(cast)

@@ -1,6 +1,6 @@
 --!strict
 -- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
--- (Zone, ChargeLob, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
+-- (Zone, Barrage, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
 -- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
 -- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
 
@@ -492,34 +492,78 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 end
 
 local HORDE_SLOTS = 0.375 -- 5 x 0.375 = 1.875 summon slots (exact in binary, so the cap of 2 keeps all five)
-local GROW_TIME = 1.2 -- Cinder Field: seconds of holding to reach full size (the client grows the meteor in step)
+local RAIN_TIME = 5
+local RAIN_EVERY = 0.2 -- seconds between two meteors
+local RAIN_RADIUS = 6 -- meteors land at random inside this circle
+local RAIN_SPEED = 22 -- studs/s the circle moves toward the caster's pointer
+local RAIN_REACH = 35 -- the circle stays this close to the caster
+local RAIN_FALL = 0.4 -- seconds a meteor falls
+local METEOR = 3.2 -- a meteor's blast radius
+local rainParams = RaycastParams.new()
+rainParams.FilterType = Enum.RaycastFilterType.Exclude
 
 --[[
-	Cinder Field: a meteor grows over the caster's head while the key is held; the release hurls it at the aim.
-	Where it lands it bursts, and the bigger it grew, the wider the burning crater it leaves.
+	Cinder Rain: meteors rain on a circle for RAIN_TIME. The circle chases the pointer the caster's client streams
+	(Combat.Aim, stored in Core.state(character).aim), at most RAIN_SPEED and never further than RAIN_REACH from
+	them, so the caster steers the storm onto enemies while they keep fighting.
 ]]
-handlers.ChargeLob = function(cast, _character, root, aim, context)
-	if context.phase ~= "Release" then
-		return true -- growing: the client draws the meteor and the landing circle from the Cast tell
-	end
-	local maxHold = Mechanics.byId.ChargeLob.maxHold or GROW_TIME
-	local grown = math.clamp(context.hold * maxHold / GROW_TIME, 0, 1)
-	local radius = 4 + 5 * grown
-	local flight = 0.5 + 0.3 * grown
+handlers.Barrage = function(cast, character, _root, aim, _context)
+	local state = Core.state(character)
+	state.aim = aim
+	local center = aim
 	local color = Domains.byId[cast.domain].color
-	fx(cast, "Telegraph", { position = aim, radius = radius, duration = flight })
-	local style = { domain = cast.domain, technique = cast.technique.id, size = 2 + 5 * grown }
-	Projectiles.lob(root.Position + Vector3.new(0, 5, 0), aim, flight, color, style, function(position)
-		if cast.player.Parent == nil then
-			return
+	Core.fx({
+		kind = "Rain",
+		caster = character,
+		seconds = RAIN_TIME,
+		radius = RAIN_RADIUS,
+		reach = RAIN_REACH,
+		color = color,
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
+	local meteor = Entities.tickCast(cast, cast.coef * 1.6 / (RAIN_TIME / RAIN_EVERY), "Direct")
+	local style = { domain = cast.domain, technique = cast.technique.id, size = 2.6 }
+	task.spawn(function()
+		local ends = os.clock() + RAIN_TIME
+		while os.clock() < ends and Core.alive(character) and cast.player.Parent do
+			task.wait(RAIN_EVERY)
+			local here = Core.root(character)
+			if here == nil then
+				break
+			end
+			local step = flat((state.aim or center) - center)
+			if step.Magnitude > RAIN_SPEED * RAIN_EVERY then
+				step = step.Unit * RAIN_SPEED * RAIN_EVERY
+			end
+			center += step
+			local away = flat(center - here.Position)
+			if away.Magnitude > RAIN_REACH then
+				center = here.Position + away.Unit * RAIN_REACH
+			end
+			local angle, distance = math.random() * 2 * math.pi, math.sqrt(math.random()) * RAIN_RADIUS
+			local over = Vector3.new(
+				center.X + math.cos(angle) * distance,
+				here.Position.Y + 30,
+				center.Z + math.sin(angle) * distance
+			)
+			rainParams.FilterDescendantsInstances = { character, Core.entityFolder, Core.enemyFolder }
+			local ground = workspace:Raycast(over, Vector3.new(0, -90, 0), rainParams)
+			if ground == nil then
+				continue
+			end
+			local spot = ground.Position
+			center = Vector3.new(center.X, spot.Y, center.Z)
+			fx(cast, "Telegraph", { position = spot, radius = METEOR, duration = RAIN_FALL })
+			local from = spot + Vector3.new(math.random(-8, 8), 45, math.random(-8, 8))
+			Projectiles.lob(from, spot, RAIN_FALL, color, style, function(position)
+				fx(cast, "Blast", { position = position, radius = METEOR })
+				for _, enemy in enemies(position, METEOR) do
+					Hit.apply(meteor, enemy)
+				end
+			end)
 		end
-		fx(cast, "Blast", { position = position, radius = radius })
-		for _, enemy in enemies(position, radius) do
-			Hit.apply(cast, enemy, 0.6 + 0.6 * grown)
-		end
-		local burning = table.clone(cast)
-		burning.coef = cast.coef * 0.5
-		Entities.field(burning, position, radius, FIELD.life * (0.6 + 0.4 * grown))
+		state.aim = nil
 	end)
 	return true
 end

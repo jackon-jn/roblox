@@ -47,7 +47,7 @@ return function()
 	assert(twoTwo.modifiers.statusSeconds.Scorch == 2 and twoTwo.modifiers.displacement == 0.25, "attuned modifiers")
 	assert(twoTwo.modifiers.reactionDamage == 0.15, "Elemental Pure reaction bonus")
 	-- 3 Fire + 1 Light: Fire Attuned + Devoted, Elemental Harmonised
-	local devoted = Resonance.active({ "Fire.EmberBolt", "Fire.FlameSweep", "Fire.CinderField", "Light.Sunray" })
+	local devoted = Resonance.active({ "Fire.EmberBolt", "Fire.FlameSweep", "Fire.CinderRain", "Light.Sunray" })
 	assert(names(devoted) == "Elemental:Harmonised,Fire:Attuned,Fire:Devoted", names(devoted))
 	assert(devoted.modifiers.perks.ScorchSpread == true, "Fire Devoted perk")
 	-- 4 different domains from 3 groups: Convergence only

@@ -15,7 +15,7 @@ export type Mechanic = {
 	recastWindow: number?,
 	move: boolean?,
 	channel: number?, -- seconds the effect keeps the caster busy after it fires (no other cast meanwhile)
-	range: number?, -- aim reach in studs, when it differs from the frame's (Skystride aims from high up)
+	range: number?, -- aim reach in studs, when it differs from the frame's (Sky Strike aims from high up)
 	counter: string,
 	text: string,
 }
@@ -64,7 +64,7 @@ local LIST: { Mechanic } = {
 		0.1,
 		0.35,
 		"Watch it grow, sidestep the big one",
-		"Hold to grow a fireball (full at 1.2 s, holds 2 s more); release to throw it, a full one explodes",
+		"Charge a fireball (full at 1.2 s, holds 2 s more); click to throw it far, right click to lob it close",
 		{ input = "Hold", maxHold = 3.2 }
 	),
 	m("Boomerang", "Bolt", 0.25, 0.3, "Move off the line twice", "Flies out and returns"),
@@ -129,13 +129,12 @@ local LIST: { Mechanic } = {
 	-- Fields
 	m("Zone", "Field", 0.4, 0.3, "Do not stand in it", "Area on the ground"),
 	m(
-		"ChargeLob",
+		"Barrage",
 		"Field",
-		0.15,
-		0.35,
-		"Leave the landing circle",
-		"Hold to grow a meteor overhead; release to hurl it at the aim, where it leaves a burning field",
-		{ input = "Hold", maxHold = 2.2 }
+		0.45,
+		0.3,
+		"Get out from under it; it follows slowly",
+		"A rain of meteors for 5 s on a circle that follows the caster's pointer"
 	),
 	m("Storm", "Field", 0.5, 0.4, "Outwalk it", "Moving area that drifts toward the aim"),
 	m("Aura", "Field", 0.3, 0.3, "Keep distance", "Area that follows the caster"),
@@ -190,7 +189,7 @@ local LIST: { Mechanic } = {
 		0.15,
 		0.3,
 		"Leave the circle on the ground",
-		"Shoot into the sky and aim a circle from above; press to dive-bomb it",
+		"Shoot into the sky, aim a circle on the ground from straight above; press or click to strike it",
 		{ move = true, input = "Recast", recastWindow = 4, range = 90 }
 	),
 	m("PhaseStep", "Dash", 0.15, 0.4, "Hit the end point", "Pass through; projectiles miss", { move = true }),

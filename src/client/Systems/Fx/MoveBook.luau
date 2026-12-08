@@ -289,7 +289,7 @@ P.landing = {
 	rFoot = { 0.6, 0, 0.9 },
 }
 
--- Skystride: hanging in the sky, arms spread, looking down at the ground it will dive on
+-- Sky Strike: hanging in the sky, arms spread, looking down at the ground it will dive on
 P.skyHover = {
 	drop = 0.1,
 	root = { -12, 0, 0 },
@@ -426,11 +426,7 @@ MoveBook.byTechnique = {
 		{ s = 0.75, pose = P.ready, ease = "inOut" },
 	}),
 	-- the hold techniques keep their hold pose for the whole charge; the throw is MoveBook.release
-	["Fire.CinderField"] = move({
-		{ w = 0, pose = P.ready },
-		{ w = 0.05, pose = P.slamRise, ease = "out" },
-		{ w = 1, pose = P.slamRise, ease = "linear" },
-	}),
+	["Fire.CinderRain"] = strike(P.gather, P.skyThrust, 0.45), -- both hands to the sky: call the rain down
 	["Fire.FlameSweep"] = strike(P.swipeCoil, P.swipeCoil, 0),
 	["Fire.EmberBolt"] = move({
 		{ w = 0, pose = P.ready },
@@ -522,7 +518,7 @@ MoveBook.chase = move({
 	{ s = 1.45, pose = P.ready, ease = "inOut" },
 })
 
--- Skystride: a crouch, the rocket straight up (the windup = the rise), then hanging in the sky looking down
+-- Sky Strike: a crouch, the rocket straight up (the windup = the rise), then hanging in the sky looking down
 MoveBook.skyLaunch = move({
 	{ w = 0, pose = P.dashCrouch },
 	{ w = 0.15, pose = P.skyThrust, ease = "snap" },
@@ -532,9 +528,9 @@ MoveBook.skyLaunch = move({
 	{ s = 3.5, pose = P.ready, ease = "inOut" },
 })
 
--- a recast with its own body language (else MoveBook.recast): Skystride's dive-bomb into the slam
+-- a recast with its own body language (else MoveBook.recast): Sky Strike's dive-bomb into the slam
 MoveBook.recastBy = {
-	["Wind.Skystride"] = move({
+	["Wind.SkyStrike"] = move({
 		{ w = 0, pose = P.skyHover },
 		{ w = 1, pose = P.chaseReach, ease = "out" },
 		{ s = 0.05, pose = P.dive, ease = "snap" },

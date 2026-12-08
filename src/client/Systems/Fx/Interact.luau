@@ -1,12 +1,13 @@
 --!strict
 -- The interactive layer of combat on screen: the chase after a launch (fly up, grab, hoist, throw down), the
--- perfect-press cue and its flash, the dodge that cancels a cast, the basic string's wall slam, Skystride's launch
+-- perfect-press cue and its flash, the dodge that cancels a cast, the basic string's wall slam, Sky Strike's launch
 -- and aim from the sky, summons acting, and the chase prompt over a launched enemy. Fx kinds Chase, Throw, Slam,
 -- Perfect, Cancel, WallSlam, SkyAim, SummonStrike, SummonCommand (from Combat.Fx) and the Combat.Chase cue.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Debris = require(script.Parent.Debris)
 local EntityFx = require(script.Parent.EntityFx)
@@ -127,7 +128,64 @@ function handlers.Throw(fx, color)
 	end)
 end
 
--- Skystride: a cyclone kicks the caster straight up, wind streams off the body while they hang in the sky, and
+-- Where the local player's pointer meets the ground (mouse, or the screen centre on touch).
+local pointerParams = RaycastParams.new()
+pointerParams.FilterType = Enum.RaycastFilterType.Exclude
+local function pointerGround(): Vector3?
+	local camera = workspace.CurrentCamera
+	local screen = if UserInputService.MouseEnabled
+		then UserInputService:GetMouseLocation()
+		else camera.ViewportSize / 2
+	local ray = camera:ViewportPointToRay(screen.X, screen.Y)
+	pointerParams.FilterDescendantsInstances = { Players.LocalPlayer.Character :: Instance, camera, Pool.folder() }
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 300, pointerParams)
+	return if hit then hit.Position else nil
+end
+
+-- Cinder Rain on the caster's own screen: a ring under the pointer shows where they are steering the storm, and
+-- the pointer is streamed to the server (Combat.Aim) for as long as it rains.
+function handlers.Rain(fx, color)
+	local caster = fx.caster
+	local root = rootOf(caster)
+	if root == nil or not mine(caster) then
+		return
+	end
+	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.5, 8) else 5
+	local radius = if type(fx.radius) == "number" then fx.radius else 6
+	local reach = if type(fx.reach) == "number" then fx.reach else 35
+	local ring = Pool.part("RainRing")
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Material = Enum.Material.Neon
+	ring.Color = color
+	ring.Transparency = 0.7
+	ring.Size = Vector3.new(0.12, radius * 2, radius * 2)
+	local ends = os.clock() + seconds
+	local nextSend = 0
+	local connection: RBXScriptConnection
+	connection = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		if now > ends or root.Parent == nil then
+			connection:Disconnect()
+			ring:Destroy()
+			return
+		end
+		local at = pointerGround()
+		if at == nil then
+			return
+		end
+		local away = (at - root.Position) * Vector3.new(1, 0, 1)
+		if away.Magnitude > reach then
+			at = Space.ground(Vector3.new(root.Position.X, at.Y, root.Position.Z) + away.Unit * reach)
+		end
+		ring.CFrame = CFrame.new(at + UP * 0.15) * CFrame.Angles(0, 0, math.pi / 2)
+		if now >= nextSend then
+			nextSend = now + 0.1
+			Net.fireServer("Combat.Aim", at)
+		end
+	end)
+end
+
+-- Sky Strike: a cyclone kicks the caster straight up, wind streams off the body while they hang in the sky, and
 -- on the caster's own screen the bird's-eye aim starts (SkyAim).
 function handlers.SkyAim(fx, color)
 	local caster = fx.caster
