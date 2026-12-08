@@ -497,6 +497,7 @@ handlers.HazardLine = function(cast, _character, root, aim, context)
 	local part = Entities.makePart(Enum.PartType.Block, size, cframe, color, 0.4)
 	local line = Entities.spawn("Field", cast.player, part, life, cast.domain, size.X / 2)
 	part:SetAttribute("EntityKind", "HazardLine")
+	part:SetAttribute("Technique", cast.technique.id)
 	local period = 0.5
 	line.act = every(period, true, function()
 		local parts = workspace:GetPartBoundsInBox(cframe, Vector3.new(size.X, 7, size.Z), kit.overlap)

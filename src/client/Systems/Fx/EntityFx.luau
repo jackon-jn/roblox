@@ -16,6 +16,7 @@ local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Figures = require(script.Parent.Figures)
 local Kits = require(script.Parent.Kits)
 local Pool = require(script.Parent.Pool)
+local Signatures = require(script.Parent.Signatures)
 local T = require(script.Parent.Textures)
 
 local EntityFx = {}
@@ -26,10 +27,9 @@ local MAX_ALIVE = 40 -- particles alive on one entity
 local RICH = if UserInputService.TouchEnabled then 1 else 2.2 -- PC draws this many times the phone's particles
 local ORBIT_SPEED = 3 -- radians per second
 local SUMMON_NOTE = 3 -- seconds a noted summon cast waits for its part
+local FRESH = 0.6 -- seconds after its birth a field still counts as new (its intro plays)
 
--- at: where the particles appear. nil = anywhere inside the part, "point" = its centre, "surface" = on the
--- shell of a ball, "rim" = on the edge of a disc.
-type Layer = { spec: Kits.Spec, rate: number, scale: number, at: ("point" | "surface" | "rim")? }
+type Layer = Signatures.Layer
 
 type Twin = {
 	part: Part,
@@ -263,7 +263,21 @@ local function dress(part: Instance)
 	local twin = Pool.part("Entity" .. kind)
 	local domain = domainOf(part, kind)
 	twin:SetAttribute("Domain", domain)
-	local layers = layersFor(kind, Kits.byDomain[domain], radius, domain)
+	-- a technique's signature may dress its own field (and play an intro); otherwise the kind's generic look
+	local techniqueId = part:GetAttribute("Technique")
+	local signature = if type(techniqueId) == "string" then Signatures.byTechnique[techniqueId] else nil
+	local own: { Layer }? = nil
+	if signature and signature.entity then
+		local born = part:GetAttribute("Born")
+		local fresh = type(born) == "number" and workspace:GetServerTimeNow() - born < FRESH
+		local ok, result = pcall(signature.entity, twin, part, color, kind, fresh)
+		if ok then
+			own = result
+		else
+			warn(`[Fx] signature for {techniqueId} failed: {result}`)
+		end
+	end
+	local layers = own or layersFor(kind, Kits.byDomain[domain], radius, domain)
 	local alive = 0
 	for _, layer in layers do
 		alive += rateOf(layer) * layer.spec.life[2]

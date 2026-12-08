@@ -1,6 +1,8 @@
 --!strict
--- Hit feel: camera shake (trauma model), a short field-of-view punch that stands in for hitstop (the client
--- cannot freeze server physics), and the white impact flash on a target. Local and cosmetic only.
+-- Hit feel: camera shake (trauma model), a short field-of-view punch, hitstop (the animations of the bodies in a
+-- strong hit freeze for a few frames; the client cannot freeze server physics), the white impact flash on a
+-- target, anime impact frames and a release blur. Local and cosmetic only; Reduced Motion turns the screen
+-- effects off.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -20,6 +22,9 @@ local PUNCH_FOV = 4 -- degrees narrower
 local MAX_FLASHES = 4
 local FLASH_SECONDS = 0.12
 local IMPACT_GAP = 0.4 -- seconds before the next impact frame may show
+local TRAUMA_MAX = 1.6 -- above 1 is a heavy quake (the shake grows with trauma squared)
+local FRAME = 1 / 30 -- one beat of an impact frame
+local MAX_HITSTOP = 0.15 -- seconds
 
 local trauma = 0
 local punchAge = math.huge
@@ -29,9 +34,12 @@ local liveFlashes = 0
 local impact: ColorCorrectionEffect? = nil
 local impactAt = 0
 local white: Frame? = nil
+local blur: BlurEffect? = nil
+local frozen: { [AnimationTrack]: number } = {} -- tracks held by hitstop, with the speed to give back
 
+-- Adds shake: 0.3-0.55 is a light hit, 1 a strong one, up to 1.6 a heavy quake.
 function Feel.shake(amount: number)
-	trauma = math.min(1, trauma + amount)
+	trauma = math.min(TRAUMA_MAX, trauma + amount)
 end
 
 function Feel.punch()
@@ -79,7 +87,7 @@ end
 	An impact frame for a reaction or a critical hit: the picture gains a little contrast and loses some colour
 	for about three frames, then eases back. One post effect under the camera; off with Reduced Motion.
 ]]
-function Feel.impactFrame()
+function Feel.impactFrame(hard: boolean?)
 	local camera = workspace.CurrentCamera
 	local now = os.clock()
 	if camera == nil or GuiService.ReducedMotionEnabled or now - impactAt < IMPACT_GAP then
@@ -90,10 +98,74 @@ function Feel.impactFrame()
 	effect.Name = "ImpactFrame"
 	effect.Parent = camera
 	impact = effect
-	effect.Contrast, effect.Saturation, effect.Brightness = 0.3, -0.4, 0.03
+	effect.TintColor = Color3.new(1, 1, 1)
 	effect.Enabled = true
-	local ease = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.05)
-	TweenService:Create(effect, ease, { Contrast = 0, Saturation = 0, Brightness = 0 }):Play()
+	local ease = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	if not hard then
+		effect.Contrast, effect.Saturation, effect.Brightness = 0.3, -0.4, 0.03
+		TweenService
+			:Create(effect, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.05), {
+				Contrast = 0,
+				Saturation = 0,
+				Brightness = 0,
+			})
+			:Play()
+		return
+	end
+	-- the anime cut: two beats of hard black-and-white, one beat of white, then the colour comes back
+	effect.Contrast, effect.Saturation, effect.Brightness = 2.5, -1, -0.15
+	task.delay(FRAME * 2, function()
+		effect.Contrast, effect.Saturation, effect.Brightness = 0.6, -1, 0.55
+		task.delay(FRAME, function()
+			effect.Contrast, effect.Saturation, effect.Brightness = 0.2, -0.3, 0.1
+			TweenService:Create(effect, ease, { Contrast = 0, Saturation = 0, Brightness = 0 }):Play()
+		end)
+	end)
+end
+
+-- Hitstop: the bodies in a strong hit hold still for `seconds` (their animations pause), then carry on.
+function Feel.hitstop(models: { Model }, seconds: number)
+	local hold = math.min(seconds, MAX_HITSTOP)
+	local held: { AnimationTrack } = {}
+	for _, model in models do
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+		if animator then
+			for _, track in animator:GetPlayingAnimationTracks() do
+				if frozen[track] == nil then
+					frozen[track] = track.Speed
+					track:AdjustSpeed(0)
+					table.insert(held, track)
+				end
+			end
+		end
+	end
+	task.delay(hold, function()
+		for _, track in held do
+			local speed = frozen[track]
+			frozen[track] = nil
+			if speed then
+				track:AdjustSpeed(speed) -- also when it stopped meanwhile, so a reused track is never left frozen
+			end
+		end
+	end)
+end
+
+-- A screen blur that clears over `seconds` (a release or a heavy landing). Off with Reduced Motion.
+function Feel.blur(size: number, seconds: number)
+	local camera = workspace.CurrentCamera
+	if camera == nil or GuiService.ReducedMotionEnabled then
+		return
+	end
+	local effect = if blur and blur.Parent == camera then blur else Instance.new("BlurEffect")
+	effect.Name = "ReleaseBlur"
+	effect.Parent = camera
+	blur = effect
+	effect.Size = size
+	effect.Enabled = true
+	TweenService:Create(effect, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = 0,
+	}):Play()
 end
 
 -- Blinded: the local player's screen goes white and clears over `seconds` (softer with Reduced Motion).

@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Kits = require(script.Parent.Kits)
+local T = require(script.Parent.Textures)
 
 local Pool = {}
 
@@ -159,8 +160,19 @@ function Pool.make(spec: Kits.Spec, color: Color3, scale: number): ParticleEmitt
 	emitter.LightEmission = spec.emission or 0.6
 	emitter.LockedToPart = spec.locked == true
 	emitter.LightInfluence = 0
-	emitter.Brightness = 1.5
+	emitter.Brightness = spec.brightness or 1.5
+	emitter.ZOffset = spec.zOffset or 0
 	emitter.Orientation = spec.orient or Enum.ParticleOrientation.FacingCamera
+	local grid = T.grid[spec.texture]
+	if grid then
+		-- a flipbook sheet: once over each particle's life, or looping at 24 fps with a random start frame
+		emitter.FlipbookLayout = grid
+		emitter.FlipbookMode = if spec.flipbook == false
+			then Enum.ParticleFlipbookMode.Loop
+			else Enum.ParticleFlipbookMode.OneShot
+		emitter.FlipbookFramerate = NumberRange.new(24)
+		emitter.FlipbookStartRandom = spec.flipbook == false
+	end
 	paint(emitter, spec, color, scale)
 	return emitter
 end
@@ -201,6 +213,12 @@ function Pool.acquire(spec: Kits.Spec, color: Color3, scale: number, life: numbe
 	unit.emitter.Lifetime = if life then NumberRange.new(life) else NumberRange.new(spec.life[1], spec.life[2])
 	count("Emitters", 1)
 	return unit
+end
+
+-- Emitters still free under the cap: signatures draw their extra layers only while plenty are left, so the
+-- essential looks of other players' casts are never starved.
+function Pool.spare(): number
+	return MAX_EMITTERS - live.Emitters
 end
 
 function Pool.release(unit: Unit)

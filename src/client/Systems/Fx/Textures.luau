@@ -1,12 +1,19 @@
 --!strict
--- Every texture the effects use, in one place. All are white-on-transparent single images (no flipbooks),
--- so they read the same on low-memory phones; colour comes from the emitter or beam.
+-- Every texture the effects use, in one place. White-on-transparent so colour comes from the emitter or beam.
+-- Sheets listed in `grid` are flipbooks (a phone low on memory may show only their first frame).
 
 local function asset(id: number): string
 	return `rbxassetid://{id}`
 end
 
 return {
+	-- Flipbook sheets (4 x 4, frames left to right, top to bottom), by texture.
+	grid = {
+		[asset(132799703234780)] = Enum.ParticleFlipbookLayout.Grid4x4, -- fireBurst
+		[asset(88577652903703)] = Enum.ParticleFlipbookLayout.Grid4x4, -- flameLoop
+		[asset(80205897491846)] = Enum.ParticleFlipbookLayout.Grid4x4, -- smokeToon
+	} :: { [string]: Enum.ParticleFlipbookLayout },
+
 	-- Built into Roblox Studio (rbxasset://, no upload).
 	sparkles = "rbxasset://textures/particles/sparkles_main.dds",
 
@@ -40,4 +47,20 @@ return {
 	-- Made for this game (no source to credit): a 512 x 128 soft-edged strip of light with a slow braid along
 	-- its length, drawn with ffmpeg's geq filter. Beams scroll it; bolt trails stretch it.
 	ray = asset(79892533546000),
+
+	-- Toon VFX set made for this game by tools/vfx/maketex.py (art/vfx/textures), uploaded 2026-12-08 as Decals;
+	-- these are their image ids. Flipbook sheets are listed in `grid` below.
+	fireBurst = asset(132799703234780), -- fire_burst_4x4.png: toon explosion, 16 frames
+	flameLoop = asset(88577652903703), -- flame_loop_4x4.png: licking flame tongue, 16-frame loop
+	smokeToon = asset(80205897491846), -- smoke_toon_4x4.png: cel smoke puff that dissolves, 16 frames
+	impactStar = asset(121094234995450), -- impact_star.png: sharp anime impact spikes
+	shockRing = asset(116604875426361), -- shock_ring.png: thin broken ring
+	speedLines = asset(94405179917666), -- speed_lines.png: radial speed lines
+	crack = asset(93394838966505), -- ground_crack.png: radial ground cracks
+	scorch = asset(123456005118471), -- scorch.png: dark scorch splat (decal)
+	swoosh = asset(88348192252892), -- swoosh.png: slash crescent with speed streaks
+	flameStrip = asset(97677801208131), -- flame_strip.png: vertical tiling flame column (beams)
+	heatTrail = asset(107237943915479), -- heat_trail.png: flame ribbon (trails)
+	emberStreak = asset(78137628214357), -- ember_streak.png: spark streak
+	fireSeal = asset(75553450760362), -- rune_seal_fire.png: fire sigil
 }

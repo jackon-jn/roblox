@@ -254,6 +254,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 			mechanic = technique.mechanic,
 			windup = RECAST_WINDUP,
 			point = point,
+			recast = true, -- the second half: the client draws its own tell, not the first half's
 			color = Domains.byId[technique.domain].color,
 			domain = technique.domain,
 			technique = technique.id,

@@ -614,6 +614,7 @@ function Core.damage(target: Model, hit: Hit): number
 				heavy = amount >= 0.6 * Core.power(source),
 				color = DAMAGE_COLORS[hit.kind] or DAMAGE_COLORS.Direct,
 				domain = hit.domain,
+				technique = hit.techniqueId, -- the client draws a technique's own impact (Fx signatures)
 			})
 		end
 	end
