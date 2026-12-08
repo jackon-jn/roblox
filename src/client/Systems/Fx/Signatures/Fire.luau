@@ -288,9 +288,9 @@ local lastHit: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: an
 
 -- A secondary layer (sparks, smoke, extra licks): only on devices that afford extras and while the shared
 -- emitter pool has room, so another player's essential look is never skipped for it.
-local function extra(spec: Kits.Spec, cframe: CFrame, color: Color3, scale: number, amount: number)
+local function extra(look: Kits.Spec, cframe: CFrame, color: Color3, scale: number, amount: number)
 	if Quality.extras() and Pool.spare() > HEADROOM then
-		Pool.burst(spec, cframe, color, scale, Quality.count(amount))
+		Pool.burst(look, cframe, color, scale, Quality.count(amount))
 	end
 end
 
