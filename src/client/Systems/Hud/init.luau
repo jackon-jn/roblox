@@ -334,7 +334,9 @@ function move(direction: any, distance: any, duration: any, steer: any)
 			steering:Disconnect()
 		end
 		if steer == false and direction.Y <= 0.01 and root:IsA("BasePart") and root.Parent then
-			root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+			-- a dive (pointing down) lands dead still, so the body does not bounce or trip on the impact
+			local keepFall = if direction.Y < -0.3 then 0 else root.AssemblyLinearVelocity.Y
+			root.AssemblyLinearVelocity = Vector3.new(0, keepFall, 0)
 		end
 		attachment:Destroy() -- takes the LinearVelocity with it; harmless if the character is already gone
 	end)

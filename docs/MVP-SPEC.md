@@ -29,10 +29,10 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; first choice any time; later changes only in the test build (`TEST_MODE` in Avatar) and out of combat | 1 |
 | `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
 | `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-4; known id or `""`; no duplicate in another slot; at most 2 movement techniques (`Mechanics.MAX_MOVE`); refused in combat, mid-cast, mid-hold or while the slot's recast window is open. Cooldowns belong to the technique, so re-slotting never resets one | 10 |
-| `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight | 15 |
+| `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight. A second press of the same technique during its own windup is the **perfect press**: within 0.1 s (plus half the player's ping) of the cue at 70% of a windup of at least 0.25 s it adds +25% outgoing bonus (inside the +35% clamp), once per cast | 15 |
 | `Combat.Release` | `slot: number, aim: Vector3` | integer 1-4; finite Vector3. Ends a Hold technique's charge (key up); the server clamps the hold to the mechanic's `maxHold` and fires anyway at the limit | 15 |
-| `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; 0.65 s recovery | 5 |
-| `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; can act (not frozen or staggered); 20 stamina; 0.6 s lockout | 3 |
+| `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; can act. A 4-hit string (recovery 0.3/0.3/0.35/0.75 s; the string resets after 1 s): each hit steps in (stopping 3.2 studs from the enemy ahead), the 4th hits 1.6x and knocks back 14 studs (a wall behind adds 30 stagger). If an enemy the player launched (Lifted) is within 40 studs and 1.2 s, the press is the **chase** instead (fly up, grab, dive, slam: 1x + 2x basic damage, 40 stagger, 1x to others within 8 studs); it may cancel the player's own recovery, never a windup or hold | 5 |
+| `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; can act (not frozen, staggered or held); 0.6 s lockout; 20 stamina, +15 when it cancels a cast's windup (the cast never fires; its cooldown stays) or recovery. The client starts the dodge itself on key press (`Frames.DODGE_DISTANCE/TIME`); a refused dodge gets `Combat.Halt` | 3 |
 
 ### Server to client
 
@@ -45,10 +45,13 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Combat.Popup` | `position: Vector3, text: string, color: Color3` | floating text: damage, heals, reaction names |
 | `Combat.Notice` | `text: string` | short message to one player ("Not enough energy") |
 | `Combat.Recast` | `slot: number, seconds: number` | a press-again window opened on that slot for `seconds` (0 = closed); the HUD shows it instead of the cooldown |
+| `Combat.Halt` | none | stop the move this client is running (a predicted dodge the server refused) |
+| `Combat.Chase` | `target: Model, seconds: number` | an enemy this player launched can be chased with the basic attack for `seconds` (the client marks it) |
 | `Combat.Reaction` | `{name: string, position: Vector3, caster: number (UserId, 0 = none), target: Model?}` | a reaction (combo) fired: all clients draw its effect and label; the caster and the hit player also see the big banner. `name` matches `Abilities/Reactions` `byName` |
 
 `Combat.Fx` tables (`color: Color3` on all; optional tags `domain` (domain id, or "Basic"), `technique` (technique id) and `reaction` (reaction id) pick the effect style):
 `{kind="Bolt", id, origin, direction, speed, range, size}`, `{kind="BoltEnd", id}`, `{kind="Slash", origin, direction, range}`, `{kind="Telegraph", position, radius, duration}`, `{kind="Blast", position, radius}`, `{kind="Beam", from, to}`, `{kind="Ring", position, radius}`. `{kind="Cast", caster: Model, frame, windup, point}` (windup tell, sent when a cast starts). `{kind="Hit", target: Model, attacker: Model?, position, crit, heavy}` (impact feel, every non-DoT hit).
+Interaction kinds (drawn by `Fx/Interact`): `{kind="Chase", caster, target}`, `{kind="Slam", caster?, target?, position}` (a body driven into the ground: crater, slabs, quake), `{kind="Perfect", caster}`, `{kind="Cancel", caster}`, `{kind="WallSlam", position, normal, delay}`, `{kind="Glide", caster, seconds}`, `{kind="SummonStrike", summon: BasePart, target, grab: bool}`, `{kind="SummonCommand", summon, target?, point}`, `{kind="Cine", caster, shot: "side"|"push"|"orbit"|"slam", seconds}` (camera shot on the caster's own screen only). `Cast` may carry `perfectAt` (seconds into the windup of the perfect-press cue) and `Slash` may carry `caster`, `step` (1-4, the basic string) and `finisher`.
 Persistent things (fields, walls, traps, summons, decoys, gates) are real server parts in `workspace.CombatEntities`, so every client sees them without extra messages.
 
 ### Replicated state (attributes, read-only for clients)
@@ -57,7 +60,8 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 - Character and enemy models: `Energy`, `Stamina` (players), `Shield`, `Stagger` (0-100), `Statuses` (comma list of status ids, then affinity marks prefixed `~`, e.g. `"Wet,Scorch,~BloodMark"`), `Concealed` (bool).
 - Enemy models carry the CollectionService tag `Enemy`; bosses have attribute `IsBoss = true`.
 - Combat entity parts (`workspace.CombatEntities`): `Domain`, `EntityKind`, `OwnerId`; summons also `Summon` (Melee / Ranged / Shield / Repair / Decoy / Turret / Plant); Orbit Guard stones `OrbitIndex`, `OrbitCount` (welded to the caster, the client animates the orbit); the caster carries `OrbitStones` (stones left), `Blocking`, `Phasing`.
-- `Combat.Fx` Slash for Steel Rend carries `step` (1-3). Technique option `hpCost` (fraction of max HP) replaces the energy cost.
+- `Combat.Fx` Slash for Steel Rend carries `step` (1-3).
+- Grabs (`Combat/Hold`): a held model is pinned to its holder for at most 1.5 s, put in the `Held` collision group (touches nothing) and cannot act; NPC victims only until PvP worlds exist. Melee summons climb out of the ground for 1.1 s; `Minion` is a Recast mechanic: each press during the summon's life commands it (enemy near the aim: sprint, strike at 1.5x, hold it 1.2 s; ground: go there), and the owner's basic hits point idle summons at the target. Technique option `hpCost` (fraction of max HP) replaces the energy cost.
 
 ### World tags read by code
 

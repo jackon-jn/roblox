@@ -35,6 +35,7 @@ local SUMMON_NOTE = 3 -- seconds a noted summon cast waits for its part
 local FRESH = 0.6 -- seconds after its birth a field still counts as new (its intro plays)
 local EMERGE = 1.1 -- seconds a melee summon takes to climb out of the ground (the server's wake time)
 local RIG_FOLLOW = 14 -- how fast a summon body catches up with its server part (per second)
+local RIG_SCALE = 1.35 -- a summoned warrior stands a head taller than its summoner
 
 type Layer = Signatures.Layer
 
@@ -46,7 +47,7 @@ type Twin = {
 	pad: Vector3, -- studs added round the part
 	rim: { Attachment }, -- these jump round the disc's edge
 	figure: Figures.Figure?, -- a summon's body
-	rig: { model: Model, root: BasePart, born: number, placed: number }?, -- a jointed summon body (Rigs)
+	rig: { model: Model, root: BasePart, born: number, placed: number, scale: number }?, -- a jointed body (Rigs)
 	owner: number?, -- orbit stones: whose they are
 }
 
@@ -327,23 +328,30 @@ local function dress(part: Instance)
 	if kind == "HazardLine" then
 		groundStrip(twin, part, color)
 	elseif kind == "Summon" and figureKind(part, domain) == "Skeleton" then
-		local model, root = Rigs.skeleton(color, twin)
+		local scale = RIG_SCALE * part.Size.Y / 2.4
+		local model, root = Rigs.skeleton(color, twin, scale)
 		local born = part:GetAttribute("Born")
 		local bornAt = if type(born) == "number" then born else 0
-		entry.rig = { model = model, root = root, born = bornAt, placed = os.clock() }
+		entry.rig = { model = model, root = root, born = bornAt, placed = os.clock(), scale = scale }
 		local ground = Space.ground(part.Position)
 		root.CFrame = CFrame.new(ground + Vector3.new(0, -2, 0)) * part.CFrame.Rotation
 		if workspace:GetServerTimeNow() - bornAt < FRESH then
-			-- the ground tears open and it claws its way out
+			-- the ground tears open in a ring of torn slabs, a grave-glow rises, and it claws its way out
 			Moves.play(model, MoveBook.emerge, 0)
 			Sfx.play("ground_crack", ground)
 			Sfx.play("rumble", ground, { duration = EMERGE })
-			Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground), Color3.fromRGB(120, 110, 95), 1.4, 8)
-			Pool.burst(Kits.shared.ring, CFrame.new(ground), color, 4, 1)
+			Sfx.play("bass_boom", ground)
+			Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground), Color3.fromRGB(120, 110, 95), 1.8, 10)
+			Pool.burst(Kits.shared.ring, CFrame.new(ground), color, 6, 1)
+			Pool.burst(Kits.shared.column, CFrame.new(ground), color, 1.6, 6, EMERGE)
+			Pool.burst(Kits.shared.inward, CFrame.new(ground), color, 4, 2, EMERGE * 0.7)
+			Pool.flash(ground + Vector3.new(0, 2, 0), color, 14)
 			local floor = Space.floor(part.Position)
 			if floor then
-				Debris.crater(floor, 2.6, 8, EMERGE + 2)
-				Debris.mark(floor, T.crack, 7, EMERGE + 4, color, 0.1)
+				Debris.crater(floor, 3.2, 10, EMERGE + 2.5)
+				Debris.slabs(floor, 5, 6, EMERGE + 2.5)
+				Debris.fling(floor, 8, 35, 0.6)
+				Debris.mark(floor, T.crack, 10, EMERGE + 5, color, 0.05)
 			end
 		end
 	elseif kind == "Summon" then
@@ -426,8 +434,10 @@ function EntityFx.step()
 			local ground = part.Position.Y - size.Y / 2 - 0.5
 			local look = part.CFrame.LookVector * Vector3.new(1, 0, 1)
 			local facing = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
-			local goal =
-				CFrame.lookAlong(Vector3.new(part.Position.X, ground + Rigs.HIP_HEIGHT - sunk, part.Position.Z), facing)
+			local goal = CFrame.lookAlong(
+				Vector3.new(part.Position.X, ground + (Rigs.HIP_HEIGHT - sunk) * rig.scale, part.Position.Z),
+				facing
+			)
 			local before = rig.root.Position
 			rig.root.CFrame = rig.root.CFrame:Lerp(goal, math.min(1, dt * RIG_FOLLOW))
 			local speed = ((rig.root.Position - before) * Vector3.new(1, 0, 1)).Magnitude / math.max(dt, 1e-3)

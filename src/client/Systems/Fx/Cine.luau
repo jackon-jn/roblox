@@ -21,6 +21,7 @@ type Running = {
 	started: number,
 	seconds: number,
 	fov: number,
+	floor: number, -- the ground height under the subject when the shot began: the eye never goes below it
 }
 
 local running: Running? = nil
@@ -35,6 +36,10 @@ function Cine.play(shot: Shot, subject: BasePart, seconds: number)
 		return
 	end
 	local flat = subject.CFrame.LookVector * Vector3.new(1, 0, 1)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { subject.Parent :: Instance, camera }
+	local below = workspace:Raycast(subject.Position, Vector3.new(0, -200, 0), params)
 	running = {
 		shot = shot,
 		subject = subject,
@@ -42,6 +47,7 @@ function Cine.play(shot: Shot, subject: BasePart, seconds: number)
 		started = os.clock(),
 		seconds = seconds,
 		fov = baseFov or camera.FieldOfView,
+		floor = if below then below.Position.Y else subject.Position.Y - 3,
 	}
 	baseFov = baseFov or camera.FieldOfView
 end
@@ -90,6 +96,10 @@ local function step()
 	local weight = math.min(age / BLEND_IN, 1, (shot.seconds - age) / BLEND_OUT)
 	weight = weight * weight * (3 - 2 * weight)
 	local cframe, fov = framing(shot, age / shot.seconds)
+	local lowest = shot.floor + 2.5
+	if cframe.Position.Y < lowest then
+		cframe = cframe + Vector3.new(0, lowest - cframe.Position.Y, 0)
+	end
 	camera.CFrame = camera.CFrame:Lerp(cframe, weight)
 	camera.FieldOfView = shot.fov + (fov - shot.fov) * weight
 end

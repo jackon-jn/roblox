@@ -7,7 +7,7 @@ local Rigs = {}
 
 local BONE = Color3.fromRGB(226, 220, 200)
 local DARK_BONE = Color3.fromRGB(150, 140, 120)
-Rigs.HIP_HEIGHT = 3.1 -- studs from the ground to the root's centre
+Rigs.HIP_HEIGHT = 3.1 -- studs from the ground to the root's centre, at scale 1
 
 -- part name -> size, and the joint that hangs it: parent part, joint name, C0 (in the parent), C1 (in this part)
 type Piece = { size: Vector3, parent: string?, joint: string?, c0: Vector3?, c1: Vector3? }
@@ -163,6 +163,10 @@ local function stick(
 	shape: Enum.PartType?,
 	neon: boolean?
 )
+	local grown = onto:GetAttribute("Scale")
+	local grow = if type(grown) == "number" then grown else 1
+	size *= grow
+	offset = offset.Rotation + offset.Position * grow
 	local piece = part("Bit", size, color, onto)
 	piece.Shape = shape or Enum.PartType.Block
 	piece.CastShadow = false
@@ -177,15 +181,17 @@ end
 
 --[[
 	A skeleton warrior: skull with lit eye sockets, ribcage, bone limbs. `glow` is its domain colour.
-	Returns the model (parented to `parent`) and its anchored root.
+	`scale` grows every part and joint (1 = player-sized). Returns the model (parented to `parent`) and its
+	anchored root.
 ]]
-function Rigs.skeleton(glow: Color3, parent: Instance): (Model, BasePart)
+function Rigs.skeleton(glow: Color3, parent: Instance, scale: number): (Model, BasePart)
 	local model = Instance.new("Model")
 	model.Name = "SkeletonRig"
 	local parts: { [string]: Part } = {}
 	for _, name in ORDER do
 		local piece = LAYOUT[name]
-		local made = part(name, piece.size, BONE, model)
+		local made = part(name, piece.size * scale, BONE, model)
+		made:SetAttribute("Scale", scale)
 		parts[name] = made
 		if name == "HumanoidRootPart" then
 			made.Transparency = 1
@@ -199,8 +205,8 @@ function Rigs.skeleton(glow: Color3, parent: Instance): (Model, BasePart)
 			joint.Name = piece.joint
 			joint.Part0 = parts[piece.parent]
 			joint.Part1 = made
-			joint.C0 = CFrame.new(piece.c0 :: Vector3)
-			joint.C1 = CFrame.new(piece.c1 :: Vector3)
+			joint.C0 = CFrame.new((piece.c0 :: Vector3) * scale)
+			joint.C1 = CFrame.new((piece.c1 :: Vector3) * scale)
 			joint.Parent = made
 		end
 	end
