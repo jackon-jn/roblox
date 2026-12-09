@@ -24,6 +24,7 @@ local TEMPLATE = {
 	},
 	Quests = { Active = {} :: { [string]: number }, Done = {} :: { [string]: number } },
 	Dungeon = { BestFloor = 0 },
+	Story = { Chapter = "", Step = 0, Count = 0, Done = {} :: { [string]: number } },
 }
 
 export type Data = typeof(TEMPLATE)
