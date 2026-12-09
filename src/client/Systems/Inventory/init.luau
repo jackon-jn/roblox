@@ -7,6 +7,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Forge = require(ReplicatedStorage.Shared.Items.Forge)
+local ForgePanel = require(script.ForgePanel)
 local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Theme)
@@ -91,10 +93,13 @@ local function refresh()
 			end
 		end)
 		local target = level + 1
-		local label = if target > item.maxUpgrade then "Max" else `Upgrade ({item.upgrade.gold * target}g)`
+		local label = if target > item.maxUpgrade
+			then "Max"
+			else `Forge +{target} ({math.floor(Forge.chance(target, 0, false) * 100)}%, {item.upgrade.gold * target}g)`
 		local upgrade = Theme.button(buttons, label, { Size = UDim2.new(0.5, -3, 1, 0) })
 		upgrade.Activated:Connect(function()
-			Net.fireServer("Inventory.Upgrade", item.id)
+			panel.Visible = false
+			Net.fireServer("Forge.Begin", item.id, ForgePanel.essence, ForgePanel.charm)
 		end)
 	end
 end
@@ -135,9 +140,24 @@ local function build()
 		TextColor3 = Theme.color.gold,
 		TextSize = Theme.size.small,
 	})
+	-- what the next forge attempt uses; the server checks that the player owns them
+	local options =
+		Theme.box(panel, { Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, Theme.size.row + 46) })
+	Theme.list(options, Enum.FillDirection.Horizontal)
+	local charm = Theme.button(options, "Charm: off", { Size = UDim2.new(0.5, -3, 1, 0) })
+	charm.Activated:Connect(function()
+		ForgePanel.charm = not ForgePanel.charm
+		charm.Text = if ForgePanel.charm then "Charm: on" else "Charm: off"
+	end)
+	local essence = Theme.button(options, "Essence: none", { Size = UDim2.new(0.5, -3, 1, 0) })
+	essence.Activated:Connect(function()
+		ForgePanel.cycleEssence()
+		local item = if ForgePanel.essence then Items.byId[ForgePanel.essence] else nil
+		essence.Text = `Essence: {if item then item.name else "none"}`
+	end)
 	list = Theme.scroll(
 		panel,
-		{ Size = UDim2.new(1, 0, 1, -(Theme.size.row + 50)), Position = UDim2.fromOffset(0, Theme.size.row + 50) }
+		{ Size = UDim2.new(1, 0, 1, -(Theme.size.row + 82)), Position = UDim2.fromOffset(0, Theme.size.row + 82) }
 	)
 	Theme.list(list, Enum.FillDirection.Vertical, 8)
 
@@ -160,6 +180,7 @@ end
 
 function Inventory.start()
 	build()
+	ForgePanel.start()
 	Net.onClient("Inventory.Sync", function(data: Snapshot)
 		snapshot = data
 		if panel.Visible then

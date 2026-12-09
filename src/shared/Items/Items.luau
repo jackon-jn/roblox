@@ -117,6 +117,36 @@ local list: { Item } = {
 		upgrade = NONE,
 		maxStack = 99,
 	},
+	{
+		id = "essence_fire",
+		name = "Fire Essence",
+		slot = "Material",
+		level = 1,
+		stats = {},
+		maxUpgrade = 0,
+		upgrade = NONE,
+		maxStack = 99,
+	},
+	{
+		id = "essence_frost",
+		name = "Frost Essence",
+		slot = "Material",
+		level = 1,
+		stats = {},
+		maxUpgrade = 0,
+		upgrade = NONE,
+		maxStack = 99,
+	},
+	{
+		id = "charm_forge",
+		name = "Forge Charm",
+		slot = "Material",
+		level = 1,
+		stats = {},
+		maxUpgrade = 0,
+		upgrade = NONE,
+		maxStack = 99,
+	},
 }
 
 local byId: { [string]: Item } = {}

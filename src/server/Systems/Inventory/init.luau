@@ -2,7 +2,6 @@
 -- Items, equip and upgrade at a Forge, and item drops for kills. The server owns every number: the client sends item
 -- ids and intent only. Saved under PlayerData.Inventory (written only here). See docs/MVP-SPEC.md, "Progression, items".
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -11,15 +10,20 @@ local Loot = require(ReplicatedStorage.Shared.Items.Loot)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Roll = require(ReplicatedStorage.Shared.Items.Roll)
 
+local Forge = require(script.Forge)
 local Combat = require(script.Parent.Combat)
 local Enemies = require(script.Parent.Enemies)
 local PlayerData = require(script.Parent.PlayerData)
 local Progression = require(script.Parent.Progression)
 
-local FORGE_RANGE = 12
 local SLOTS = { Weapon = true, Armor = true, Relic = true }
 
-type Saved = { Items: { [string]: number }, Equipped: { [string]: string }, Upgrades: { [string]: number } }
+type Saved = {
+	Items: { [string]: number },
+	Equipped: { [string]: string },
+	Upgrades: { [string]: number },
+	Forge: { Pity: { [string]: number }, History: { [string]: any }, Elements: { [string]: string } }?, -- created by Forge
+}
 
 local Inventory = {}
 
@@ -35,7 +39,12 @@ end
 local function changed(player: Player, equipAffected: boolean?)
 	local inv = saved(player)
 	if inv then
-		Net.fire("Inventory.Sync", player, { items = inv.Items, equipped = inv.Equipped, upgrades = inv.Upgrades })
+		Net.fire("Inventory.Sync", player, {
+			items = inv.Items,
+			equipped = inv.Equipped,
+			upgrades = inv.Upgrades,
+			forge = inv.Forge or { Pity = {}, History = {}, Elements = {} },
+		})
 	end
 	if equipAffected then
 		for _, callback in equipCallbacks do
@@ -52,23 +61,6 @@ end
 local function alive(player: Player): boolean
 	local humanoid = if player.Character then player.Character:FindFirstChildOfClass("Humanoid") else nil
 	return humanoid ~= nil and humanoid.Health > 0
-end
-
-local function nearForge(player: Player): boolean
-	local root = if player.Character then player.Character:FindFirstChild("HumanoidRootPart") else nil
-	if root == nil or not root:IsA("BasePart") then
-		return false
-	end
-	for _, forge in CollectionService:GetTagged("Forge") do
-		local position = if forge:IsA("BasePart")
-			then forge.Position
-			elseif forge:IsA("Model") then forge:GetPivot().Position
-			else nil
-		if position and (position - root.Position).Magnitude <= FORGE_RANGE then
-			return true
-		end
-	end
-	return false
 end
 
 function Inventory.count(player: Player, itemId: string): number
@@ -185,33 +177,6 @@ local function nextCost(player: Player, itemId: any): (number?, { [string]: numb
 	return item.upgrade.gold * target, materials
 end
 
-local function canUpgrade(player: Player, itemId: any): boolean
-	return nextCost(player, itemId) ~= nil and nearForge(player)
-end
-
-local function upgrade(player: Player, itemId: string)
-	local inv = saved(player)
-	local gold, materials = nextCost(player, itemId)
-	if inv == nil or gold == nil or materials == nil then
-		return
-	end
-	-- Check every material first, then take the gold, then the materials: never part of the cost.
-	for material, n in materials do
-		if Inventory.count(player, material) < n then
-			return
-		end
-	end
-	if not Progression.spendGold(player, gold, "Upgrade " .. itemId) then
-		return
-	end
-	for material, n in materials do
-		Inventory.remove(player, material, n) -- cannot fail: counted above, and nothing yields in between
-	end
-	inv.Upgrades[itemId] = (inv.Upgrades[itemId] or 0) + 1
-	local slot = Items.byId[itemId].slot
-	changed(player, inv.Equipped[slot] == itemId)
-end
-
 -- Kill credit: each player who damaged the enemy rolls their own drops. Dungeon enemies (RunId) drop into the run bag.
 local function onKilled(kind: string, model: Model, credit: { [Player]: number })
 	if model:GetAttribute("RunId") ~= nil then
@@ -264,12 +229,17 @@ function Inventory.start()
 		end
 	end)
 
-	Net.on("Inventory.Upgrade", {
-		check = function(player, itemId)
-			return canUpgrade(player, itemId)
+	Forge.start({
+		saved = saved,
+		changed = changed,
+		alive = alive,
+		free = function(player)
+			return alive(player) and not Combat.inCombat(player)
 		end,
-		perSecond = 2,
-	}, upgrade)
+		nextCost = nextCost,
+		count = Inventory.count,
+		remove = Inventory.remove,
+	})
 
 	Enemies.onKilled(onKilled)
 
