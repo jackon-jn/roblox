@@ -224,15 +224,20 @@ Choreo.register("WireReaper", function(context)
 	context.shot({
 		{ t = 0, eye = C - f * 9 + right * 3 + UP * 3, focus = C + UP, fov = 70 },
 		{ t = 0.22 * R.pace, eye = C + f * 8 + right * 7 + UP * 2, focus = C - f * 1.5 + UP * 3, fov = 66 },
-		{ t = R.kick, eye = W1 + f * 2.2 + right * 3 + UP * 6, focus = Tg + UP, fov = 58 }, -- in front of the wall, not in it
+		-- the load: a tight close-up of the legs coiling against the wall, slowly pushing in...
+		-- (a long lens from 6 studs: closer, Roblox fades the player's own body out)
+		{ t = R.plant + 0.08, eye = W1 + f * 2.4 + right * 5.4 + UP * 2.4, focus = W1 + f * 2.0 + UP * 3.2, fov = 32 },
+		{ t = R.kick - 0.04, eye = W1 + f * 2.2 + right * 5.0 + UP * 2.6, focus = W1 + f * 1.8 + UP * 3.2, fov = 25 },
+		-- ...then the release: whipped out to the side (never in the flight line) as it fires at the target
+		{ t = R.kick + 0.1, eye = W1 + f * 2 + right * 6.5 + UP * 3.5, focus = Tg + UP, fov = 88 },
 		{ t = R.spinFrom, eye = Tg - f * 7 + right * 6 + UP * 3, focus = Tg, fov = 66 },
 		{ t = R.spinTo, eye = Tg + f * 2 + right * 7.5 + UP * 2.5, focus = Tg, fov = 68 },
 		{ t = R.dragFrom, eye = Tg + f * 6 + right * 6.5 + UP * 1, focus = Tg + f * 2, fov = 80 },
 		-- a low tracking shot alongside the drag, both bodies in frame
 		{
-			t = 1.46 * R.pace,
-			eye = V(1.46 * R.pace) + right * 8 + f * 2 + UP * 1.2,
-			focus = Mid(1.46 * R.pace),
+			t = Path.reaperTime(1.46),
+			eye = V(Path.reaperTime(1.46)) + right * 8 + f * 2 + UP * 1.2,
+			focus = Mid(Path.reaperTime(1.46)),
 			fov = 80,
 		},
 		-- the brake and the swing: pulled back and up to see the whole arc
@@ -252,22 +257,42 @@ Choreo.register("WireReaper", function(context)
 	if involved then
 		Feel.shakeAlong(UP, 0.5)
 	end
-	-- beat 2: feet planted on the wall, it dents with sparks; the kick-off
+	-- beat 2: feet planted on the wall (it dents with sparks), then the load: the legs coil like a rubber band while
+	-- cracks spread out from under the feet and the wall groans; then the kick-off fires the caster at the target
+	local feet = near.Position + f * 0.72 + UP * (R.standY + 3.2) -- where the soles meet the wall
+	local kickFace: Space.Floor = { position = feet, normal = f, color = STEEL, material = Enum.Material.Metal }
 	context.at(R.plant, function()
-		local at = near.Position + UP * 5 + f * 0.8
-		Sfx.play("hit_heavy", at, { pitch = 0.8 })
-		Pool.burst(Kits.shared.impact, CFrame.new(at), SPARK, 2, 2)
-		Pool.burst(Kits.shared.lines, CFrame.new(at), SPARK, 1.2, 12)
+		Sfx.play("hit_heavy", feet, { pitch = 0.8 })
+		Sfx.play("rumble", feet, { duration = R.load + 0.15 })
+		Pool.burst(Kits.shared.impact, CFrame.new(feet), SPARK, 2, 2)
+		Pool.burst(Kits.shared.lines, CFrame.new(feet), SPARK, 1.2, 12)
+		Debris.mark(kickFace, T.crack, 1.2, 3, SPARK, 0.35)
 		if mineCaster then
 			Feel.zoomKick(5, 0.25)
 		end
 	end)
+	for step = 1, 3 do -- the cracks spread and the wall creaks as the load builds
+		context.at(R.plant + R.load * step / 4, function()
+			Sfx.play("ground_crack", feet, { pitch = 1.4 - step * 0.15, volume = 0.5 + step * 0.15 })
+			Debris.mark(kickFace, T.crack, 1.2 + step * 0.45, 3, SPARK, 0.4)
+			Pool.burst(Kits.shared.lines, CFrame.new(feet), SPARK, 0.6 + step * 0.2, 4 + step * 2)
+			if mineCaster then
+				Feel.shake(0.08 + step * 0.05)
+			end
+		end)
+	end
 	context.at(R.kick, function()
-		Sfx.play("dash_whoosh", near.Position + UP * 5)
-		Sfx.play("whoosh_heavy", near.Position + UP * 5, { pitch = 0.8 })
-		Pool.burst(Kits.shared.ring, CFrame.new(near.Position + UP * 5) * CFrame.Angles(math.pi / 2, 0, 0), STEEL, 6, 1)
+		Sfx.play("dash_whoosh", feet)
+		Sfx.play("whoosh_heavy", feet, { pitch = 0.8 })
+		Sfx.play("bass_boom", feet, { volume = 0.6 })
+		Pool.burst(Kits.shared.ring, CFrame.new(feet) * CFrame.Angles(math.pi / 2, 0, 0), STEEL, 7, 2)
+		Pool.burst(Kits.shared.impact, CFrame.new(feet), HOT, 2.6, 2)
+		Pool.flash(feet, SPARK, 20)
+		Debris.mark(kickFace, T.scorch, 3, 3, nil, 0.35)
 		if mineCaster then
-			Feel.speedLines(0.4, 1)
+			Feel.speedLines(0.5, 1.2)
+			Feel.zoomKick(12, 0.3)
+			Feel.shakeAlong(f, 0.6)
 		end
 	end)
 	-- beat 4: three steel crescents round the target, a freeze on each

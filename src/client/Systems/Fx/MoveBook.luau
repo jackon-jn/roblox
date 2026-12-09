@@ -9,6 +9,9 @@
 	own body language; `reactions` are played on the body that is hit.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Choreo = require(ReplicatedStorage.Shared.Abilities.Choreo)
 local Moves = require(script.Parent.Moves)
 
 type Pose = Moves.Pose
@@ -553,15 +556,27 @@ MoveBook.recastBy = {
 
 -- Wire Reaper (Shared.Abilities.Choreo.REAPER beats): crouch, feet planted on the wall, kick-off dive with the
 -- reaching arm out, the spinning slash pass, the collar grab, a low sprint dragging, the throw, the held end pose
-P.wallPlant = {
+P.wallPlant = { -- perched on the wall (the path turns the body square to it): a squat, feet flat on the wall
 	drop = 0.9,
-	root = { 25, 0, 0 },
-	waist = { -20, 0, 0 },
-	neck = { -25, 0, 0 },
-	rHand = { 0.9, -0.2, 0.9 },
-	lHand = { -0.9, -0.4, 0.8 },
-	lFoot = { -0.4, 1.2, 1.2 },
-	rFoot = { 0.4, 1.0, 1.4 },
+	root = { -15, 0, 0 },
+	waist = { -15, 0, 0 },
+	neck = { 20, 0, 0 },
+	rHand = { 0.5, -1.1, -0.6 }, -- hands down by the knees, tucked in (never toward the close-up camera)
+	lHand = { -0.5, -1.1, -0.6 },
+	lFoot = { -0.5, 0, 0.1 },
+	rFoot = { 0.5, 0, -0.1 },
+}
+P.wallLoad = { -- the spring compressed: a deep squat on the wall, knees to the chest, arms swept back, chin down
+	drop = 1.7,
+	root = { -35, 0, 0 },
+	waist = { -25, 0, 0 },
+	neck = { 30, 0, 0 },
+	rHand = { 0.4, -1.3, -0.3 }, -- gripping the shins, tucked tight
+	lHand = { -0.4, -1.3, -0.3 },
+	lFoot = { -0.5, 0, 0.2 },
+	rFoot = { 0.5, 0, 0 },
+	lToe = 20,
+	rToe = 20,
 }
 P.kickDive = {
 	drop = 0.1,
@@ -746,14 +761,13 @@ P.faceDown = { -- fallen on its face at the foot of the wall
 	lFoot = { -0.5, 0, 0 },
 	rFoot = { 0.4, 0, 0.1 },
 }
--- Wire Reaper's keys are written at its first timing and stretched to its pace (Shared.Abilities.Choreo). Its
--- hitstops (0.1 s on the grab, 0.17 s on the wall) pause a body's move clock while its path runs on: keys after each
--- are pulled earlier by the pause, so poses stay on the path's beats.
-local REAPER_PACE = 1.3 -- Choreo.REAPER.pace
+-- Wire Reaper's keys are written at its first timing and mapped to its clock (Choreo.reaperTime: the pace and
+-- the wall-kick load). Its hitstops (0.1 s on the grab, 0.17 s on the wall) pause a body's move clock while its
+-- path runs on: keys after each are pulled earlier by the pause, so poses stay on the path's beats.
 local function afterStops(keys: { any }): { any }
 	for _, key in keys do
 		local at = key.s :: number
-		key.s = at * REAPER_PACE - (if at > 0.9 then 0.1 else 0) - (if at > 2.31 then 0.17 else 0)
+		key.s = Choreo.reaperTime(at) - (if at > 0.9 then 0.1 else 0) - (if at > 2.31 then 0.17 else 0)
 	end
 	return keys
 end
@@ -761,8 +775,8 @@ MoveBook.wireReaper = move(afterStops({
 	{ s = 0, pose = P.ready },
 	{ s = 0.12, pose = P.dashCrouch, ease = "out" },
 	{ s = 0.28, pose = P.wallPlant, ease = "pop" },
-	{ s = 0.4, pose = P.wallPlant, ease = "linear" },
-	{ s = 0.46, pose = P.kickDive, ease = "whip" },
+	{ s = 0.4, pose = P.wallLoad, ease = "inOut" }, -- the rubber band: coiling deeper into the wall
+	{ s = 0.425, pose = P.kickDive, ease = "whip" }, -- and fired off it
 	{ s = 0.57, pose = P.kickDive, ease = "linear" },
 	{ s = 0.62, pose = spinAt(-120), ease = "linear" },
 	{ s = 0.69, pose = spinAt(-240), ease = "linear" },
