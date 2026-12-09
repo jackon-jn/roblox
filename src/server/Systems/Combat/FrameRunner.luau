@@ -28,6 +28,7 @@ export type Context = {
 	phase: "Fire" | "Start" | "Release" | "Recast",
 	hold: number,
 	lob: boolean?, -- a Hold let go with a right click: thrown close in an arc instead of straight
+	predicted: boolean?, -- the caster's client already started this move itself (do not send it Combat.Move)
 	recast: { expires: number, step: number, data: { [string]: any } }?,
 	openRecast: (data: { [string]: any }?) -> (),
 	closeRecast: () -> (),
