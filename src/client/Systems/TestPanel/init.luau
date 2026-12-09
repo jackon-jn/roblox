@@ -188,6 +188,27 @@ function TestPanel.start()
 		setOpen(false)
 		Net.fireServer("Avatar.RequestCreator")
 	end)
+	-- PvP for testing: every player with it on can fight every other player with it on (Duel system)
+	local pvp = Theme.button(panel, "PvP: off", {
+		Name = "PvPToggle",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -(CLOSE + 6 + 118 + 6), 0, 0),
+		Size = UDim2.fromOffset(96, ROW),
+	})
+	Theme.stroke(pvp)
+	if TOUCH then
+		onlyOn[pvp] = "Affinity"
+	end
+	local function showPvP()
+		local on = Players.LocalPlayer:GetAttribute("PvP") == true
+		pvp.Text = if on then "PvP: ON" else "PvP: off"
+		pvp.TextColor3 = if on then Theme.color.health else Theme.color.text
+	end
+	Players.LocalPlayer:GetAttributeChangedSignal("PvP"):Connect(showPvP)
+	showPvP()
+	pvp.Activated:Connect(function()
+		Net.fireServer("Duel.TestPvP", Players.LocalPlayer:GetAttribute("PvP") ~= true)
+	end)
 
 	local close = Theme.button(panel, "X", {
 		AnchorPoint = Vector2.new(1, 0),

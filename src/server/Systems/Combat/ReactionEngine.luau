@@ -57,11 +57,18 @@ function ReactionEngine.select(target: Model, domain: string, cast: CastContext?
 	return nil, nil
 end
 
-local function enemiesNear(position: Vector3, radius: number, except: Model?): { Model }
+-- Enemies (and, with an `owner`, their PvP opponents) within `radius`, nearest first.
+local function enemiesNear(position: Vector3, radius: number, except: Model?, owner: Player?): { Model }
 	local found: { Model } = {}
 	local distances: { [Model]: number } = {}
-	for _, model in Core.enemyFolder:GetChildren() do
-		if model ~= except and model:IsA("Model") and Core.alive(model) then
+	local pool: { Instance } = if owner then Core.combatants() :: any else Core.enemyFolder:GetChildren()
+	for _, item in pool do
+		if not item:IsA("Model") then
+			continue
+		end
+		local model = item :: Model
+		local fair = if owner then Core.hostileTo(owner, model) else true
+		if model ~= except and fair and Core.alive(model) then
 			local root = Core.root(model)
 			local distance = if root then (root.Position - position).Magnitude else math.huge
 			if distance <= radius then

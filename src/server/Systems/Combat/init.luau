@@ -470,9 +470,8 @@ local function chaseTarget(player: Player, root: BasePart): Model?
 	local now = os.clock()
 	-- every enemy in the folder, by real distance: a launched body is high above the ground (enemiesIn only sees
 	-- bodies standing on it)
-	for _, model in Core.enemyFolder:GetChildren() do
-		local enemy = model :: Model
-		local state = if model:IsA("Model") and Core.alive(enemy) then Core.states[enemy] else nil
+	for _, enemy in Core.combatants() do
+		local state = if Core.alive(enemy) and Core.hostileTo(player, enemy) then Core.states[enemy] else nil
 		local enemyRoot = Core.root(enemy)
 		if state and enemyRoot and state.liftedBy == player and now <= state.chaseUntil then
 			local distance = (enemyRoot.Position - root.Position).Magnitude
@@ -602,7 +601,7 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 			Core.damage(target, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK * 2 })
 			Core.addStagger(target, 40)
 		end
-		for _, enemy in Entities.enemiesIn(landing, 8) do
+		for _, enemy in Entities.enemiesIn(landing, 8, player) do
 			if enemy ~= target then
 				Core.damage(enemy, { source = player, kind = "Basic", coef = Frames.BASIC_ATTACK })
 			end
@@ -640,6 +639,9 @@ local function onDodge(player: Player, _direction: Vector3)
 	local character, root = liveCharacter(player)
 	local state = runtime(player)
 	local now = os.clock()
+	if character and Hold.breakFree(character) then
+		return -- a held player dodged right after the grab: that breaks the hold (the dodge itself is not paid)
+	end
 	-- the client already started the dodge on key press (prediction); a refusal stops it there
 	if
 		character == nil
@@ -827,7 +829,7 @@ local function onTakedown(player: Player, target: Model)
 	for perk, status in SPREAD_PERKS do
 		local record = if state then state.statuses[status] else nil
 		if root and record and record.owner == player and Core.perk(player, perk) then
-			for index, other in Entities.enemiesIn(root.Position, SPREAD_RADIUS) do
+			for index, other in Entities.enemiesIn(root.Position, SPREAD_RADIUS, player) do
 				if index > 2 then
 					break
 				end
@@ -892,7 +894,7 @@ local function tickPerks(player: Player, character: Model, dt: number)
 	local velocity = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
 	-- never cut a longer speed boost short: only refresh when none (or this one) is about to run out
 	if Core.perk(player, "HuntSpeed") and velocity.Magnitude > 2 and os.clock() + 0.5 >= state.speedBoostUntil then
-		for _, enemy in Entities.enemiesIn(root.Position, PERK_RANGE) do
+		for _, enemy in Entities.enemiesIn(root.Position, PERK_RANGE, player) do
 			local offset = ((Core.root(enemy) :: BasePart).Position - root.Position) * Vector3.new(1, 0, 1)
 			if Status.has(enemy, "Hunted") and offset.Magnitude > 0.1 and offset.Unit:Dot(velocity.Unit) > 0.5 then
 				Status.boostFor(character, 0.1, 0.5)
@@ -946,10 +948,25 @@ function Combat.start()
 			"Combat.Recast",
 			"Combat.Halt",
 			"Combat.Chase",
+			"Combat.Displace",
 		}
 	do
 		Net.declare(name)
 	end
+	-- PvP fighters: a toggle, a duel (Duel system) or a respawn changes who target queries look at
+	local function watchPlayer(player: Player)
+		player:GetAttributeChangedSignal("PvP"):Connect(Core.refreshFighters)
+		player.CharacterAdded:Connect(function()
+			task.defer(Core.refreshFighters)
+		end)
+	end
+	Players.PlayerAdded:Connect(watchPlayer)
+	for _, player in Players:GetPlayers() do
+		watchPlayer(player)
+	end
+	Players.PlayerRemoving:Connect(function()
+		task.defer(Core.refreshFighters)
+	end)
 	Status.start()
 	Projectiles.start()
 	Entities.start()

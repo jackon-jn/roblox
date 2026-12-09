@@ -226,8 +226,8 @@ type Seen = { model: Model, root: BasePart, humanoid: Humanoid }
 -- tick reads it, instead of each trap, wall and summon walking the enemy folder again.
 local function scanEnemies(): { Seen }
 	local seen = {}
-	for _, model in Core.enemyFolder:GetChildren() do
-		local root = if model:IsA("Model") then Core.root(model) else nil
+	for _, model in Core.combatants() do -- enemies and PvP fighters; queries filter by their owner
+		local root = Core.root(model)
 		local humanoid = if root then Core.humanoid(model :: Model) else nil
 		if root and humanoid then
 			table.insert(seen, { model = model :: Model, root = root, humanoid = humanoid })
@@ -241,9 +241,15 @@ local snapshot: { Seen }? = nil -- set only while the update loop runs
 -- Calls visit(enemy, flat distance) for each living enemy standing in a circle on the ground. Measured flat: an
 -- entity lies on the ground and a root is about 3 studs above it, so a plain distance check would shrink every
 -- small trap to nothing.
-local function eachEnemyIn(position: Vector3, radius: number, visit: (enemy: Model, distance: number) -> ())
+local function eachEnemyIn(
+	position: Vector3,
+	radius: number,
+	visit: (enemy: Model, distance: number) -> (),
+	owner: Player? -- with an owner, their PvP opponents count too; without, enemies only
+)
 	for _, seen in snapshot or scanEnemies() do
-		if seen.humanoid.Health > 0 and seen.model.Parent then
+		local fair = if owner then Core.hostileTo(owner, seen.model) else Core.isEnemy(seen.model)
+		if fair and seen.humanoid.Health > 0 and seen.model.Parent then
 			local offset = seen.root.Position - position
 			local distance = (offset * Vector3.new(1, 0, 1)).Magnitude
 			if distance <= radius and math.abs(offset.Y) <= 8 then
@@ -254,13 +260,13 @@ local function eachEnemyIn(position: Vector3, radius: number, visit: (enemy: Mod
 end
 
 -- Enemies standing in a circle on the ground, nearest first.
-local function enemiesIn(position: Vector3, radius: number): { Model }
+local function enemiesIn(position: Vector3, radius: number, owner: Player?): { Model }
 	local found: { Model } = {}
 	local distances: { [Model]: number } = {}
 	eachEnemyIn(position, radius, function(enemy, distance)
 		table.insert(found, enemy)
 		distances[enemy] = distance
-	end)
+	end, owner)
 	table.sort(found, function(a, b)
 		return distances[a] < distances[b]
 	end)
@@ -745,7 +751,7 @@ local function fieldPairs(entity: Entity, now: number)
 end
 
 -- The nearest enemy in a circle (no sort); with `prefer`, the nearest one carrying that status comes first.
-local function nearestEnemy(position: Vector3, range: number, prefer: string?): Model?
+local function nearestEnemy(position: Vector3, range: number, prefer: string?, owner: Player?): Model?
 	local best: Model?, bestDistance = nil, math.huge
 	local bestPreferred: Model?, preferredDistance = nil, math.huge
 	eachEnemyIn(position, range, function(enemy, distance)
@@ -755,7 +761,7 @@ local function nearestEnemy(position: Vector3, range: number, prefer: string?): 
 		if prefer and distance < preferredDistance and Status.has(enemy, prefer) then
 			bestPreferred, preferredDistance = enemy, distance
 		end
-	end)
+	end, owner)
 	return bestPreferred or best
 end
 
@@ -784,7 +790,7 @@ local function summonAct(entity: Entity, now: number)
 	end
 	if kind == "Melee" then
 		-- its owner's pick first (command or the owner's own hits), else the nearest enemy
-		local target = entity.focus or nearestEnemy(position, 40, entity.prefer)
+		local target = entity.focus or nearestEnemy(position, 40, entity.prefer, entity.owner)
 		local targetRoot = Core.root(target)
 		local speed = if entity.rushUntil and now < entity.rushUntil then RUSH_SPEED else MELEE_SPEED
 		local goal = if targetRoot then targetRoot.Position else entity.goal
@@ -850,7 +856,7 @@ local function summonAct(entity: Entity, now: number)
 	local empower = empowerAt(entity.owner, position)
 	if kind == "Melee" or kind == "Ranged" or kind == "Turret" or kind == "Plant" then
 		local reach = if kind == "Melee" then 6 else 30
-		local target = nearestEnemy(position, reach, entity.prefer)
+		local target = nearestEnemy(position, reach, entity.prefer, entity.owner)
 		local targetRoot = Core.root(target)
 		if target and targetRoot then
 			Core.fx({
@@ -879,7 +885,7 @@ end
 	holds it, the tag-team); at the ground, they go there. Returns false if the owner has no summon left.
 ]]
 function Entities.command(owner: Player, aim: Vector3, techniqueId: string): boolean
-	local target = nearestEnemy(aim, COMMAND_REACH, nil)
+	local target = nearestEnemy(aim, COMMAND_REACH, nil, owner)
 	local any = false
 	local now = os.clock()
 	for _, entity in list do
@@ -943,7 +949,7 @@ local function fieldAct(entity: Entity, now: number)
 	local frame = Frames.byId.Field
 	local coef = cast.coef / math.max(frame.life, 1)
 	local tick = tickCast(cast, coef, "Direct")
-	for _, enemy in enemiesIn(entity.part.Position, entity.radius) do
+	for _, enemy in enemiesIn(entity.part.Position, entity.radius, entity.owner) do
 		Hit.apply(tick, enemy)
 		if cast.options.npcConfuse then
 			Core.state(enemy).disruptUntil = now + 1.2
@@ -960,7 +966,7 @@ local function trapAct(entity: Entity, now: number)
 	if cast.options.chain then
 		if now >= entity.nextAttack then
 			entity.nextAttack = now + Frames.SUMMON_PERIOD
-			local target = nearestEnemy(entity.part.Position, 8)
+			local target = nearestEnemy(entity.part.Position, 8, nil, entity.owner)
 			local targetRoot = Core.root(target)
 			if target and targetRoot then
 				Core.fx({
@@ -975,7 +981,7 @@ local function trapAct(entity: Entity, now: number)
 		end
 		return
 	end
-	local target = nearestEnemy(entity.part.Position, entity.radius)
+	local target = nearestEnemy(entity.part.Position, entity.radius, nil, entity.owner)
 	if target then
 		Core.fx({
 			kind = "Blast",
@@ -1040,13 +1046,13 @@ local function update(now: number)
 		if kind == "Field" or kind == "Trail" then
 			fieldAct(entity, now)
 		elseif kind == "Cloud" and entity.domain == "Water" then
-			for _, enemy in enemiesIn(entity.part.Position, entity.radius) do
+			for _, enemy in enemiesIn(entity.part.Position, entity.radius, entity.owner) do
 				if not Status.has(enemy, "Wet") then
 					Status.apply(enemy, "Wet", entity.owner, nil, false)
 				end
 			end
 		elseif kind == "Mud" then
-			for _, enemy in enemiesIn(entity.part.Position, entity.radius) do
+			for _, enemy in enemiesIn(entity.part.Position, entity.radius, entity.owner) do
 				Status.slowFor(enemy, 0.2, 1.1)
 			end
 		elseif kind == "Lane" then

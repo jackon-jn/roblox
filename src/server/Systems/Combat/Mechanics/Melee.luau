@@ -72,6 +72,9 @@ wallParams.FilterType = Enum.RaycastFilterType.Exclude
 local enemyParams = RaycastParams.new()
 enemyParams.FilterType = Enum.RaycastFilterType.Include
 enemyParams.FilterDescendantsInstances = { Core.enemyFolder }
+table.insert(Core.fightersChanged, function()
+	enemyParams.FilterDescendantsInstances = Core.targetRoots()
+end)
 
 local function paramsOf(cast: Hit.Cast): Params
 	return PARAMS[cast.technique.id] or {}
@@ -164,8 +167,10 @@ local function strike(
 	if not with.silent then
 		slashFx(cast, kit, root.Position, look, reach, with.step)
 	end
-	local found =
-		kit.enemiesInParts(workspace:GetPartBoundsInBox(center, Vector3.new(width, 7, reach + 1), kit.overlap))
+	local found = kit.enemiesInParts(
+		workspace:GetPartBoundsInBox(center, Vector3.new(width, 7, reach + 1), kit.overlap),
+		cast.player
+	)
 	local function distance(model: Model): number
 		local modelRoot = Core.root(model)
 		return if modelRoot then (modelRoot.Position - root.Position).Magnitude else math.huge
@@ -304,7 +309,7 @@ function handlers.Lunge(cast, character, root, aim, context)
 			task.wait()
 			local center = CFrame.lookAt(root.Position, root.Position + look)
 				* CFrame.new(0, 0, -STRIKE.range / 2 - 0.5)
-			local reached = #kit.enemiesInParts(workspace:GetPartBoundsInBox(center, box, kit.overlap)) > 0
+			local reached = #kit.enemiesInParts(workspace:GetPartBoundsInBox(center, box, kit.overlap), cast.player) > 0
 		until reached or os.clock() > deadline
 		if Core.alive(character) and Core.canAct(character) then
 			cast.origin = root.Position -- rear bonus is judged from where the lunge ended
@@ -369,7 +374,7 @@ function handlers.Spin(cast, character, root, aim, context)
 	end
 	local swept = {}
 	local parts = workspace:GetPartBoundsInRadius(root.Position, reach, kit.overlap)
-	for index, enemy in kit.enemiesInParts(parts) do
+	for index, enemy in kit.enemiesInParts(parts, cast.player) do
 		Hit.apply(cast, enemy, params.coef or 1)
 		onStruck(cast, character, enemy, index == 1, kit)
 		table.insert(swept, enemy)

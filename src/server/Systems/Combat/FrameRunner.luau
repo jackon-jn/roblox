@@ -39,6 +39,9 @@ export type Handler = (cast: Hit.Cast, character: Model, root: BasePart, aim: Ve
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Include
 overlap.FilterDescendantsInstances = { Core.enemyFolder }
+table.insert(Core.fightersChanged, function()
+	overlap.FilterDescendantsInstances = Core.targetRoots() -- PvP fighters can be caught by area queries
+end)
 
 local guards: { [Model]: { expiry: number, cast: Hit.Cast } } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -57,12 +60,17 @@ local function colorOf(cast: Hit.Cast): Color3
 	return Domains.byId[cast.domain].color
 end
 
-local function enemiesInParts(parts: { BasePart }): { Model }
+--[[
+	The models those parts belong to that `owner` may hit: enemies, and their PvP opponents. Without an owner,
+	enemies only.
+]]
+local function enemiesInParts(parts: { BasePart }, owner: Player?): { Model }
 	local seen: { [Model]: boolean } = {}
 	local found = {}
 	for _, part in parts do
 		local model = Core.modelFromPart(part)
-		if model and not seen[model] and Core.isEnemy(model) and Core.alive(model) then
+		local fair = model ~= nil and (if owner then Core.hostileTo(owner, model) else Core.isEnemy(model))
+		if model and fair and not seen[model] and Core.alive(model) then
 			seen[model] = true
 			table.insert(found, model)
 		end
@@ -71,7 +79,7 @@ local function enemiesInParts(parts: { BasePart }): { Model }
 end
 
 local function areaHit(cast: Hit.Cast, position: Vector3, radius: number)
-	for _, enemy in enemiesInParts(workspace:GetPartBoundsInRadius(position, radius, overlap)) do
+	for _, enemy in enemiesInParts(workspace:GetPartBoundsInRadius(position, radius, overlap), cast.player) do
 		Hit.apply(cast, enemy)
 	end
 end
@@ -81,7 +89,7 @@ local function chain(cast: Hit.Cast, first: Model, count: number)
 	if firstRoot == nil then
 		return
 	end
-	for index, other in ReactionEngine.enemiesNear(firstRoot.Position, 10, first) do
+	for index, other in ReactionEngine.enemiesNear(firstRoot.Position, 10, first, cast.player) do
 		if index > count then
 			break
 		end
@@ -178,7 +186,7 @@ function FrameRunner.strike(cast: Hit.Cast, root: BasePart, reach: number, width
 		technique = cast.technique.id,
 	})
 	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(width, 7, reach + 1), overlap)
-	for _, enemy in enemiesInParts(parts) do
+	for _, enemy in enemiesInParts(parts, cast.player) do
 		Hit.apply(cast, enemy)
 	end
 	Entities.constructReactions(cast.domain, center.Position, reach / 2, cast.player)
@@ -252,7 +260,7 @@ local function dash(cast: Hit.Cast, character: Model, root: BasePart, aim: Vecto
 				return
 			end
 			local parts = workspace:GetPartBoundsInRadius(root.Position, frame.radius, overlap)
-			for _, enemy in enemiesInParts(parts) do
+			for _, enemy in enemiesInParts(parts, cast.player) do
 				if not hitAlready[enemy] then
 					hitAlready[enemy] = true
 					Hit.apply(cast, enemy)
@@ -348,7 +356,7 @@ local function aid(cast: Hit.Cast, position: Vector3, radius: number)
 		end
 	end
 	if cast.status then
-		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil) do
+		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil, cast.player) do
 			Status.apply(enemy, cast.status, cast.player, nil, false)
 		end
 	end
@@ -406,7 +414,7 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3, context
 			technique = cast.technique.id,
 		})
 		if options.pull then
-			for _, enemy in ReactionEngine.enemiesNear(point, frame.radius + 4, nil) do
+			for _, enemy in ReactionEngine.enemiesNear(point, frame.radius + 4, nil, cast.player) do
 				local enemyRoot = Core.root(enemy)
 				if enemyRoot then
 					local offset = point - enemyRoot.Position
@@ -433,7 +441,7 @@ function FrameRunner.run(cast: Hit.Cast, character: Model, aim: Vector3, context
 			Entities.decoy(cast.player, point + Vector3.new(-2, 2.5, 0), frame.life)
 		end
 		if options.pull then
-			for _, enemy in ReactionEngine.enemiesNear(point, frame.radius + 2, nil) do
+			for _, enemy in ReactionEngine.enemiesNear(point, frame.radius + 2, nil, cast.player) do
 				local enemyRoot = Core.root(enemy)
 				if enemyRoot then
 					local offset = point - enemyRoot.Position
@@ -516,7 +524,7 @@ function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3, step: n
 		Vector3.new(6, 7, 10),
 		overlap
 	)
-	for _, enemy in enemiesInParts(ahead) do
+	for _, enemy in enemiesInParts(ahead, player) do
 		local enemyRoot = Core.root(enemy)
 		if enemyRoot then
 			local gap = ((enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
@@ -539,7 +547,7 @@ function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3, step: n
 	})
 	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -3.5)
 	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(6, 7, 7), overlap)
-	for _, enemy in enemiesInParts(parts) do
+	for _, enemy in enemiesInParts(parts, player) do
 		Entities.assist(player, enemy)
 		Core.damage(
 			enemy,

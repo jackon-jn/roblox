@@ -2,6 +2,8 @@
 
 Sources of truth for game design: the Ability System GDD and the Affinity System GDD (PDFs kept outside this repo by omivie). Values in data tables are starting proposals, not final balance.
 
+**PvP rule (2026-12-09):** players hit each other only in a duel or with the Test-panel PvP toggle on both. Every target query takes the caster (`owner`) and goes through `Core.hostileTo`; a held player can only be hit by the holder.
+
 ## Affinity + Ability test build (issue #11, owner omivie)
 
 Scope: all 64 affinities and all 144 techniques usable from a test panel (everything unlocked), per-affinity looks built from parts, a boy/girl body chosen on first join, training dummies and simple bandits. Not yet: skill tree, mastery, trials, awakening odds, shrines, PvP.
@@ -33,6 +35,10 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Combat.Cast` | `slot: number, aim: Vector3` | integer 1-10; finite Vector3; alive; slot has a technique; cooldown; energy; range clamp; line of sight. A second press of the same technique during its own windup is the **perfect press**: from 0.1 s before to 0.1 s (plus up to 0.25 s of round trip) after the cue at 70% of a windup of at least 0.25 s it adds +25% outgoing bonus (inside the +35% clamp), once per cast | 15 |
 | `Combat.Release` | `slot: number, aim: Vector3, lob: boolean?` | integer 1-10; finite Vector3; boolean or nil. Ends a Hold technique's charge (key up after a hold, a click, a second press, or a right click with `lob` = throw close); the server clamps the hold to the mechanic's `maxHold` and fires anyway at the limit | 15 |
 | `Combat.Aim` | `aim: Vector3` | finite Vector3. The pointer a steered technique follows (Cinder Rain); stored only while one runs, the server limits how fast and how far the effect follows it | 15 |
+| `Duel.Invite` | `target: Player` | a Player in the game, not the sender, within 60 studs, neither in a duel; an invite lasts 12 s | 1 |
+| `Duel.Respond` | `from: Player, accept: boolean` | only answers a live invite from that player; accept starts the duel (both become each other's PvP opponents) | 2 |
+| `Duel.Forfeit` | (none) | ends the sender's duel; the opponent wins | 1 |
+| `Duel.TestPvP` | `on: boolean` | Test-panel toggle: sets the player attribute `PvP`; every toggled player can fight every other toggled player | 2 |
 | `Combat.Basic` | `aim: Vector3` | finite Vector3; alive; can act. A 4-hit string (recovery 0.3/0.3/0.35/0.75 s; the string resets after 1 s): each hit steps in (stopping 3.2 studs from the enemy ahead), the 4th hits 1.6x and knocks back 14 studs (a wall behind adds 30 stagger). If an enemy the player launched (Lifted) is within 40 studs and 1.2 s, the press is the **chase** instead (fly up, grab, dive, slam: 1x + 2x basic damage, 40 stagger, 1x to others within 8 studs); it may cancel the player's own recovery, never a windup or hold | 5 |
 | `Combat.Dodge` | `direction: Vector3` | finite Vector3; alive; can act (not frozen, staggered or held); 0.6 s lockout; 20 stamina, +15 when it cancels a cast's windup (the cast never fires; its cooldown stays) or recovery. The client starts the dodge itself on key press (`Frames.DODGE_DISTANCE/TIME`); a refused dodge gets `Combat.Halt` | 3 |
 
@@ -50,6 +56,8 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 | `Combat.Recast` | `slot: number, seconds: number` | a press-again window opened on that slot for `seconds` (0 = closed); the HUD shows it instead of the cooldown |
 | `Combat.Halt` | none | stop the move this client is running (a predicted dodge the server refused) |
 | `Combat.Chase` | `target: Model, seconds: number` | an enemy this player launched can be chased with the basic attack for `seconds` (the client marks it) |
+| `Combat.Displace` | `kind: "launch"/"shove"/"hold"/"release", data` | PvP only: the server moves a player's body through that player's own client. launch `{velocity}` (capped 110 studs/s up), shove `{displacement}`, hold `{grip: Attachment, seconds}` (at most 1.2 s; a dodge in the first 0.15 s breaks free), release `{velocity?}` (the throw) |
+| `Duel.Invited` / `Duel.Started` / `Duel.Ended` | `from: Player` / `opponent: Player` / `result: "won"/"lost"/reason` | the duel card, banner and result on the player's screen |
 | `Combat.Reaction` | `{name: string, position: Vector3, caster: number (UserId, 0 = none), target: Model?}` | a reaction (combo) fired: all clients draw its effect and label; the caster and the hit player also see the big banner. `name` matches `Abilities/Reactions` `byName` |
 
 `Combat.Fx` tables (`color: Color3` on all; optional tags `domain` (domain id, or "Basic"), `technique` (technique id) and `reaction` (reaction id) pick the effect style):
