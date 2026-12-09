@@ -77,9 +77,10 @@ local function onSell(player: Player, itemId: string, count: number)
 	if gold(player) + price * count > Shop.GOLD_CAP then
 		return reply(player, "sell", false, "Your gold is full.")
 	end
-	if Inventory.remove(player, itemId, count) then
-		Progression.addGold(player, price * count, "Shop.Sell")
+	if not Inventory.remove(player, itemId, count) then
+		return reply(player, "sell", false, "Trade failed.")
 	end
+	Progression.addGold(player, price * count, "Shop.Sell")
 	reply(player, "sell", true, nil)
 end
 

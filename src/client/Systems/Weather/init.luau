@@ -9,6 +9,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Banners = require(script.Parent.Banners)
 local Settings = require(script.Parent.Audio.Settings)
 local Sounds = require(script.Sounds)
 local Theme = require(script.Parent.Parent.Theme)
@@ -193,13 +194,7 @@ function WeatherClient.start()
 	wire(master, output)
 	audioRoot.Parent = SoundService
 
-	local gui = Theme.screen("Weather", 4)
-	local panel = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 144),
-		Size = UDim2.fromOffset(340, 52),
-		Visible = false,
-	})
+	local panel = Banners.slot("Weather", Banners.PRIORITY.Weather)
 	Theme.pad(panel, 8)
 	local label = Theme.label(panel, "", { Size = UDim2.fromScale(1, 1), TextSize = Theme.size.body })
 	Theme.fitText(label, Theme.size.body)
