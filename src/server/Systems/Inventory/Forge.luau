@@ -149,7 +149,7 @@ local function resolve(a: Attempt, reason: string)
 			Net.fireAll("Forge.Announce", { name = a.player.DisplayName, itemId = a.itemId, reach = a.reach })
 		end
 	end
-	local pity = success and a.guaranteed
+	local pity = success and a.guaranteed and Forge.pityNeeded(a.reach) > 0
 	Net.fire("Forge.Result", a.player, {
 		itemId = a.itemId,
 		success = success,
