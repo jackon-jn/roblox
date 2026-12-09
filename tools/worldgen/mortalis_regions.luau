@@ -15,12 +15,49 @@ R.HALF = 2048
 R.CH = 64 -- columns per chunk side; 16 x 16 chunks cover the whole map
 R.SKIP_FROM, R.SKIP_TO = 5, 10 -- chunks fully inside the untouched heartland (|x|,|z| <= 768)
 
--- Region roads: one constant table. The first point of each is the end of an existing heartland road.
+-- Region roads: one constant table. The first point of each main road is the end of an existing heartland road.
+-- They bend on purpose (hide and reveal, docs/worlds/MORTALIS-REGIONS.md); the Spur roads branch off a main road.
 R.ROADS = {
-	East = { Vector2.new(620, -260), Vector2.new(1024, -200), Vector2.new(1300, -120), Vector2.new(1500, 100) },
-	South = { Vector2.new(-20, 760), Vector2.new(60, 1024), Vector2.new(140, 1250), Vector2.new(160, 1450) },
-	West = { Vector2.new(-390, 340), Vector2.new(-1024, 220), Vector2.new(-1300, 180), Vector2.new(-1500, 120) },
-	North = { Vector2.new(320, -690), Vector2.new(260, -1024), Vector2.new(200, -1400), Vector2.new(200, -1800) },
+	East = {
+		Vector2.new(620, -260),
+		Vector2.new(1024, -210),
+		Vector2.new(1160, -170),
+		Vector2.new(1290, -90),
+		Vector2.new(1400, -40),
+		Vector2.new(1470, 40),
+		Vector2.new(1500, 100),
+	},
+	EastSpur = { Vector2.new(1500, 100), Vector2.new(1400, 420), Vector2.new(1330, 640), Vector2.new(1290, 760) },
+	StatueSpur = { Vector2.new(1500, 100), Vector2.new(1700, -100), Vector2.new(1830, -210) },
+	South = {
+		Vector2.new(-20, 760),
+		Vector2.new(40, 950),
+		Vector2.new(110, 1100),
+		Vector2.new(210, 1250),
+		Vector2.new(190, 1400),
+		Vector2.new(160, 1450),
+	},
+	TempleSpur = { Vector2.new(160, 1450), Vector2.new(150, 1560) },
+	West = {
+		Vector2.new(-390, 340),
+		Vector2.new(-1024, 220),
+		Vector2.new(-1200, 260),
+		Vector2.new(-1330, 200),
+		Vector2.new(-1500, 120),
+	},
+	CoastSpur = { Vector2.new(-1500, 120), Vector2.new(-1580, 350), Vector2.new(-1620, 520), Vector2.new(-1640, 600) },
+	North = {
+		Vector2.new(320, -690),
+		Vector2.new(260, -1024),
+		Vector2.new(210, -1250),
+		Vector2.new(260, -1450),
+		Vector2.new(260, -1650),
+	},
+}
+-- Natural landmarks: { name, x, z, radius, height added }. The Crown pulls toward the Peaks, the Sunspire toward the Desert.
+R.LANDMARKS = {
+	{ "Crown", 360, -1800, 420, 330 },
+	{ "Sunspire", 1280, 880, 120, 150 },
 }
 R.ROAD_W = 8
 R.OASIS = Vector2.new(1500, 100)
@@ -28,8 +65,8 @@ R.SETTLEMENT = Vector2.new(160, 1450)
 R.HARBOUR = Vector2.new(-1500, 120)
 R.TEMPLE = Vector2.new(150, 1650)
 R.CAMP = Vector2.new(35, 890) -- flat pad r30, y36, for the first Scrapper camp beside the S road
-R.LIGHTHOUSE = Vector2.new(-1900, -300)
-R.ISLANDS = { Vector2.new(-1850, 500), Vector2.new(-1950, -650), Vector2.new(-1750, 900) }
+R.LIGHTHOUSE = Vector2.new(-1800, 640) -- on the plaza's west sightline
+R.ISLANDS = { Vector2.new(-1900, -200), Vector2.new(-1950, -650), Vector2.new(-1850, 1100) }
 R.JUNGLE_RIVER = { Vector2.new(420, 1024), Vector2.new(330, 1300), Vector2.new(260, 1650), Vector2.new(300, 2048) }
 
 -- Biome marker boxes (non-overlapping, they tile the whole 4096 square; the corners join a neighbour).
@@ -67,6 +104,7 @@ end
 
 -- weights of the four regions: a power of the distance along each axis, so they blend across the corners
 local function weights(x, z)
+	x, z = x + 120 * fbm(x + 900, z - 300, 350, 2), z + 120 * fbm(x - 400, z + 700, 350, 2) -- organic region borders
 	local d = math.max(x, 0) ^ 4
 	local j = math.max(z, 0) ^ 4
 	local c = math.max(-x, 0) ^ 4
@@ -133,12 +171,31 @@ local function roadHeight(z)
 	return 36 + north
 end
 
+-- The heartland's edge hill (T.rawHeight: 120..170 studs over |x|,|z| 800..1000) is a straight square wall that hides every
+-- landmark. Outside e 760 it is swapped for a rounded, wobbling rim with a saddle (about 300 wide) on each vista line.
+R.PLAZA = Vector2.new(-35, 716)
+R.VISTAS = { Vector2.new(1280, 880), Vector2.new(150, 1650), Vector2.new(-1800, 640) } -- Sunspire, Temple, Lighthouse
+local function edgeRim(x, z, e)
+	local s8 = (math.abs(x) ^ 8 + math.abs(z) ^ 8) ^ 0.125
+	local er = e + (s8 - e) * smooth(760, 880, e) + 160 * fbm(x, z, 450, 2)
+	local old = smooth(800, 1000, e) * (120 + 50 * fbm(x, z, 120, 2)) -- what T.height added
+	local p, gap = Vector2.new(x, z), 0
+	for _, v in R.VISTAS do
+		gap = math.max(gap, 1 - smooth(60, 180, distSeg(p, R.PLAZA, v)))
+	end
+	-- a rolling ridge (peak about e 930, gone by 1160), taller in some stretches than others
+	local ridge = smooth(800, 930, er) * (1 - smooth(960, 1160, er))
+	local rim = ridge * math.clamp(130 + 150 * fbm(x, z, 500, 2) + 40 * fbm(x, z, 120, 2), 40, 220) * (1 - 0.8 * gap)
+	return (rim - old) * smooth(760, 820, e)
+end
+
 function R.height(x, z)
 	local e = math.max(math.abs(x), math.abs(z))
 	local h = T.height(x, z)
 	if e <= 760 then
 		return h
 	end
+	h += edgeRim(x, z, e)
 	local w = smooth(1000, 1160, e)
 	if w > 0 then
 		local wd, wj, wc, wp = weights(x, z)
@@ -159,6 +216,16 @@ function R.height(x, z)
 			target += wc * h
 		end
 		h += (target - h) * w
+	end
+	-- the Greyspine falls away from the Crown (up to half its height over base 60) so the Crown is the tallest, clearest peak
+	local _, _, _, wn = weights(x, z)
+	local dc, wr = dist(x, z, Vector2.new(360, -1800)), smooth(1000, 1160, e)
+	if h > 60 then
+		h = 60 + (h - 60) * (1 - 0.5 * wn * wr * smooth(450, 1000, dc))
+	end
+	h += (300 - h) * wn * wr * (1 - smooth(60, 300, dc)) -- the ridge noise stops at the foot of the summit: one clean spire
+	for _, l in R.LANDMARKS do
+		h += l[5] * (1 - smooth(l[4] * 0.2, l[4], dist(x, z, Vector2.new(l[2], l[3])))) ^ 1.5
 	end
 	-- passes: the roads are cut through the edge hill and run level
 	local rd = R.roadDist(x, z)
