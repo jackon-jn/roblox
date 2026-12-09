@@ -1,0 +1,5 @@
+# Gitignored files copied into every new Claude worktree (claude -w <name>).
+# Type definitions for luau-lsp; the luau-check hook needs them in each worktree.
+globalTypes.d.luau
+# Personal permissions and plugin switches (gitignored), so builder sessions get the same ones.
+.claude/settings.local.json
