@@ -51,7 +51,7 @@ local R = load("mortalis_regions.luau")
 local PLAZA = { x = -35, z = 716, eye = 35 }
 -- kind: L landmark (numbered 1-4 = the exit landmarks), W waystone, M major POI, m medium POI, s minor POI
 local MARKS = {
-	{ 1, "L", 360, -1800, "Crown" },
+	{ 1, "L", 396, -1716, "Crown" },
 	{ 2, "L", 1280, 880, "Sunspire" },
 	{ 3, "L", 150, 1650, "Temple" },
 	{ 4, "L", -1800, 640, "Lighthouse" },
@@ -87,7 +87,7 @@ local OUT = process.args[1] or "layout.png"
 local HALF, STEP = 2048, 4096 / SIZE
 local hm = table.create(SIZE * SIZE)
 local lo, hi = math.huge, -math.huge
-local hiAt = ""
+local hiAt, loAt = "", ""
 local function wx(i)
 	return -HALF + (i - 0.5) * STEP
 end
@@ -98,10 +98,12 @@ for j = 1, SIZE do
 		if h > hi then
 			hi, hiAt = h, wx(i) .. "," .. wx(j)
 		end
-		lo = math.min(lo, h)
+		if h < lo then
+			lo, loAt = h, wx(i) .. "," .. wx(j)
+		end
 	end
 end
-print(`height range {lo} .. {hi} (highest at {hiAt})`)
+print(`height range {lo} .. {hi} (highest at {hiAt}, lowest at {loAt})`)
 
 local px = table.create(SIZE * SIZE * 3, 0)
 local function put(i, j, r, g, b)
@@ -320,7 +322,7 @@ local function sight(name, x, z, extra)
 			else "clear"}`
 	)
 end
-sight("Crown", 360, -1800, TOPS.Crown)
+sight("Crown", 396, -1716, TOPS.Crown)
 sight("Sunspire", 1280, 880, 0)
 sight("Temple", 150, 1650, TOPS.Temple)
 sight("Lighthouse", -1800, 640, TOPS.Lighthouse)

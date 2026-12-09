@@ -1,6 +1,6 @@
 # Mortalis regions: open-world layout plan (issue #90)
 
-Mortalis grows from 2048 to 4096 studs square (x and z from -2048 to 2048; north is -Z). Status: PHASE A, revision 2, layout plan for review (2026-12-10); terrain not built yet. Top-down plan image (not in the repo): `C:\dev\references\mortalis-layout-2026-12-10-v2.png`, rendered headless by `tools/worldgen/layout_render.luau`. It is tinted by biome, shows water and sea, every POI tier, and the four exit sightlines (green = clear, red = blocked).
+Mortalis grows from 2048 to 4096 studs square (x and z from -2048 to 2048; north is -Z). Status: PHASE A, revision 2, layout plan for review (2026-12-10); terrain not built yet. Top-down plan image (not in the repo): `C:\dev\references\mortalis-layout-2026-12-10-v3.png`, rendered headless by `tools/worldgen/layout_render.luau`. It is tinted by biome, shows water and sea, every POI tier, and the four exit sightlines (green = clear, red = blocked).
 
 We take design principles from open-world games, never their shapes, landmarks or names. Six principles drive the layout:
 
@@ -26,7 +26,7 @@ The old square edge hill is subtracted outside the heartland (fading in over 760
 | Jungle (S) | The river runs from the heartland spring to a southern bay (the jungle's border with the sea); karst limestone towers on a jittered 240 grid, kept out of the temple, settlement and river corridors; wet flats in the south-west (mangrove); savanna kopjes in the south-east. |
 | Coast (W) | An irregular shoreline (bays, a headland at the lighthouse), a beach strip, a bluff parallel to the shore about 330 studs inland, rolling downs further in, three islands, the harbour on a flat shelf. Seabed is capped (below). |
 
-Barrier features are multiplied by a **road corridor mask** (35% height on the road, full height 110 studs away), so roads sit in valleys and passes, and by a **vista mask** (85% flattening within 70-200 studs of the four plaza-to-landmark lines) so the four views have saddles. The named peaks are not hidden by the vista mask, which means the Crown is lower than its neighbours (known issue, see end).
+Barrier features are multiplied by a **road corridor mask** (35% height on the road, full height 110 studs away), so roads sit in valleys and passes, and by a **vista mask** (85% flattening within 70-200 studs of the four plaza-to-landmark lines) so the four views have saddles. The vista mask fades out within 600 studs of the landmark, so the Crown keeps its full spine; it is now the tallest point of the map (y 754, +430 bump at (396,-1716), the summit the sightline aims at).
 
 ## Landmarks (numbers match the image)
 
@@ -34,7 +34,7 @@ Terrain-only sightline from the plaza eye (paving top 29.8 + 5.2), no haze, from
 
 | N | Landmark | Position (x, z) | Distance from plaza | Elevation angle | Terrain-only |
 |---|---|---|---|---|---|
-| 1 | Crown (Peaks) | (360, -1800) | 2546 | 8.6 deg | clear |
+| 1 | Crown (Peaks) | (396, -1716) | 2469 | 16.9 deg | clear |
 | 2 | Sunspire (Desert) | (1280, 880) | 1325 | 6.3 deg | clear |
 | 3 | Temple (Jungle) | (150, 1650) | 952 | 4.8 deg | clear |
 | 4 | Lighthouse (Coast) | (-1800, 640) | 1766 | 3.5 deg | clear |
@@ -58,7 +58,7 @@ The four main roads have 3 or more; the short spurs have fewer and say so honest
 
 ## Waystones
 
-Existing: Havenrest. New (7): desert ridge (1400,-40), oasis (1500,100), settlement (160,1450), harbour (-1500,120), cirque (260,-1650), lighthouse foot (-1640,600), statue (1830,-210).
+Existing: Havenrest. New (9): desert ridge (1400,-40), oasis (1500,100), settlement (160,1450), harbour (-1500,120), cirque (260,-1650), lighthouse foot (-1640,600), statue (1830,-210), spine foot (-300,-1100), jungle ford (-600,1500).
 
 ## Points of interest (density tiers)
 
@@ -68,11 +68,11 @@ Existing: Havenrest. New (7): desert ridge (1400,-40), oasis (1500,100), settlem
 |---|---|---|---|---|
 | Heartland edge (roads' first stretch) | 0 | 0 | 5 | 11 |
 | Desert | 3 | 2 | 3 | 8 |
-| Jungle | 1 | 2 | 1 | 3 |
-| Coast | 2 | 1 | 3 | 6 |
-| Peaks | 1 | 1 | 1 | 4 |
+| Jungle | 2 | 2 | 3 | 6 |
+| Coast | 2 | 1 | 3 | 7 |
+| Peaks | 2 | 1 | 3 | 6 |
 
-The Peaks and Jungle road POIs are thin (the jungle road is only 754 long); adding POIs there is a Phase B decision. The corner POIs have no road: a faint game trail shows from the nearest reveal point.
+Peaks and Jungle were thin (the jungle road is only 754 long), so they have off-road extras (`R.EXTRA_POIS`: 2 medium and 4 minor in Peaks, 3 medium and 3 minor in Jungle, minus any that land on water or in a keep-out) and one more waystone each. Both now match Coast's density. The corner POIs have no road: a faint game trail shows from the nearest reveal point.
 
 ## Difficulty rings (PROPOSAL)
 
@@ -100,11 +100,11 @@ Terrain voxels (non-air, 4-stud voxels, headless `regions_dryrun`, 220 chunks, 2
 
 | Skin | Voxels |
 |---|---|
-| 16 | 5.48M |
+| 16 | 5.43M (after the Phase B fixes; 5.48M before) |
 | 24 | 7.28M |
 | 32 | 9.08M |
 
-The 32-stud skin asked for and the 5M target cannot both hold: 4-stud voxels need at least 8 per column for 32 studs. The chosen skin is 16 (5.48M, 0.5M over the target); getting under 5M needs 8-stud sampling beyond |x| > 1400 (lead decides). The heartland keeps its own 24 skin. Heartland today about 1.8M. Measure on the server and on one client at the harbour and in the jungle.
+The 32-stud skin asked for and the 5M target cannot both hold: 4-stud voxels need at least 8 per column for 32 studs. The chosen skin is 16 (5.43M, accepted by lead; no 8-stud sampling now, revisit only if the Studio measurements are clearly over budget). The heartland keeps its own 24 skin. Heartland today about 1.8M. Measure on the server and on one client at the harbour and in the jungle.
 
 - Densest jungle view: at most about 700 trees in the 320 stream radius; under 500k triangles and 500 draw calls.
 - Hero pieces are modelled in Blender 5.3 with the roblox-blender-modelling and blender-artist skills, checked with `art/pipeline/asset_check.py`, uploaded once. The PR lists each one: name, MeshId, triangles. Repeated pieces (fences, steps, stones) use ProceduralModel.
@@ -126,8 +126,13 @@ The 32-stud skin asked for and the 5M target cannot both hold: 4-stud voxels nee
 
 ## Known issues in this revision
 
-- The Crown is lower (about y 390) than the spine peaks beside it (up to about y 600) because the plaza's vista saddle flattens the spine under it. It should be the tallest peak.
-- The render's lowest point is -255; I did not check where it is (probably the heartland lake, outside the rewritten ring).
+Fixed in Phase B (2026-12-10):
+
+- Crown now the tallest (754, spine peaks at most about 620). The vista saddle fades near the landmark.
+- The -255 low point was at (180,-908): the old Silverrun carve already lowered the height there and the removal of the old edge hill and mountains subtracted on top of it. The height is now floored at the original carve (at most 20), so the lowest point is -12 (southern bay seabed, cap -14). Nothing walkable is below the seabed cap.
+- Straight lines in the plan image: the NW fjord was a straight capsule (now a five-point zigzag with noise on the banks); the west shoreline had long straight segments (second tighter warp); the rolling downs and the Coast tint mask started on a hard line at x = -900 (now faded in over 200 studs; the mask starts at -600). Still straight on purpose or not mine: the north river (the old Silverrun carve in the heartland-side code, never rewritten) and the short ridges in the heartland (old heartland terrain, not touched); the faint hairline on the desert edge is probably the escarpment's plateau-step contour (not confirmed).
+
+Open: the Phase B measurements (terrain memory, frame time) below.
 
 ## Phase B (after review): grey-box blockout in `jackson dev 2`
 

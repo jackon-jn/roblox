@@ -60,7 +60,7 @@ R.ROADS = {
 }
 -- Natural landmarks: { name, x, z, radius, height added }. Peaks of the Greyspine and the Sunspire.
 R.LANDMARKS = {
-	{ "Crown", 360, -1800, 420, 330 },
+	{ "Crown", 396, -1716, 420, 430 },
 	{ "Greyfang", -950, -1310, 300, 170 },
 	{ "Hollowhorn", 1250, -1540, 320, 170 },
 	{ "Stormtooth", -1650, -1312, 280, 200 },
@@ -76,7 +76,7 @@ R.LIGHTHOUSE = Vector2.new(-1800, 640) -- on the plaza's west sightline
 R.ISLANDS = { Vector2.new(-1900, -200), Vector2.new(-1950, -650), Vector2.new(-1850, 1100) }
 R.PLAZA = Vector2.new(-35, 716)
 -- The four landmarks the plaza exits look at: Crown (Forest exit), Sunspire (Desert), Temple (Jungle), Lighthouse (Coast).
-R.VISTAS = { Vector2.new(360, -1800), Vector2.new(1280, 880), Vector2.new(150, 1650), Vector2.new(-1800, 640) }
+R.VISTAS = { Vector2.new(396, -1716), Vector2.new(1280, 880), Vector2.new(150, 1650), Vector2.new(-1800, 640) }
 
 -- Biome marker boxes (non-overlapping, they tile the whole 4096 square; the corners join a neighbour).
 -- { name, centre x, centre z, size x, size z }
@@ -106,6 +106,24 @@ R.WAYSTONES = {
 	{ "Cirque", 260, -1650 },
 	{ "Lighthouse", -1640, 600 },
 	{ "Statue", 1830, -210 },
+	{ "Spine foot", -300, -1100 },
+	{ "Jungle ford", -600, 1500 },
+}
+-- Off-road medium and minor points the road generator does not reach (Peaks and Jungle were thin). { tier, x, z, road }
+R.EXTRA_POIS = {
+	{ "medium", -1200, -1000, "PeaksExtra" },
+	{ "medium", 700, -1150, "PeaksExtra" },
+	{ "minor", -1500, -1000, "PeaksExtra" },
+	{ "minor", 1000, -1100, "PeaksExtra" },
+	{ "minor", -600, -1150, "PeaksExtra" },
+	{ "minor", 300, -1250, "PeaksExtra" },
+	{ "medium", 900, 1800, "JungleExtra" },
+	{ "minor", 800, 1650, "JungleExtra" },
+	{ "medium", 700, 1900, "JungleExtra" },
+	{ "medium", -300, 1800, "JungleExtra" },
+	{ "minor", 500, 1400, "JungleExtra" },
+	{ "minor", 300, 1950, "JungleExtra" },
+	{ "minor", -100, 1550, "JungleExtra" },
 }
 
 -- ---------------------------------------------------------------- polylines on plain numbers (fast)
@@ -215,7 +233,13 @@ local SHORE = poly({
 	Vector2.new(-1850, 1600),
 	Vector2.new(-1600, 2048),
 })
-local FJORD = poly({ Vector2.new(-1900, -1650), Vector2.new(-1400, -1700), Vector2.new(-1000, -1700) })
+local FJORD = poly({
+	Vector2.new(-1900, -1650),
+	Vector2.new(-1700, -1730),
+	Vector2.new(-1500, -1640),
+	Vector2.new(-1280, -1750),
+	Vector2.new(-1080, -1660),
+})
 R.JUNGLE_RIVER = { -- the heartland's Mirrormere outflow continues south to the sea
 	Vector2.new(430, 790),
 	Vector2.new(390, 980),
@@ -316,7 +340,7 @@ local function masks(x, z)
 		mD = smooth(-120, 120, if side < 0 then d else -d)
 		mD = math.max(mD, 0.8 * smooth(1000, 1300, wx) * smooth(300, 700, wz))
 	end
-	if wx < -900 then
+	if wx < -600 then
 		local d, _, side = nearest(wx, wz, SHORE)
 		mC = 1 - smooth(450, 750, if side > 0 then -d else d) -- inland distance
 	end
@@ -349,6 +373,7 @@ function R.height(x, z)
 		return g
 	end
 	-- the old square edge hill and the old noise mountains are replaced by the landforms below
+	local floor0 = math.min(g, 20) -- the old Silverrun carve already lowered g; the removals below must not dig under it
 	g -= smooth(800, 1000, e) * (120 + 50 * fbm(x, z, 120, 2))
 	local wm = math.max(
 		smooth(-740, -900, z + 90 * fbm(x + 300, z, 300, 2)),
@@ -357,6 +382,7 @@ function R.height(x, z)
 	if wm > 0 then
 		g -= wm * smooth(760, 860, e) * mountTerm(x, z) -- zero at the heartland edge, no seam
 	end
+	g = math.max(g, floor0) -- was -253 at (180,-908)
 	local ew = smooth(760, 860, e)
 	local wx, wz = x + 140 * fbm(x + 11, z - 7, 380, 2), z + 140 * fbm(x - 5, z + 13, 380, 2)
 	local rd = R.roadDist(x, z)
@@ -365,7 +391,8 @@ function R.height(x, z)
 	local gap = 0
 	for i, L in VISTAP do
 		if z < 900 or i > 2 then
-			gap = math.max(gap, 1 - smooth(70, 200, (nearest(x, z, L))))
+			-- the saddle fades out near the landmark so the Crown keeps its full spine under it
+			gap = math.max(gap, (1 - smooth(70, 200, (nearest(x, z, L)))) * smooth(250, 600, dist(x, z, R.VISTAS[i])))
 		end
 	end
 	local vm = 1 - 0.85 * gap
@@ -397,7 +424,7 @@ function R.height(x, z)
 		local d, s, side = nearest(wx, wz, ESC)
 		local sdE = if side < 0 then d else -d
 		local u = s / ESC.total
-		local taper = 1 - smooth(0.78, 1, u)
+		local taper = smooth(0, 0.1, u) * (1 - smooth(0.78, 1, u)) -- the sign of sdE flips past either end of the line
 		local ob = smooth(70, 190, dist(x, z, R.OASIS))
 		local pl = smooth(100, 300, sdE) * taper * ob
 		bar += 58 * smooth(-70, 70, sdE) * taper * ob
@@ -436,16 +463,18 @@ function R.height(x, z)
 	-- west: rolling downs inland, a bluff parallel to the shore, a beach strip
 	local dIn, sdW = 0, -9999
 	if wx < -900 then
-		local d, _, side = nearest(wx, wz, SHORE)
+		-- a second, tighter warp breaks the long straight segments into coves and points
+		local d, _, side = nearest(wx + 80 * fbm(x + 3, z + 5, 150, 3), wz + 80 * fbm(x - 8, z + 2, 150, 3), SHORE)
 		sdW = if side > 0 then d else -d
 		dIn = -sdW
 		if dIn > 0 then
-			bar += 42 * smooth(-0.05, 0.45, fbm(wx + 200, wz - 900, 260, 3)) * smooth(0, 200, dIn) * (1 - smooth(
+			local wf = smooth(-880, -1080, wx) -- fade in, so the downs and the bluff do not start on a straight line at x = -900
+			bar += wf * 42 * smooth(-0.05, 0.45, fbm(wx + 200, wz - 900, 260, 3)) * smooth(0, 200, dIn) * (1 - smooth(
 				700,
 				1000,
 				dIn
 			))
-			bar += 48 * (1 - smooth(25, 110, math.abs(dIn - 330))) * (0.6 + 0.4 * fbm(wx, wz, 200, 2) + 0.2)
+			bar += wf * 48 * (1 - smooth(25, 110, math.abs(dIn - 330))) * (0.6 + 0.4 * fbm(wx, wz, 200, 2) + 0.2)
 		end
 	end
 
@@ -465,7 +494,7 @@ function R.height(x, z)
 			if math.abs(ax) < 260 and math.abs(az) < 260 then
 				local along = (ax * c[3] + az * c[4]) / 80
 				local across = (-ax * c[4] + az * c[3]) / 240
-				h += c[5] * (1 - smooth(0.3, 1, math.sqrt(along * along + across * across)))
+				h += ew * c[5] * (1 - smooth(0.3, 1, math.sqrt(along * along + across * across)))
 			end
 		end
 	end
@@ -503,13 +532,10 @@ function R.height(x, z)
 			h += (27 - h) * (1 - smooth(60, 130, hb))
 		end
 		if z < -1400 then
-			local d = nearest(x, z, FJORD)
-			if d < 160 then
-				h += (-4 - 6 * smooth(40, 90, d) - h) * (1 - smooth(55, 160, d)) * 0.0 + (R.SEABED + 8 - h) * (1 - smooth(
-					35,
-					110,
-					d
-				))
+			-- the noise bends the banks so the inlet is not a straight channel
+			local d = nearest(x, z, FJORD) + 55 * fbm(x + 40, z - 90, 170, 3) + 25 * fbm(x, z, 60, 2)
+			if d < 170 then
+				h += (R.SEABED + 8 - h) * (1 - smooth(35, 110, d))
 			end
 		end
 	end
@@ -781,6 +807,11 @@ function R.pois()
 				end
 				s += spacing
 			end
+		end
+	end
+	for _, p in R.EXTRA_POIS do
+		if free(p[2], p[3]) then
+			table.insert(out, p)
 		end
 	end
 	return out
