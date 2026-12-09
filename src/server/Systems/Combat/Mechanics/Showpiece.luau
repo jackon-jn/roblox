@@ -200,9 +200,10 @@ end
 
 -- Wire Reaper ------------------------------------------------------------------------------------------------------
 
-local REAPER_REACH = 26 -- studs: the target must be this close
+-- A lock-on move needs no aim to land, so its pay-off (a long drag) is paid for with a short reach and a dodge window
+local REAPER_REACH = 14 -- studs: the target must be this close
 local AIM_PICK = 9 -- an enemy this close to the aim point is the target, else the nearest ahead
-local FAR_WALL = 16 -- studs past the target where the second wall rises (a real wall nearer is used instead)
+local FAR_WALL = 32 -- studs past the target where the second wall rises (a real wall nearer is used instead)
 local R = Choreo.REAPER
 
 -- Moves an NPC along its path on the server (anchored, kinematic) from `t0` (server time) to the end.
@@ -226,26 +227,41 @@ local function drive(model: Model, path: Choreo.Path, t0: number, seconds: numbe
 	end)
 end
 
-local function pickTarget(cast: Hit.Cast, root: BasePart, aim: Vector3, kit: any): Model?
-	for _, enemy in ReactionEngine.enemiesNear(aim, AIM_PICK, nil, cast.player) do
+-- The target: the enemy nearest the pointer, else the best one ahead, else the nearest one anywhere in reach.
+local function pickTarget(player: Player, root: BasePart, aim: Vector3): Model?
+	for _, enemy in ReactionEngine.enemiesNear(aim, AIM_PICK, nil, player) do
 		local enemyRoot = Core.root(enemy)
-		if enemyRoot and (enemyRoot.Position - root.Position).Magnitude <= REAPER_REACH then
+		local free = not Core.isBoss(enemy) and not Hold.isHeld(enemy)
+		if enemyRoot and free and (enemyRoot.Position - root.Position).Magnitude <= REAPER_REACH then
 			return enemy
 		end
 	end
-	local look = kit.flatLook(root, aim)
+	local toAim = (aim - root.Position) * Vector3.new(1, 0, 1)
+	local look = if toAim.Magnitude > 0.5 then toAim.Unit else root.CFrame.LookVector
 	local best, bestScore = nil, -math.huge
-	for _, enemy in ReactionEngine.enemiesNear(root.Position, REAPER_REACH, nil, cast.player) do
+	local nearest = nil
+	for _, enemy in ReactionEngine.enemiesNear(root.Position, REAPER_REACH, nil, player) do
 		local enemyRoot = Core.root(enemy)
-		local offset = if enemyRoot then (enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1) else nil
-		if offset and offset.Magnitude > 0.5 then
-			local score = offset.Unit:Dot(look) - offset.Magnitude / REAPER_REACH
-			if offset.Unit:Dot(look) > 0.3 and score > bestScore then
-				best, bestScore = enemy, score
+		if enemyRoot and not Core.isBoss(enemy) and not Hold.isHeld(enemy) then
+			nearest = nearest or enemy -- the list is sorted nearest first
+			local offset = (enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1)
+			if offset.Magnitude > 0.5 then
+				local facing = offset.Unit:Dot(look)
+				local score = facing - offset.Magnitude / REAPER_REACH
+				if facing > 0.3 and score > bestScore then
+					best, bestScore = enemy, score
+				end
 			end
 		end
 	end
-	return best
+	return best or nearest
+end
+
+Core.castChecks.Reaper = function(player, root, aim)
+	if pickTarget(player, root, aim) == nil then
+		return `Wire Reaper: no enemy within {REAPER_REACH} studs`
+	end
+	return nil
 end
 
 --[[
@@ -256,10 +272,15 @@ end
 ]]
 handlers.Reaper = function(cast, character, root, aim, context)
 	local kit = context.kit
-	local target = pickTarget(cast, root, aim, kit)
+	local target = pickTarget(cast.player, root, aim)
 	local targetRoot = if target then Core.root(target) else nil
 	if target == nil or targetRoot == nil or Core.isBoss(target) or Hold.isHeld(target) then
 		Core.notice(cast.player, "Wire Reaper: no enemy in reach")
+		return true
+	end
+	-- counterplay: a target dodging (Shift) as the windup ends slips the cable; the cast is spent
+	if Core.state(target).dodgeUntil > os.clock() then
+		Core.notice(cast.player, "Wire Reaper: dodged")
 		return true
 	end
 	local flat = (targetRoot.Position - root.Position) * Vector3.new(1, 0, 1)
@@ -331,7 +352,7 @@ handlers.Reaper = function(cast, character, root, aim, context)
 		Hit.apply(cast, target, 0.12)
 	end)
 	for tick = 1, 4 do
-		beat(R.dragFrom + tick * 0.22, function()
+		beat(R.dragFrom + tick * (R.slam - R.dragFrom) / 5, function()
 			Hit.apply(cast, target, 0.06)
 		end)
 	end

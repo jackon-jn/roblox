@@ -261,6 +261,13 @@ end
 	Core.targetRoots) and every effect checks Core.hostileTo before it lands.
 ]]
 Core.duels = {} :: { [Player]: Player }
+
+--[[
+	Mechanics that need something to act on (a target in reach) register a check here. Combat runs it before the
+	cast takes energy or starts its cooldown: a message back refuses the cast for free, so the player can press again
+	at once.
+]]
+Core.castChecks = {} :: { [string]: (player: Player, root: BasePart, aim: Vector3) -> string? }
 Core.fightersChanged = {} :: { () -> () } -- called after the fighter list changes (overlap filters refresh)
 local fighterSet: { [Model]: boolean } = {}
 local fighterList: { Model } = {}

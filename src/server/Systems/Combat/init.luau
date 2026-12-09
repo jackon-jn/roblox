@@ -326,6 +326,12 @@ local function onCast(player: Player, slot: number, aim: Vector3, predicted: boo
 	if (state.cooldowns[technique.id] or 0) > now or state.castLock > now then
 		return
 	end
+	local castCheck = Core.castChecks[technique.mechanic]
+	local refused = if castCheck then castCheck(player, root, aim) else nil
+	if refused then
+		Core.notice(player, refused)
+		return -- nothing spent: the player can press again at once
+	end
 	local stats = Core.statsOf(player)
 	local cost = if technique.options.hpCost then 0 else frame.energy -- paid in health by its handler instead
 	local energy = numberAttribute(character, "Energy")

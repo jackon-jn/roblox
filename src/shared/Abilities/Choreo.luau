@@ -85,9 +85,9 @@ Choreo.REAPER = {
 	spinTo = 0.78,
 	hook = 0.82,
 	dragFrom = 0.86,
-	farWall = 1.58,
-	slam = 1.86,
-	ends = 2.5,
+	farWall = 1.98, -- the drag is 32 studs: 1.4 s at about 25 studs/s
+	slam = 2.26,
+	ends = 2.9,
 	standY = 3, -- root height above the ground
 	wallBack = 3.2, -- studs behind the caster the first wall stands
 }

@@ -449,7 +449,7 @@ t(
 	"Wire Reaper",
 	3,
 	"Reaper",
-	"Press on an enemy: an iron wall erupts behind you, you kick off it, a cable snaps onto them, a spinning slash pass, then you drag them through a spark trench and smash them into a second wall.",
+	"Press near an enemy (within 14 studs): an iron wall erupts behind you, you kick off it, a cable snaps onto them, a spinning slash pass, then you drag them 32 studs through a spark trench and smash them into a second wall. A target that dodges as the cable flies slips it.",
 	"Lightning arcs along the cable (R11)."
 )
 
