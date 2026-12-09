@@ -205,17 +205,6 @@ def blob(c, size, rot_z, jitter, veg, sub=1, floor_z=None):
     return vs
 
 
-def limb(p0, p1, r0, r1, veg, sides=4):
-    """tapered prism from p0 to p1 (vines, roots)"""
-    d = V(p1) - V(p0)
-    vs = bmesh.ops.create_cone(vbm, cap_ends=True, segments=sides, radius1=r0, radius2=r1, depth=d.length)["verts"]
-    q = V((0, 0, 1)).rotation_difference(d.normalized()).to_matrix()
-    bmesh.ops.rotate(vbm, verts=vs, cent=(0, 0, 0), matrix=q)
-    bmesh.ops.translate(vbm, verts=vs, vec=(V(p0) + V(p1)) / 2)
-    for p in vs:
-        p[veg_layer] = veg
-
-
 def on_ring(w_out, w_in, north_bias):
     """random point on the ledge ring between half-widths w_in and w_out, biased to the north (+Y) side"""
     while True:
