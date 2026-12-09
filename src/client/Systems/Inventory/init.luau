@@ -201,26 +201,26 @@ end
 local function buildSlots(left: Frame)
 	for index, slot in SLOTS do
 		local button = card(left, {
-			Position = UDim2.fromOffset(0, (index - 1) * 54),
-			Size = UDim2.new(1, 0, 0, 50),
+			Position = UDim2.fromOffset(0, (index - 1) * 46), -- 3 cards + the chip row fit a 188 px body on the smallest phone
+			Size = UDim2.new(1, 0, 0, 42),
 		})
 		Theme.label(button, string.upper(slot), {
-			Position = UDim2.fromOffset(6, 3),
-			Size = UDim2.new(1, -12, 0, 12),
+			Position = UDim2.fromOffset(6, 2),
+			Size = UDim2.new(1, -12, 0, 11),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = Theme.color.muted,
 			TextSize = Theme.type.caption - 1,
 		})
 		local name = Theme.label(button, "", {
-			Position = UDim2.fromOffset(6, 15),
-			Size = UDim2.new(1, -12, 0, 17),
+			Position = UDim2.fromOffset(6, 12),
+			Size = UDim2.new(1, -12, 0, 16),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			FontFace = Theme.font.bold,
 		})
 		Theme.fitText(name, Theme.type.hud)
 		local stat = Theme.label(button, "", {
-			Position = UDim2.fromOffset(6, 33),
-			Size = UDim2.new(1, -12, 0, 14),
+			Position = UDim2.fromOffset(6, 28),
+			Size = UDim2.new(1, -12, 0, 13),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = Theme.color.muted,
 		})
