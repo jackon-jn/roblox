@@ -71,7 +71,7 @@ local function render()
 		local root = Players.LocalPlayer.Character and Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 		local near = root ~= nil and ((root :: BasePart).Position - watching.station).Magnitude <= Forge.RANGE
 		watchLabel.Text = `Someone is forging {if item then item.name else watching.itemId} +{watching.reach}`
-			.. if near then "" else ": stand by the forge to pump"
+			.. if near then "" else ": get closer"
 		pumpButton.Active = near -- the server still checks the distance
 		pumpButton.AutoButtonColor = near
 		pumpButton.TextTransparency = if near then 0 else 0.6
