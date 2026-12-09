@@ -171,7 +171,10 @@ local function shoot(cast: Hit.Cast, root: BasePart, aim: Vector3, context: any,
 	local with: Shot = shot or {}
 	local origin = with.origin or muzzle(root)
 	local scale = with.scale or params.coef or 1
-	local direction = with.direction or (aim - origin)
+	-- the pointer usually rests on the ground: a straight bolt aimed at that point would dive into the ground on
+	-- the way, so it flies at chest height over it (at most 1.5 studs below the muzzle) and keeps going
+	local target = Vector3.new(aim.X, math.max(aim.Y, origin.Y - 1.5), aim.Z)
+	local direction = with.direction or (target - origin)
 	Projectiles.launch({
 		owner = cast.player,
 		origin = origin,
