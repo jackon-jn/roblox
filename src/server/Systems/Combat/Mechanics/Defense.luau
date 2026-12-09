@@ -300,7 +300,7 @@ function handlers.Absorb(cast, character, root, aim, context)
 		local power = Core.power(cast.player)
 		local scale = math.min(record.stored, p.cap * power) / (cast.coef * power)
 		fx(cast, kit, { kind = "Blast", position = root.Position, radius = p.radius })
-		for _, enemy in ReactionEngine.enemiesNear(root.Position, p.radius, nil) do
+		for _, enemy in ReactionEngine.enemiesNear(root.Position, p.radius, nil, cast.player) do
 			Hit.apply(cast, enemy, scale)
 		end
 	end)
@@ -573,7 +573,7 @@ function handlers.Tether(cast, character, _root, aim, context)
 		shareHealing(cast, context.kit, character, ally, p.share)
 		return true
 	end
-	local enemy = ReactionEngine.enemiesNear(aim, p.pick, nil)[1]
+	local enemy = ReactionEngine.enemiesNear(aim, p.pick, nil, cast.player)[1]
 	if enemy then
 		drain(cast, context.kit, character, enemy, p)
 	else

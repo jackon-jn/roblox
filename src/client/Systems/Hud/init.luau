@@ -1140,6 +1140,83 @@ function Hud.start()
 		end
 	end
 	player.CharacterAdded:Connect(noTrip)
+	-- PvP: the server moves this player only through this client (Combat.Displace): a launch, a knockback, a
+	-- hold by an opponent's grip and its release (with the throw). Held or launched, the body goes limp and
+	-- stands up again once it is back on the ground.
+	local holding: { Instance } = {}
+	local function letGoOfGrip()
+		for _, made in holding do
+			made:Destroy()
+		end
+		table.clear(holding)
+	end
+	local function standUpOnLanding(humanoid: Humanoid, body: BasePart)
+		local started = os.clock()
+		task.spawn(function()
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { body.Parent :: Instance }
+			while os.clock() - started < 4 and body.Parent and #holding == 0 do
+				task.wait(0.1)
+				local ground = workspace:Raycast(body.Position, Vector3.new(0, -4, 0), params)
+				if os.clock() - started > 0.3 and ground and body.AssemblyLinearVelocity.Y > -2 then
+					break
+				end
+			end
+			if #holding == 0 and humanoid.Health > 0 then
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
+	end
+	Net.onClient("Combat.Displace", function(kind: any, data: any)
+		local character = player.Character
+		local body = character and character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not (body and body:IsA("BasePart") and humanoid) or type(data) ~= "table" then
+			return
+		end
+		if current then
+			current:Destroy() -- whatever move this client was making stops
+			current = nil
+		end
+		if kind == "launch" and typeof(data.velocity) == "Vector3" then
+			humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+			body.AssemblyLinearVelocity = data.velocity
+			body.AssemblyAngularVelocity = body.CFrame.RightVector * 5
+			standUpOnLanding(humanoid, body)
+		elseif kind == "shove" and typeof(data.displacement) == "Vector3" and data.displacement.Magnitude > 0.1 then
+			move(data.displacement.Unit, data.displacement.Magnitude, 0.2, false)
+		elseif kind == "hold" and typeof(data.grip) == "Instance" and data.grip:IsA("Attachment") then
+			letGoOfGrip()
+			local pin = Instance.new("Attachment")
+			pin.Name = "HeldPin"
+			pin.Parent = body
+			local align = Instance.new("AlignPosition")
+			align.Attachment0, align.Attachment1 = pin, data.grip
+			align.Responsiveness, align.MaxForce = 200, 1e6
+			align.Parent = body
+			local turn = Instance.new("AlignOrientation")
+			turn.Attachment0, turn.Attachment1 = pin, data.grip
+			turn.Responsiveness, turn.MaxTorque = 60, 1e6
+			turn.Parent = body
+			holding = { pin, align, turn }
+			humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+			local seconds = if type(data.seconds) == "number" then math.clamp(data.seconds, 0.1, 2) else 1.2
+			local mine = holding
+			task.delay(seconds + 0.3, function()
+				if holding == mine then -- the release never came (lag): never stay stuck
+					letGoOfGrip()
+					standUpOnLanding(humanoid, body)
+				end
+			end)
+		elseif kind == "release" then
+			letGoOfGrip()
+			if typeof(data.velocity) == "Vector3" then
+				body.AssemblyLinearVelocity = data.velocity
+			end
+			standUpOnLanding(humanoid, body)
+		end
+	end)
 	if player.Character then
 		task.spawn(noTrip, player.Character)
 	end

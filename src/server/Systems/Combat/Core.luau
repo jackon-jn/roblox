@@ -253,8 +253,87 @@ function Core.isPlayerSide(model: Model): boolean
 	return Players:GetPlayerFromCharacter(model) ~= nil or model:GetAttribute("OwnerId") ~= nil
 end
 
+--[[
+	PvP. Players never hit each other unless both opted in: a duel pairs two players (Core.duels, set by the Duel
+	system), and the Test-panel toggle (player attribute "PvP") makes every toggled player fair game for every
+	other toggled player. "Fighters" are the characters of players in PvP; target queries include them (see
+	Core.targetRoots) and every effect checks Core.hostileTo before it lands.
+]]
+Core.duels = {} :: { [Player]: Player }
+Core.fightersChanged = {} :: { () -> () } -- called after the fighter list changes (overlap filters refresh)
+local fighterSet: { [Model]: boolean } = {}
+local fighterList: { Model } = {}
+
+function Core.pvp(a: Player, b: Player): boolean
+	if a == b then
+		return false
+	end
+	if Core.duels[a] == b then
+		return true
+	end
+	return a:GetAttribute("PvP") == true and b:GetAttribute("PvP") == true
+end
+
+-- Rebuilds the fighter list (a duel started or ended, a toggle changed, a fighter respawned).
+function Core.refreshFighters()
+	table.clear(fighterSet)
+	table.clear(fighterList)
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local dueling = (Core.duels :: any)[player] ~= nil
+		if character and (dueling or player:GetAttribute("PvP") == true) then
+			fighterSet[character] = true
+			table.insert(fighterList, character)
+		end
+	end
+	for _, callback in Core.fightersChanged do
+		task.spawn(callback)
+	end
+end
+
+-- An enemy, or a player character in PvP (it is still only hit by its own opponents: Core.hostileTo).
+function Core.isTarget(model: Model): boolean
+	return Core.isEnemy(model) or fighterSet[model] == true
+end
+
+-- What target queries look through: the enemy folder and the PvP fighters' characters.
+function Core.targetRoots(): { Instance }
+	local roots: { Instance } = { Core.enemyFolder }
+	for _, character in fighterList do
+		table.insert(roots, character)
+	end
+	return roots
+end
+
+-- Every model a target loop walks: the enemies and the PvP fighters.
+function Core.combatants(): { Model }
+	local all: { Model } = {}
+	for _, model in Core.enemyFolder:GetChildren() do
+		if model:IsA("Model") then
+			table.insert(all, model)
+		end
+	end
+	for _, character in fighterList do
+		table.insert(all, character)
+	end
+	return all
+end
+
+-- May `player` (or what they own) hurt `target`? Enemies always; a player-side target only when in PvP with them.
+function Core.hostileTo(player: Player?, target: Model): boolean
+	if Core.isEnemy(target) then
+		return true
+	end
+	local owner = Core.ownerOf(target)
+	return player ~= nil and owner ~= nil and Core.pvp(player, owner)
+end
+
 function Core.hostile(a: Model, b: Model): boolean
-	return Core.isEnemy(a) ~= Core.isEnemy(b)
+	if Core.isEnemy(a) ~= Core.isEnemy(b) then
+		return true
+	end
+	local ownerA, ownerB = Core.ownerOf(a), Core.ownerOf(b)
+	return ownerA ~= nil and ownerB ~= nil and Core.pvp(ownerA, ownerB)
 end
 
 function Core.modelFromPart(part: BasePart): Model?

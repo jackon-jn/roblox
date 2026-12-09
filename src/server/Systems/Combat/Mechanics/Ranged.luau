@@ -277,7 +277,7 @@ local function lobFireball(cast: Hit.Cast, character: Model, root: BasePart, aim
 			domain = cast.domain,
 			technique = cast.technique.id,
 		})
-		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil) do
+		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil, cast.player) do
 			Hit.apply(cast, enemy, 0.5 + 0.6 * grown)
 		end
 		local burning = table.clone(cast)
@@ -329,7 +329,7 @@ function handlers.ChargeBolt(cast, character, root, aim, context)
 					technique = cast.technique.id,
 				})
 				local blastCast = withOptions(cast, { push = 10 })
-				for _, enemy in ReactionEngine.enemiesNear(position, FULL_BLAST, nil) do
+				for _, enemy in ReactionEngine.enemiesNear(position, FULL_BLAST, nil, cast.player) do
 					if not exploded[enemy] then
 						Hit.apply(blastCast, enemy, 0.7)
 					end
@@ -390,7 +390,7 @@ function handlers.Lob(cast, character, root, aim, context)
 			domain = cast.domain,
 			technique = cast.technique.id,
 		})
-		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil) do
+		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil, cast.player) do
 			Hit.apply(cast, enemy, params.coef or 1)
 		end
 		local puddle = table.clone(cast)
@@ -426,7 +426,7 @@ local function chainOn(cast: Hit.Cast, from: Model, scale: number, jumps: number
 	if jumps <= 0 or fromRoot == nil then
 		return
 	end
-	for _, other in ReactionEngine.enemiesNear(fromRoot.Position, CHAIN_RANGE, from) do
+	for _, other in ReactionEngine.enemiesNear(fromRoot.Position, CHAIN_RANGE, from, cast.player) do
 		local otherRoot = Core.root(other)
 		if otherRoot and not hit[other] then
 			hit[other] = true
@@ -522,7 +522,7 @@ function handlers.Channel(cast, character, root, aim, context)
 			})
 			local box = CFrame.lookAt(origin, origin + direction) * CFrame.new(0, 0, -length / 2)
 			local parts = workspace:GetPartBoundsInBox(box, Vector3.new(CHANNEL_WIDTH, 8, length), kit.overlap)
-			for _, enemy in kit.enemiesInParts(parts) do
+			for _, enemy in kit.enemiesInParts(parts, cast.player) do
 				Hit.apply(cast, enemy, scale)
 			end
 			task.wait(CHANNEL_TIME / CHANNEL_TICKS)

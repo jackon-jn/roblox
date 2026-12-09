@@ -89,13 +89,30 @@ local function getUpOnLanding(target: Model, root: BasePart, humanoid: Humanoid)
 	end)
 end
 
+local PVP_LAUNCH = 110 -- studs/s at most for a launched player (about 31 studs up)
+
 local function liftTarget(target: Model, owner: Player?, speed: number?)
 	local root = Core.root(target)
 	local humanoid = Core.humanoid(target)
-	if root == nil or humanoid == nil or Core.isBoss(target) or Players:GetPlayerFromCharacter(target) then
+	if root == nil or humanoid == nil or Core.isBoss(target) then
 		return
 	end
 	local up = speed or LIFT_SPEED
+	local victim = Players:GetPlayerFromCharacter(target)
+	if victim then
+		-- PvP: the victim's own client throws its body up (the server cannot move a player's character)
+		if owner == nil or not Core.pvp(owner, victim) then
+			return
+		end
+		up = math.min(up, PVP_LAUNCH)
+		Net.fire("Combat.Displace", victim, "launch", { velocity = Vector3.new(0, up, 0) })
+		local window = math.max(CHASE_WINDOW, 1.6 * up / GRAVITY)
+		local state = Core.state(target)
+		state.liftedBy = owner
+		state.chaseUntil = os.clock() + window
+		Net.fire("Combat.Chase", owner, target, window)
+		return
+	end
 	if up > LIFT_SPEED then
 		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 		getUpOnLanding(target, root, humanoid)
@@ -271,13 +288,13 @@ end
 function Status.shove(target: Model, displacement: Vector3)
 	local root = Core.root(target)
 	local magnitude = displacement.Magnitude
-	if
-		root == nil
-		or Core.isBoss(target)
-		or Core.armored(target)
-		or Players:GetPlayerFromCharacter(target)
-		or not (magnitude >= 0.1)
-	then
+	if root == nil or Core.isBoss(target) or Core.armored(target) or not (magnitude >= 0.1) then
+		return
+	end
+	local victim = Players:GetPlayerFromCharacter(target)
+	if victim then
+		-- PvP knockback: the victim's client slides its own body (callers pass only the caster's PvP opponents)
+		Net.fire("Combat.Displace", victim, "shove", { displacement = Vector3.new(displacement.X, 0, displacement.Z) })
 		return
 	end
 	local duration = 0.2

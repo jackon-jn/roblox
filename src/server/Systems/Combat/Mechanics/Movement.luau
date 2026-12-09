@@ -72,6 +72,9 @@ worldParams.FilterType = Enum.RaycastFilterType.Exclude
 local enemyOverlap = OverlapParams.new() -- enemies only, for the contact check of a moving caster
 enemyOverlap.FilterType = Enum.RaycastFilterType.Include
 enemyOverlap.FilterDescendantsInstances = { Core.enemyFolder }
+table.insert(Core.fightersChanged, function()
+	enemyOverlap.FilterDescendantsInstances = Core.targetRoots()
+end)
 local spotParams = OverlapParams.new()
 spotParams.FilterType = Enum.RaycastFilterType.Exclude
 spotParams.RespectCanCollide = true
@@ -168,7 +171,7 @@ local function travel(
 		-- a spatial query around the caster, not a walk over every enemy in the game each frame
 		for _, part in workspace:GetPartBoundsInRadius(root.Position, CONTACT, enemyOverlap) do
 			local enemy = Core.modelFromPart(part)
-			if enemy and not touched[enemy] and Core.alive(enemy) then
+			if enemy and not touched[enemy] and Core.alive(enemy) and Core.hostileTo(cast.player, enemy) then
 				touched[enemy] = true
 				onTouch(enemy)
 			end
@@ -413,7 +416,7 @@ function handlers.Grapple(cast, character, root, aim, context)
 			Net.fire("Combat.Move", cast.player, offset.Unit, distance, math.max(0.15, distance / p.pullSpeed), false)
 		end
 		local drag = p.drag * (1 + Core.mod(cast.player, "displacement"))
-		for _, enemy in ReactionEngine.enemiesNear(position + Vector3.new(0, 2, 0), p.dragRadius, nil) do
+		for _, enemy in ReactionEngine.enemiesNear(position + Vector3.new(0, 2, 0), p.dragRadius, nil, cast.player) do
 			local toAnchor = (position - (Core.root(enemy) :: BasePart).Position) * FLAT
 			Status.shove(enemy, toAnchor.Unit * math.min(toAnchor.Magnitude, drag))
 		end
@@ -451,7 +454,7 @@ function handlers.Jump(cast, character, root, aim, context)
 	local look = kit.flatLook(root, aim)
 	local target = aim
 	if ((aim - start) * FLAT).Magnitude > range - 2 then
-		for _, enemy in ReactionEngine.enemiesNear(start, range * p.huntedRange, nil) do
+		for _, enemy in ReactionEngine.enemiesNear(start, range * p.huntedRange, nil, cast.player) do
 			local offset = ((Core.root(enemy) :: BasePart).Position - start) * FLAT
 			if Status.has(enemy, "Hunted") and offset.Magnitude > range and offset.Unit:Dot(look) > 0.95 then
 				target = start + offset - offset.Unit * 3
@@ -469,7 +472,7 @@ function handlers.Jump(cast, character, root, aim, context)
 	task.delay(p.time / 2, Net.fire, "Combat.Move", cast.player, look, distance / 2, p.time / 2, false)
 	task.delay(p.land, function()
 		if Core.alive(character) then
-			for _, enemy in ReactionEngine.enemiesNear(root.Position, p.radius, nil) do
+			for _, enemy in ReactionEngine.enemiesNear(root.Position, p.radius, nil, cast.player) do
 				Hit.apply(cast, enemy)
 			end
 		end
@@ -506,7 +509,7 @@ function handlers.Air(cast, character, root, aim, context)
 			end
 			local landed = kit.groundBelow(root.Position, character)
 			fx(cast, kit, { kind = "Blast", position = landed, radius = p.radius })
-			for _, enemy in ReactionEngine.enemiesNear(landed, p.radius, nil) do
+			for _, enemy in ReactionEngine.enemiesNear(landed, p.radius, nil, cast.player) do
 				Hit.apply(cast, enemy, p.coefScale)
 			end
 		end)
@@ -554,7 +557,7 @@ function handlers.SkyDrop(cast, character, root, aim, context)
 				color = kit.colorOf(cast),
 				domain = cast.domain,
 			})
-			for _, enemy in ReactionEngine.enemiesNear(landing, p.radius, nil) do
+			for _, enemy in ReactionEngine.enemiesNear(landing, p.radius, nil, cast.player) do
 				Hit.apply(cast, enemy, p.coefScale) -- Sky Strike's options lift: the slam launches them
 			end
 		end)
@@ -597,7 +600,7 @@ function handlers.PhaseStep(cast, character, root, aim, context)
 	local distance = clearDistance(character, root.Position, direction, p.distance)
 	local window = p.time + LAG + Core.mod(cast.player, "phaseSeconds") -- Spirit Devoted
 	setGroup(character, PHASING, window)
-	for _, enemy in ReactionEngine.enemiesNear(root.Position, distance + 6, nil) do
+	for _, enemy in ReactionEngine.enemiesNear(root.Position, distance + 6, nil, cast.player) do
 		setGroup(enemy, PHASED, window)
 	end
 	-- For enemy projectiles (none exist yet): they must skip a target whose phaseUntil is in the future.

@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Core = require(script.Parent.Core)
+local Hold = require(script.Parent.Hold)
 local ReactionEngine = require(script.Parent.ReactionEngine)
 local Status = require(script.Parent.Status)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
@@ -73,8 +74,11 @@ end
 	Resolves one hit of a cast on a target. Returns the direct damage dealt.
 ]]
 function Hit.apply(cast: Cast, target: Model, coefScale: number?, extraBonus: number?): number
-	if not Core.alive(target) or not Core.isEnemy(target) then
-		return 0
+	if not Core.alive(target) or not Core.hostileTo(cast.player, target) then
+		return 0 -- not an enemy, and not this caster's PvP opponent
+	end
+	if Hold.heldByOther(target, cast.player) then
+		return 0 -- a held player is only the holder's: nobody else may pile on (PvP fairness)
 	end
 	local options = cast.options
 	local player = cast.player

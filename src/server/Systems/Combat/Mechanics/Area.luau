@@ -181,7 +181,7 @@ handlers.Pillar = function(cast, character, _root, aim, context)
 	local radius = p.radius or BURST.radius
 	fx(cast, "Telegraph", { position = aim, radius = radius, duration = PILLAR_DELAY })
 	after(PILLAR_DELAY, cast, character, function()
-		local inside = enemies(aim, radius)
+		local inside = enemies(aim, radius, cast.player)
 		context.kit.burst(cast, aim, radius)
 		for _, enemy in inside do
 			if p.lift then
@@ -203,7 +203,7 @@ handlers.Implode = function(cast, character, _root, aim, context)
 	local radius = BURST.radius
 	local pull = (cast.options.pull or p.pull or 4) * (1 + Core.mod(cast.player, "displacement"))
 	fx(cast, "Telegraph", { position = aim, radius = radius, duration = IMPLODE_DELAY, pull = true })
-	for _, enemy in enemies(aim, radius + 4) do
+	for _, enemy in enemies(aim, radius + 4, cast.player) do
 		local enemyRoot = Core.root(enemy)
 		if enemyRoot then
 			local offset = flat(aim - enemyRoot.Position)
@@ -217,7 +217,7 @@ handlers.Implode = function(cast, character, _root, aim, context)
 	after(IMPLODE_DELAY, cast, character, function()
 		local carriers = {}
 		if p.spreadFrom then
-			for _, enemy in enemies(aim, radius) do
+			for _, enemy in enemies(aim, radius, cast.player) do
 				if Status.has(enemy, p.spreadFrom) then
 					table.insert(carriers, enemy)
 				end
@@ -227,7 +227,7 @@ handlers.Implode = function(cast, character, _root, aim, context)
 		for _, carrier in carriers do
 			local carrierRoot = Core.root(carrier)
 			if carrierRoot and cast.status then
-				for index, other in ReactionEngine.enemiesNear(carrierRoot.Position, 10, carrier) do
+				for index, other in ReactionEngine.enemiesNear(carrierRoot.Position, 10, carrier, cast.player) do
 					if index > (cast.options.spread or 2) then
 						break
 					end
@@ -249,7 +249,7 @@ handlers.Wave = function(cast, character, root, _aim, context)
 		repeat
 			local progress = math.min((os.clock() - started) / WAVE_TIME, 1)
 			local reach = WAVE_REACH * progress
-			for _, enemy in enemies(center, reach) do
+			for _, enemy in enemies(center, reach, cast.player) do
 				if not passed[enemy] then
 					passed[enemy] = true
 					local enemyRoot = Core.root(enemy) :: BasePart
@@ -284,7 +284,7 @@ handlers.Line = function(cast, character, root, aim, context)
 		for step = 1, steps do
 			local center = CFrame.lookAt(start, finish) * CFrame.new(0, 0, -segment * (step - 0.5))
 			local parts = workspace:GetPartBoundsInBox(center, Vector3.new(width, 8, segment), kit.overlap)
-			for _, enemy in kit.enemiesInParts(parts) do
+			for _, enemy in kit.enemiesInParts(parts, cast.player) do
 				if not struck[enemy] then
 					struck[enemy] = true
 					Hit.apply(cast, enemy)
@@ -322,7 +322,7 @@ handlers.Mark = function(cast, character, _root, aim, context)
 		end)
 		return true
 	end
-	local target: Model? = enemies(aim, 8)[1]
+	local target: Model? = enemies(aim, 8, cast.player)[1]
 	local targetRoot = Core.root(target)
 	if target == nil or targetRoot == nil then
 		fx(cast, "Ring", { position = aim, radius = 2 }) -- whiff: nothing to mark
@@ -351,7 +351,7 @@ handlers.Nova = function(cast, character, root, _aim, context)
 	local kit = context.kit
 	local center = kit.groundBelow(root.Position, character)
 	local radius = p.radius or NOVA_RADIUS
-	local inside = enemies(center, radius)
+	local inside = enemies(center, radius, cast.player)
 	local bonusStagger = {}
 	for _, enemy in inside do
 		if p.staggerVs and Status.has(enemy, p.staggerVs) then
@@ -387,7 +387,7 @@ handlers.Silence = function(cast, character, _root, aim, context)
 	local radius = BURST.radius
 	fx(cast, "Telegraph", { position = aim, radius = radius, duration = PILLAR_DELAY })
 	after(PILLAR_DELAY, cast, character, function()
-		local inside = enemies(aim, radius)
+		local inside = enemies(aim, radius, cast.player)
 		context.kit.burst(variant(cast, nil, aim), aim, radius)
 		for _, enemy in inside do
 			Core.interrupt(enemy)
@@ -453,7 +453,7 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 		field.act = every(1, true, function(entity)
 			local at = entity.part.Position
 			Entities.douse(at, radius)
-			for _, enemy in enemies(at, radius) do
+			for _, enemy in enemies(at, radius, cast.player) do
 				Status.consume(enemy, "Scorch")
 			end
 			for _, player in Players:GetPlayers() do
@@ -467,7 +467,7 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 		end)
 	elseif p.drain then
 		field.act = every(1, true, function(entity)
-			local count = math.min(#enemies(entity.part.Position, radius), 3)
+			local count = math.min(#enemies(entity.part.Position, radius, cast.player), 3)
 			if count > 0 and Core.alive(character) then
 				Core.heal(character, p.drain * power * count, cast.player)
 			end
@@ -475,7 +475,7 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 	end
 	if p.detonate then
 		field.onExpire = function(entity)
-			for _, enemy in enemies(entity.part.Position, radius) do
+			for _, enemy in enemies(entity.part.Position, radius, cast.player) do
 				local enemyRoot = Core.root(enemy)
 				if enemyRoot and Status.consume(enemy, "Inscribed") then
 					fx(cast, "Blast", { position = enemyRoot.Position, radius = 3 })
@@ -558,7 +558,7 @@ handlers.Barrage = function(cast, character, _root, aim, _context)
 			local from = spot + Vector3.new(math.random(-8, 8), 45, math.random(-8, 8))
 			Projectiles.lob(from, spot, RAIN_FALL, color, style, function(position)
 				fx(cast, "Blast", { position = position, radius = METEOR })
-				for _, enemy in enemies(position, METEOR) do
+				for _, enemy in enemies(position, METEOR, cast.player) do
 					Hit.apply(meteor, enemy)
 				end
 			end)
@@ -581,7 +581,7 @@ handlers.Storm = function(cast, character, root, aim, context)
 	local pull = every(0.5, true, function(entity)
 		local at = entity.part.Position
 		local tick = Entities.tickCast(variant(cast, nil, at, { push = false }), tickCoef, "Direct")
-		for _, enemy in enemies(at, radius + 3) do
+		for _, enemy in enemies(at, radius + 3, cast.player) do
 			local enemyRoot = Core.root(enemy)
 			if enemyRoot == nil then
 				continue
@@ -683,7 +683,7 @@ handlers.Wall = function(cast, character, root, aim, context)
 		local final = wall.part.CFrame
 		wall.part.CFrame = final - Vector3.new(0, wall.part.Size.Y, 0)
 		TweenService:Create(wall.part, TweenInfo.new(0.25), { CFrame = final }):Play()
-		for _, enemy in enemies(position, 5) do
+		for _, enemy in enemies(position, 5, cast.player) do
 			Status.apply(enemy, "Lifted", cast.player, nil, true)
 		end
 		fx(cast, "Blast", { position = position, radius = 5 })
@@ -785,7 +785,7 @@ handlers.Clone = function(cast, character, root, aim, context)
 	local clone = Entities.decoy(cast.player, side + Vector3.new(0, 2.5, 0), 4)
 	clone.act = every(CLONE_PERIOD, false, function(entity)
 		local from = entity.part.Position
-		local targetRoot = Core.root(enemies(from, 35)[1])
+		local targetRoot = Core.root(enemies(from, 35, cast.player)[1])
 		if targetRoot then
 			Projectiles.fire(
 				from,
@@ -830,7 +830,7 @@ handlers.Mine = function(cast, _character, root, aim, context)
 	part:SetAttribute("EntityKind", "Tripwire")
 	wire.act = function(entity, now)
 		local parts = workspace:GetPartBoundsInBox(cframe, Vector3.new(p.line, 6, 3), kit.overlap)
-		local victim: Model? = kit.enemiesInParts(parts)[1]
+		local victim: Model? = kit.enemiesInParts(parts, cast.player)[1]
 		if victim == nil then
 			return
 		end
@@ -859,7 +859,7 @@ handlers.TetherTrap = function(cast, _character, _root, aim, _context)
 	snare.act = function(entity, now)
 		local at = entity.part.Position
 		if victim == nil then
-			local caught = enemies(at, TRAP.radius)[1]
+			local caught = enemies(at, TRAP.radius, cast.player)[1]
 			local caughtRoot = Core.root(caught)
 			if caught and caughtRoot then
 				victim = caught
@@ -891,7 +891,7 @@ handlers.Node = function(cast, _character, _root, aim, context)
 	local node = Entities.spawn("Trap", cast.player, part, TRAP.life, cast.domain, TETHER_RANGE, health)
 	part:SetAttribute("EntityKind", "Node")
 	node.act = every(1, false, function()
-		local target = enemies(at, TETHER_RANGE)[1]
+		local target = enemies(at, TETHER_RANGE, cast.player)[1]
 		local targetRoot = Core.root(target)
 		if target and targetRoot then
 			fx(cast, "Beam", { from = at, to = targetRoot.Position })

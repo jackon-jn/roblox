@@ -9,6 +9,7 @@ local Core = require(script.Parent.Core)
 
 export type Bolt = {
 	id: number,
+	owner: Player?, -- the caster (PvP: a bolt hits only enemies and its owner's opponents)
 	position: Vector3,
 	velocity: Vector3,
 	radius: number,
@@ -70,11 +71,15 @@ params.IgnoreWater = true
 local phaseParams = RaycastParams.new() -- phase bolts only ever touch enemies
 phaseParams.FilterType = Enum.RaycastFilterType.Include
 phaseParams.FilterDescendantsInstances = { Core.enemyFolder }
+table.insert(Core.fightersChanged, function()
+	phaseParams.FilterDescendantsInstances = Core.targetRoots()
+end)
 
+-- Bolts pass through players, except PvP fighters (a fighter not hostile to the bolt's owner is flown through).
 local function refreshFilter()
 	local exclude: { Instance } = { Core.entityFolder }
 	for _, player in Players:GetPlayers() do
-		if player.Character then
+		if player.Character and not Core.isTarget(player.Character) then
 			table.insert(exclude, player.Character)
 		end
 	end
@@ -117,8 +122,8 @@ end
 
 local function nearestEnemy(bolt: Bolt, range: number): BasePart?
 	local best, bestDistance = nil, range
-	for _, model in Core.enemyFolder:GetChildren() do
-		if model:IsA("Model") and not bolt.hit[model] and Core.alive(model) then
+	for _, model in Core.combatants() do
+		if not bolt.hit[model] and Core.hostileTo(bolt.owner, model) and Core.alive(model) then
 			local root = Core.root(model)
 			local distance = if root then (root.Position - bolt.position).Magnitude else math.huge
 			if root and distance < bestDistance then
@@ -220,7 +225,8 @@ local function step(dt: number)
 			continue
 		end
 		local model = Core.modelFromPart(result.Instance)
-		if model and Core.isEnemy(model) and not bolt.hit[model] then
+		local fair = model ~= nil and (Core.isEnemy(model) or Core.hostileTo(bolt.owner, model))
+		if model and fair and not bolt.hit[model] then
 			bolt.hit[model] = true
 			bolt.hits += 1
 			bolt.nextRetarget = 0 -- a homing bolt that flies on picks a new target at once
@@ -274,6 +280,7 @@ function Projectiles.launch(spec: Spec): number?
 	local unit = spec.direction.Unit
 	local bolt: Bolt = {
 		id = nextId,
+		owner = spec.owner,
 		position = spec.origin,
 		velocity = unit * spec.speed * (1 + Core.mod(spec.owner, "boltSpeed")),
 		radius = spec.radius,
