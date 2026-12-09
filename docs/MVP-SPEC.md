@@ -144,6 +144,8 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Inventory.bonuses(player)`: the equipped gear's stats, upgrades included.
 - `Stats.bonuses(player): { [string]: number }`: level growth plus `Inventory.bonuses`. Keys are `Combat/Core` `Stats` keys; values are fractions added to the affinity's own.
 - `Stats.onChanged(callback: (player) -> ())`: fires on a level-up or an equip change.
+- `Progression.onLevelChanged(callback: (player) -> ())`: a change callback that `Stats` subscribes to in its `start()`. Dependencies run one way: `Stats` requires `Progression`; `Progression` never requires `Stats` (a require cycle breaks `Loader`).
+- `Progression.grant(player, xp: number, gold: number, source: string, items: { [string]: number }?)`: gives XP and gold together and fires the `Progression.Reward` popup (`items` is only shown; the caller adds them). Quests and kills use it.
 - `Dungeon.inRun(player): boolean`.
 - `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
 
