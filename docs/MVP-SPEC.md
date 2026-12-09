@@ -82,6 +82,7 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 | `TrainingDummySpawn` | Enemies | a training dummy stands here (big HP, regenerates) |
 | `BossDummySpawn` | Enemies | a boss dummy (immune to hard control; control becomes stagger) |
 | `BanditSpawn` | Enemies | a bandit spawns here, chases and hits players, respawns |
+| `BanditCamp` | Enemies | three enemies spawn around this part and respawn. Optional string attribute `Kind` (`"Bandit"` default, or `"Scrapper"`): see "First camp" below |
 | `Mirror` | Avatar | standing within 12 studs (ProximityPrompt) opens the character creator to change the look for free |
 
 ### Data table schemas (shared, code-free, checked by specs)
@@ -149,6 +150,17 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Progression.grant(player, xp: number, gold: number, source: string, items: { [string]: number }?)`: gives XP and gold together and fires the `Progression.Reward` popup (`items` is only shown; the caller adds them). Quests and kills use it.
 - `Dungeon.inRun(player): boolean`.
 - `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
+
+### First camp (#68, part 1: code)
+
+The first fight is a small camp of weak enemies just outside the Havenrest gate plaza. Owner decision 2026-12-10.
+
+- **New enemy kind `Scrapper`** in `Enemies` (a small separate PR to omivie's system): 60 HP, speed 12, damage 10, one swing every 2.2 s. The Bandit has 300 HP, speed 14, damage 30 and swings every 1.5 s. A basic hit does 40 (0.4 x 100 power), so a Scrapper dies in 2 hits. Per-kind `damage` and `attackTime` move into `SETTINGS`; Bandit values stay exactly as they are.
+- **`BanditCamp` attribute `Kind`** (string, optional). `Enemies` reads it once when the part is tagged and spawns that kind. Missing, not a string, or not a kind in the allowed list (`Bandit`, `Scrapper`) falls back to `Bandit`. `Dummy` and `Boss` are not allowed through this attribute. A client cannot set attributes on world parts, so no remote is involved.
+- **Rewards (`Progression/Rewards`):** `Scrapper = { xp = 25, gold = { min = 1, max = 3 }, fadeAbove = 3 }`. Four kills give 100 XP, which is level 2.
+- **No farming next to town:** an optional `fadeAbove` on a reward means a player above that level gets `xp` and gold times `max(0, 1 - 0.25 * (level - fadeAbove))`. A level-4 player gets 75%, level 7 and above get 0. Amounts round down to whole numbers, and a reward of 0 XP and 0 gold is skipped without a popup. Bandit has no `fadeAbove`, so it pays as before.
+- **What the server validates:** the kind comes only from the closed list above; XP and gold come only from the table; the fade uses the player's saved level on the server.
+- **Cheater view:** nothing new is sent by the client. Leaving the camp area makes the enemies leash back home (existing `BANDIT_LEASH`); there is no way to raise a Scrapper's reward.
 
 ### Hooks in omivie's systems (#56; omivie adds them or reviews a small PR)
 
@@ -496,3 +508,28 @@ Client system `Audio` plays area ambience, UI, combat and reward sounds with the
 - **Remote (client to server):** `Audio.SetVolumes(master, music, effects)`, sent only when a slider is released. Check: exactly 3 arguments, each a finite number in 0..1. Rate limit 2 per second per player. Bad calls are dropped.
 - **World tags read (client only):** `SafeZone` (town bed), `BanditCamp` (camp bed, 50 studs), `DungeonEntrance` (cave bed, 60 studs); anywhere else plays the fields bed.
 - **Cheater:** a client can only change its own three volumes. Nothing else is writable.
+
+## LiveConfig (issue #104, owner jackon-jn, decided 2026-12-10)
+
+Live tuning with ConfigService. The values in the data tables stay the defaults; configs only scale them. Forge odds are excluded: they are published odds and change only with code.
+
+- **System:** server `LiveConfig` (`src/server/Systems/LiveConfig/init.luau`), keys in `src/shared/LiveConfig/Keys.luau` (with a spec).
+  - `LiveConfig.number(key): number` and `LiveConfig.flag(key): boolean` return the published value clamped to the key's range. They return the key's default when the value is missing, of the wrong type, NaN, or when configs failed to load. An unknown key is an error, and so is `number` on a flag or `flag` on a number key.
+  - Numeric keys are multipliers with default 1. At most 100 keys.
+- **Keys (default, range, read when):**
+
+  | Key | Default | Range | Read when |
+  |---|---|---|---|
+  | `GateSurge.enabled` | true | flag | before scheduling a surge |
+  | `Dungeon.enabled` | true | flag | on `Dungeon.Enter`; a run in progress continues |
+  | `GateSurge.intervalMult` | 1 | 0.25..4 | when scheduling the next surge |
+  | `GateSurge.enemyCountMult` | 1 | 0.5..2 | at wave start |
+  | `GateSurge.rewardMult` | 1 | 0..3 | at payout |
+  | `Rewards.xpMult`, `Rewards.goldMult` | 1 | 0..3 | at each kill reward |
+  | `Enemies.healthMult`, `Enemies.damageMult` | 1 | 0.5..2 | at spawn / at hit (not dummies) |
+  | `Loot.chanceMult` | 1 | 0..3 | at each loot roll; the final chance is capped at 1 |
+
+- **Loading:** `GetConfigAsync()` in `pcall`; on failure every read gives the default and the load retries in the background with backoff (5 s, doubling to 120 s). `UpdateAvailable` calls `Refresh()`. Callers read at the moment of use, never mid-wave.
+- **Dev vs live:** configs belong to the universe, so the dev places, Test and live share them. Staged (draft) values show only in Studio Play; `ConfigService:SetTestingValue` is for local tests. A config is published only with the owner's yes, every time.
+- **Cheater:** no remote and no client input; ConfigService is server-only. Every number is clamped, so even a wrong publish cannot pay out 1e9.
+- **Hooks (not in this PR):** GateSurge (#98), Dungeon (#97), Progression kill rewards, Inventory loot rolls, Enemies. Each is one small PR after this merges.

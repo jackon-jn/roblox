@@ -10,7 +10,7 @@ local Combat = require(script.Parent.Combat)
 
 local Core = Combat.Core
 
-type Kind = "Dummy" | "Boss" | "Bandit"
+type Kind = "Dummy" | "Boss" | "Bandit" | "Scrapper"
 type Enemy = {
 	model: Model,
 	kind: Kind,
@@ -38,7 +38,18 @@ local MAX_ENEMIES = 40
 local MAX_LEVEL = 100
 local LEVEL_SCALE = 0.2 -- health and damage added per level above 1
 
-local SETTINGS: { [Kind]: { health: number, speed: number, name: string, skin: Color3, shirt: Color3, pants: Color3 } } =
+local SETTINGS: {
+	[Kind]: {
+		health: number,
+		speed: number,
+		name: string,
+		skin: Color3,
+		shirt: Color3,
+		pants: Color3,
+		damage: number?,
+		attackTime: number?,
+	},
+} =
 	{
 		Dummy = {
 			health = 5000,
@@ -64,7 +75,19 @@ local SETTINGS: { [Kind]: { health: number, speed: number, name: string, skin: C
 			shirt = Color3.fromRGB(110, 40, 35),
 			pants = Color3.fromRGB(55, 45, 40),
 		},
+		Scrapper = {
+			health = 60,
+			speed = 12,
+			damage = 10,
+			attackTime = 2.2,
+			name = "Scrapper",
+			skin = Color3.fromRGB(200, 165, 130),
+			shirt = Color3.fromRGB(120, 105, 80),
+			pants = Color3.fromRGB(70, 60, 50),
+		},
 	}
+
+local CAMP_KINDS: { [string]: boolean } = { Bandit = true, Scrapper = true }
 
 local enemies: { Enemy } = {}
 local killedCallbacks: { KilledCallback } = {}
@@ -212,7 +235,7 @@ local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now
 		humanoid:MoveTo(targetPosition)
 	end
 	if target and distance <= BANDIT_REACH and now >= enemy.nextAttack then
-		enemy.nextAttack = now + BANDIT_ATTACK_TIME
+		enemy.nextAttack = now + (SETTINGS[enemy.kind].attackTime or BANDIT_ATTACK_TIME)
 		Core.fx({
 			kind = "Slash",
 			origin = root.Position,
@@ -222,7 +245,11 @@ local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now
 		})
 		local miss = if Combat.Status.has(enemy.model, "Disoriented") then 0.1 else 0
 		if math.random() >= miss then
-			Combat.enemyHit(enemy.model, target, BANDIT_DAMAGE * (1 + LEVEL_SCALE * (enemy.level - 1)))
+			Combat.enemyHit(
+				enemy.model,
+				target,
+				(SETTINGS[enemy.kind].damage or BANDIT_DAMAGE) * (1 + LEVEL_SCALE * (enemy.level - 1))
+			)
 		end
 	end
 end
@@ -238,7 +265,7 @@ local function think(now: number)
 			enemy.lastHurt = now
 		end
 		enemy.lastHealth = humanoid.Health
-		if enemy.kind == "Bandit" then
+		if enemy.kind == "Bandit" or enemy.kind == "Scrapper" then
 			banditThink(enemy, humanoid, root, now)
 		elseif now - enemy.lastHurt > DUMMY_REGEN_DELAY then
 			if humanoid.Health < humanoid.MaxHealth then
@@ -258,11 +285,19 @@ local function spawnFromTag(tag: string, kind: Kind)
 			return
 		end
 		if tag == "BanditCamp" then
+			-- The camp's `Kind` attribute picks the enemy; anything not in CAMP_KINDS means Bandit.
+			local attribute = instance:GetAttribute("Kind")
+			local campKind: Kind = if type(attribute) == "string" and CAMP_KINDS[attribute]
+				then attribute :: Kind
+				else kind
 			local radius = instance:GetAttribute("Radius")
 			local spread = math.min(if type(radius) == "number" then radius * 0.4 else 12, 20)
 			for index = 1, BANDITS_PER_CAMP do
 				local angle = index / BANDITS_PER_CAMP * math.pi * 2
-				spawnEnemy(kind, instance.CFrame + Vector3.new(math.cos(angle) * spread, 0, math.sin(angle) * spread))
+				spawnEnemy(
+					campKind,
+					instance.CFrame + Vector3.new(math.cos(angle) * spread, 0, math.sin(angle) * spread)
+				)
 			end
 		else
 			spawnEnemy(kind, instance.CFrame)
