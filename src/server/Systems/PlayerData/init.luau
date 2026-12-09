@@ -93,6 +93,15 @@ function PlayerData.whenLoaded(player: Player): Data?
 	return PlayerData.get(player)
 end
 
+local leavingHooks: { (Player) -> () } = {}
+
+--[[
+	Registers a callback that runs when a player leaves, before their session ends, so it can still write to their data.
+]]
+function PlayerData.onLeaving(callback: (Player) -> ())
+	table.insert(leavingHooks, callback)
+end
+
 function PlayerData.start()
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, player in Players:GetPlayers() do
@@ -100,6 +109,14 @@ function PlayerData.start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		local profile = profiles[player]
+		if profile then
+			for _, callback in leavingHooks do
+				local ok, err = pcall(callback :: any, player)
+				if not ok then
+					warn(`[PlayerData] leaving hook failed: {err}`)
+				end
+			end
+		end
 		profiles[player] = nil
 		resumeWaiting(player)
 		if profile then
