@@ -228,7 +228,7 @@ local function show(start: Look?)
 	})
 	local dress = buildPreview(preview, screen)
 
-	local options = Theme.scroll(content, { Name = "Options" })
+	local options = Theme.scroll(content, { Name = "Options", ScrollBarThickness = 8 }) -- 4 px is easy to miss: the player must see there is more below
 	Theme.list(options, Enum.FillDirection.Vertical, GAP)
 	Theme.pad(options, 4)
 
