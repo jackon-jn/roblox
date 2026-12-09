@@ -1306,6 +1306,12 @@ function Hud.start()
 					standUpOnLanding(humanoid, body)
 				end
 			end)
+		elseif kind == "pocket" then
+			Fx.pocket(if type(data.seconds) == "number" then math.clamp(data.seconds, 0.5, 4) else 2)
+		elseif kind == "pocketEnd" then
+			Fx.pocketEnd()
+		elseif kind == "freeze" then
+			Fx.frozen(if type(data.seconds) == "number" then math.clamp(data.seconds, 0.5, 4) else 2)
 		elseif kind == "release" then
 			letGoOfGrip()
 			if typeof(data.velocity) == "Vector3" then

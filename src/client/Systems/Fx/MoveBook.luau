@@ -428,6 +428,24 @@ MoveBook.byTechnique = {
 	-- the hold techniques keep their hold pose for the whole charge; the throw is MoveBook.release
 	["Fire.CinderRain"] = strike(P.gather, P.skyThrust, 0.45), -- both hands to the sky: call the rain down
 	["Fire.FlameSweep"] = strike(P.swipeCoil, P.swipeCoil, 0),
+	-- showpieces: a crushing open palm at the hole, a low pounce, a roar that stops time
+	["Gravity.EventHorizon"] = strike(P.throwCoil, P.throwStrike, 0.6),
+	["Beast.GroundDrag"] = move({
+		{ w = 0, pose = P.dashCrouch },
+		{ w = 1, pose = P.dashCrouch, ease = "out" },
+		{ s = 0.04, pose = P.chaseReach, ease = "snap" },
+		{ s = 0.25, pose = P.dashLean, ease = "inOut" },
+		{ s = 1.7, pose = P.dashLean, ease = "linear" },
+		{ s = 2, pose = P.ready, ease = "inOut" },
+	}, 0.6),
+	["Time.ZeroHour"] = move({
+		{ w = 0, pose = P.ready },
+		{ w = 0.6, pose = P.powerCrouch, ease = "out" },
+		{ w = 1, pose = P.powerCrouch, ease = "linear" },
+		{ s = 0.05, pose = P.powerRoar, ease = "snap" },
+		{ s = 0.6, pose = P.powerRoar, ease = "linear" },
+		{ s = 0.9, pose = P.ready, ease = "inOut" },
+	}),
 	["Fire.EmberBolt"] = move({
 		{ w = 0, pose = P.ready },
 		{ w = 0.04, pose = P.cup, ease = "out" },

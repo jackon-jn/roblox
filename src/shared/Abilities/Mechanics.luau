@@ -125,7 +125,33 @@ local LIST: { Mechanic } = {
 		"Hold to grow the slam",
 		{ input = "Hold", maxHold = 1.5 }
 	),
-	m("Leap", "Burst", 0.25, 0.4, "Leave the landing circle", "Pounce to a point and hit on landing"),
+	-- Showpieces (docs/SHOWPIECES.md): interactive anime moves with their own rules
+	m(
+		"Horizon",
+		"Burst",
+		0.6,
+		0.4,
+		"Dodge sideways out of the pull; hit the caster to drop the hold",
+		"A black hole pulls enemies in and swallows them into a pocket dimension; recast to choose where it spits them out",
+		{ input = "Recast", recastWindow = 5 }
+	),
+	m(
+		"Drag",
+		"Burst",
+		0.25,
+		0.4,
+		"Dodge the lunge; a dodge right after the pin breaks free",
+		"Lunge, pin an enemy face-down and drag it along the ground where you steer; recast to fling it",
+		{ input = "Recast", recastWindow = 2.2 }
+	),
+	m(
+		"TimeStop",
+		"Field",
+		0.8,
+		0.4,
+		"Leave the dome before it closes; interrupt the wind-up",
+		"Time stops inside a dome: frozen enemies take every hit at once when it resumes"
+	),
 	-- Fields
 	m("Zone", "Field", 0.4, 0.3, "Do not stand in it", "Area on the ground"),
 	m(

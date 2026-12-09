@@ -773,11 +773,11 @@ t(
 	{ allyStamina = 20, heal = 0 }
 )
 t(
-	"Beast.ApexPounce",
-	"Apex Pounce",
+	"Beast.GroundDrag",
+	"Ground Drag",
 	3,
-	"Leap",
-	"Telegraphed pounce; bonus vs Hunted.",
+	"Drag",
+	"Pounce and pin an enemy, then drag it face-first across the ground where you steer, bowling others over. Recast to fling it; a wall ends it in a crater.",
 	"Gravity groups targets for the pounce.",
 	{ bonusVs = { mult = 1.25, status = "Hunted" } }
 )
@@ -868,13 +868,12 @@ t(
 	{ slowProjectiles = true }
 )
 t(
-	"Gravity.Singularity",
-	"Singularity",
+	"Gravity.EventHorizon",
+	"Event Horizon",
 	3,
-	"Implode",
-	"Pull then burst.",
-	"Space triggers Collapse (R31).",
-	{ pull = 6 }
+	"Horizon",
+	"Open a black hole that drags enemies in and swallows them into another dimension. Recast to tear a rift where you point and spit them out, launched.",
+	"Space triggers Collapse (R31)."
 )
 
 -- 12.18 Space
@@ -968,13 +967,12 @@ t(
 	{ anchor = true, nonDamaging = true, status = false }
 )
 t(
-	"Time.StillField",
-	"Still Field",
+	"Time.ZeroHour",
+	"Zero Hour",
 	3,
-	"Zone",
-	"Slows enemies and enemy projectiles inside.",
-	"Space triggers Fractured Moment (R32).",
-	{ slow = 0.2 }
+	"TimeStop",
+	"Stop time in a dome around you for 2.5 s. Every hit you land on a frozen enemy waits, then all of them land at once.",
+	"Space triggers Fractured Moment (R32)."
 )
 t(
 	"Time.Afterimage",
