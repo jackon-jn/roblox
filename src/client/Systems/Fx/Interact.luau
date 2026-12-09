@@ -240,12 +240,15 @@ function handlers.Rain(fx, color)
 	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.5, 8) else 5
 	local radius = if type(fx.radius) == "number" then fx.radius else 6
 	local reach = if type(fx.reach) == "number" then fx.reach else 35
+	-- a thin reticle where the pointer is; the storm's own brand on the ground (Showpieces/Skybrand) chases it
 	local ring = Pool.part("RainRing")
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Material = Enum.Material.Neon
-	ring.Color = color
-	ring.Transparency = 0.7
-	ring.Size = Vector3.new(0.12, radius * 2, radius * 2)
+	ring.Size = Vector3.new(radius * 2, 0.05, radius * 2)
+	local reticle = Instance.new("Decal")
+	reticle.Face = Enum.NormalId.Top
+	reticle.Texture = T.reticle
+	reticle.Color3 = color:Lerp(WHITE, 0.5)
+	reticle.Transparency = 0.35
+	reticle.Parent = ring
 	local ends = os.clock() + seconds
 	local nextSend = 0
 	local connection: RBXScriptConnection
@@ -264,7 +267,7 @@ function handlers.Rain(fx, color)
 		if away.Magnitude > reach then
 			at = Space.ground(Vector3.new(root.Position.X, at.Y, root.Position.Z) + away.Unit * reach)
 		end
-		ring.CFrame = CFrame.new(at + UP * 0.15) * CFrame.Angles(0, 0, math.pi / 2)
+		ring.CFrame = CFrame.new(at + UP * 0.2) * CFrame.Angles(0, now * 1.5, 0)
 		if now >= nextSend then
 			nextSend = now + 0.1
 			Net.fireServer("Combat.Aim", at)
