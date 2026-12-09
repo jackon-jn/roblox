@@ -430,14 +430,6 @@ MoveBook.byTechnique = {
 	["Fire.FlameSweep"] = strike(P.swipeCoil, P.swipeCoil, 0),
 	-- showpieces: a crushing open palm at the hole, a low pounce, a roar that stops time
 	["Gravity.EventHorizon"] = strike(P.throwCoil, P.throwStrike, 0.6),
-	["Beast.GroundDrag"] = move({
-		{ w = 0, pose = P.dashCrouch },
-		{ w = 1, pose = P.dashCrouch, ease = "out" },
-		{ s = 0.04, pose = P.chaseReach, ease = "snap" },
-		{ s = 0.25, pose = P.dashLean, ease = "inOut" },
-		{ s = 1.7, pose = P.dashLean, ease = "linear" },
-		{ s = 2, pose = P.ready, ease = "inOut" },
-	}, 0.6),
 	["Time.ZeroHour"] = move({
 		{ w = 0, pose = P.ready },
 		{ w = 0.6, pose = P.powerCrouch, ease = "out" },
@@ -558,6 +550,106 @@ MoveBook.recastBy = {
 		{ s = 1.15, pose = P.ready, ease = "inOut" },
 	}),
 }
+
+-- Wire Reaper (Shared.Abilities.Choreo.REAPER beats): crouch, feet planted on the wall, kick-off dive with the
+-- cable arm out, the spinning slash pass, the hook yank, a low sprint dragging, the throw, the held end pose
+P.wallPlant = {
+	drop = 0.9,
+	root = { 25, 0, 0 },
+	waist = { -20, 0, 0 },
+	neck = { -25, 0, 0 },
+	rHand = { 0.9, -0.2, 0.9 },
+	lHand = { -0.9, -0.4, 0.8 },
+	lFoot = { -0.4, 1.2, 1.2 },
+	rFoot = { 0.4, 1.0, 1.4 },
+}
+P.kickDive = {
+	drop = 0.1,
+	root = { -75, 0, 0 },
+	waist = { -10, 0, 0 },
+	neck = { 50, 0, 0 },
+	rHand = { 0.2, 0.3, -2.3 },
+	rWrist = { -60, 0, 0 },
+	lHand = { -1.4, -0.3, 0.9 },
+	lFoot = { -0.3, 0.5, 1.6 },
+	rFoot = { 0.3, 0.1, 1.9 },
+}
+P.hookYank = {
+	drop = 0.7,
+	root = { 10, 50, 0 },
+	waist = { 5, 25, 0 },
+	neck = { 0, -40, 0 },
+	rHand = { 0.6, 0.1, 1.6 },
+	rElbow = { 1, 0, 1 },
+	lHand = { -1.2, 0, -1.2 },
+	lFoot = { -0.4, 0, -1.4 },
+	rFoot = { 0.5, 0, 1.2 },
+}
+P.dragRun = {
+	drop = 0.55,
+	root = { -38, 0, 0 },
+	waist = { -12, -15, 0 },
+	neck = { 25, 15, 0 },
+	rHand = { 0.5, -0.2, 1.8 },
+	lHand = { -0.8, -0.2, -1.4 },
+	lFoot = { -0.2, 0.2, -1.4 },
+	rFoot = { 0.3, 0.6, 1.2 },
+}
+P.wireThrow = {
+	drop = 0.8,
+	root = { 5, -70, -8 },
+	waist = { -10, -35, 0 },
+	neck = { 0, 60, 0 },
+	rHand = { 2.0, 0.6, -0.6 },
+	rWrist = { 0, 0, -30 },
+	lHand = { -1.2, -0.3, 0.8 },
+	lFoot = { -0.6, 0, -1.3 },
+	rFoot = { 0.6, 0, 1.3 },
+}
+P.reaperEnd = {
+	drop = 1.0,
+	root = { -8, -30, 0 },
+	waist = { -10, -20, 0 },
+	neck = { 5, 50, 0 },
+	rHand = { 1.9, -0.2, -0.4 },
+	lHand = { -0.6, -1.1, -0.6 },
+	lFoot = { -0.7, 0, -1.0 },
+	rFoot = { 0.8, 0, 1.4 },
+}
+local function spinAt(yaw: number): Pose
+	local copy = table.clone(P.swipeStrike) :: any
+	local root = P.swipeStrike.root or { 0, 0, 0 }
+	copy.root = { root[1], yaw, root[3] }
+	return copy
+end
+MoveBook.wireReaper = move({
+	{ s = 0, pose = P.ready },
+	{ s = 0.12, pose = P.dashCrouch, ease = "out" },
+	{ s = 0.28, pose = P.wallPlant, ease = "pop" },
+	{ s = 0.4, pose = P.wallPlant, ease = "linear" },
+	{ s = 0.46, pose = P.kickDive, ease = "whip" },
+	{ s = 0.57, pose = P.kickDive, ease = "linear" },
+	{ s = 0.62, pose = spinAt(-120), ease = "linear" },
+	{ s = 0.69, pose = spinAt(-240), ease = "linear" },
+	{ s = 0.76, pose = spinAt(-355), ease = "linear" },
+	{ s = 0.84, pose = P.hookYank, ease = "whip" },
+	{ s = 0.92, pose = P.dragRun, ease = "out" },
+	{ s = 1.8, pose = P.dragRun, ease = "linear" },
+	{ s = 1.88, pose = P.wireThrow, ease = "whip" },
+	{ s = 2.0, pose = P.reaperEnd, ease = "pop" },
+	{ s = 2.45, pose = P.reaperEnd, ease = "linear" },
+	{ s = 2.75, pose = P.ready, ease = "inOut" },
+})
+-- the target: stunned still, flung limp, dragged, smashed
+MoveBook.reaperVictim = move({
+	{ s = 0, pose = P.flinch },
+	{ s = 0.6, pose = P.reel, ease = "whip" },
+	{ s = 0.84, pose = P.launched, ease = "whip" },
+	{ s = 1.85, pose = P.launched, ease = "linear" },
+	{ s = 1.9, pose = P.reel, ease = "whip" },
+	{ s = 2.6, pose = P.reel, ease = "linear" },
+	{ s = 2.9, pose = P.ready, ease = "inOut" },
+})
 
 -- summons -----------------------------------------------------------------------------------------------------------
 -- climbing out of the ground: one hand claws up, the other heaves, then it straightens and roars

@@ -87,6 +87,8 @@ local function build(kind: string): Live
 	return { part = part, mesh = mesh, kind = kind, options = (nil :: any) :: Options, age = 0, base = CFrame.identity }
 end
 
+local NEAR_FADE = 3
+
 local function alphaAt(points: { number }, t: number): number
 	if #points == 1 then
 		return points[1]
@@ -105,7 +107,6 @@ local function apply(shape: Live)
 	shape.mesh.Scale = if column
 		then Vector3.new(scale.Y, scale.X, scale.Z)
 		else scale / (NATIVE[shape.kind] or Vector3.one)
-	shape.part.Transparency = alphaAt(options.alpha or { 0, 1 }, t)
 	local cframe = if options.base then shape.base * CFrame.new(0, scale.Y / 2, 0) else shape.base
 	if options.drift then
 		cframe = cframe + options.drift * shape.age
@@ -114,6 +115,21 @@ local function apply(shape: Live)
 		cframe *= CFrame.Angles(0, math.rad(options.spin) * shape.age, 0)
 	end
 	shape.part.CFrame = if column then cframe * TURN else cframe
+	-- a shape the camera is inside (a move's shot passing through a pillar) would fill the screen with one flat
+	-- colour: it fades out within NEAR_FADE studs of the eye
+	local alpha = alphaAt(options.alpha or { 0, 1 }, t)
+	local camera = workspace.CurrentCamera
+	if camera then
+		local eye = cframe:PointToObjectSpace(camera.CFrame.Position)
+		local outside = Vector3.new(
+			math.max(math.abs(eye.X) - scale.X / 2, 0),
+			math.max(math.abs(eye.Y) - scale.Y / 2, 0),
+			math.max(math.abs(eye.Z) - scale.Z / 2, 0)
+		)
+		local fade = 1 - math.clamp(outside.Magnitude / NEAR_FADE, 0, 1)
+		alpha += (1 - alpha) * fade
+	end
+	shape.part.Transparency = alpha
 end
 
 -- True if this kind can draw (a primitive, or a mesh that has been uploaded).

@@ -9,6 +9,7 @@ local Core = require(script.Parent.Parent.Core)
 local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
+local Kagura = require(ReplicatedStorage.Shared.Abilities.Kagura)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Projectiles = require(script.Parent.Parent.Projectiles)
 local Status = require(script.Parent.Parent.Status)
@@ -347,51 +348,87 @@ function handlers.Combo(cast, character, root, aim, context)
 	return true
 end
 
--- Toxic Cut: slash all around. Flame Sweep: a spinning kick that throws a ring of fire out to its reach, knocks
--- everything away, spikes a launched enemy down and leaves a ring of embers.
+--[[
+	Kagura Wheel (Flame Sweep). The heel draws a ring round the caster, then the ring blooms petal by petal: twelve
+	petals light one after another, clockwise from the way the caster faces. An enemy is hit when the petal on its
+	side lights (not all at once), thrown outward, and a launched one is spiked down. The ring stays where it was
+	drawn. The clock is Shared.Abilities.Kagura; the client draws it (Fx/Showpieces/KaguraWheel).
+]]
+local EMBER_EVERY = 3 -- every third petal leaves a burning patch (four in all)
+
+local function kaguraWheel(cast: Hit.Cast, character: Model, root: BasePart, aim: Vector3, kit: any, params: Params)
+	local reach = params.reach or 7
+	local origin = root.Position
+	local look = kit.flatLook(root, aim)
+	Core.fx({
+		kind = "Choreo",
+		move = "KaguraWheel",
+		caster = character,
+		t0 = workspace:GetServerTimeNow(),
+		origin = origin,
+		forward = look,
+		reach = reach,
+		perfect = cast.perfect == true,
+		color = kit.colorOf(cast),
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
+	local struck: { [Model]: boolean } = {}
+	local first = true
+	local embers = table.clone(cast)
+	embers.coef = cast.coef * 0.4
+	for petal = 1, Kagura.petals do
+		task.delay(Kagura.lightsAt(petal), function()
+			if not Core.alive(character) then
+				return -- the dancer fell: the rest of the ring never lights
+			end
+			-- everything still inside the ring on this petal's side (or on a side already lit, if it walked there)
+			local lit = {}
+			local parts = workspace:GetPartBoundsInRadius(origin, reach, kit.overlap)
+			for _, enemy in kit.enemiesInParts(parts, cast.player) do
+				local enemyRoot = Core.root(enemy)
+				if enemyRoot and not struck[enemy] and Kagura.petalOf(origin, look, enemyRoot.Position) <= petal then
+					struck[enemy] = true
+					Hit.apply(cast, enemy, params.coef or 1)
+					onStruck(cast, character, enemy, first, kit)
+					first = false
+					table.insert(lit, enemy)
+				end
+			end
+			if params.spike then
+				spikeDown(cast, character, kit, lit)
+			end
+			if params.embers and petal % EMBER_EVERY == 2 then
+				local at = origin + Kagura.direction(look, petal) * reach * 0.6
+				Entities.field(embers, kit.groundBelow(at, character), 2.5, params.embers, "Trail")
+			end
+			if petal == Kagura.petals then
+				Entities.constructReactions(cast.domain, origin, reach, cast.player)
+			end
+		end)
+	end
+end
+
+-- Toxic Cut: slash all around. Flame Sweep: Kagura Wheel (above).
 function handlers.Spin(cast, character, root, aim, context)
 	local params = paramsOf(cast)
 	local kit = context.kit
 	cast = withOptions(cast, params.options)
-	local reach = params.reach or 7
 	if params.embers then
-		Core.fx({
-			kind = "Slash",
-			origin = root.Position,
-			direction = kit.flatLook(root, aim),
-			range = reach,
-			spin = true, -- one ring all the way round, and the caster's body spins with it
-			caster = character,
-			color = kit.colorOf(cast),
-			domain = cast.domain,
-			technique = cast.technique.id,
-		})
-	else
-		for quarter = 0, 3 do
-			local look = CFrame.Angles(0, quarter * math.pi / 2, 0):VectorToWorldSpace(root.CFrame.LookVector)
-			slashFx(cast, kit, root.Position, look * Vector3.new(1, 0, 1), reach)
-		end
+		kaguraWheel(cast, character, root, aim, kit, params)
+		return true
 	end
-	local swept = {}
+	local reach = params.reach or 7
+	for quarter = 0, 3 do
+		local look = CFrame.Angles(0, quarter * math.pi / 2, 0):VectorToWorldSpace(root.CFrame.LookVector)
+		slashFx(cast, kit, root.Position, look * Vector3.new(1, 0, 1), reach)
+	end
 	local parts = workspace:GetPartBoundsInRadius(root.Position, reach, kit.overlap)
 	for index, enemy in kit.enemiesInParts(parts, cast.player) do
 		Hit.apply(cast, enemy, params.coef or 1)
 		onStruck(cast, character, enemy, index == 1, kit)
-		table.insert(swept, enemy)
 	end
 	Entities.constructReactions(cast.domain, root.Position, reach, cast.player)
-	if params.spike then
-		spikeDown(cast, character, kit, swept)
-	end
-	if params.embers then
-		local embers = table.clone(cast)
-		embers.coef = cast.coef * 0.4
-		for index = 1, 4 do
-			local angle = index * math.pi / 2 + math.pi / 4
-			local at = root.Position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * reach * 0.6
-			Entities.field(embers, kit.groundBelow(at, character), 2.5, params.embers, "Trail")
-		end
-	end
 	return true
 end
 

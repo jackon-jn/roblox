@@ -115,6 +115,7 @@ local LIST: { Mechanic } = {
 	m("Line", "Burst", 0.5, 0.5, "Step sideways", "Eruption that travels forward"),
 	m("Mark", "Burst", 0.3, 0.3, "Dodge at the right moment", "Marks a target that detonates later"),
 	m("Nova", "Burst", 0.4, 0.4, "Range", "Pulse around the caster"),
+	m("Leap", "Burst", 0.25, 0.4, "Leave the landing circle", "Pounce to a point and hit on landing"),
 	m("Silence", "Burst", 0.8, 0.6, "Leave the circle", "Hit enemies cannot cast"),
 	m(
 		"ChargeBurst",
@@ -136,13 +137,13 @@ local LIST: { Mechanic } = {
 		{ input = "Recast", recastWindow = 5 }
 	),
 	m(
-		"Drag",
+		"Reaper",
 		"Burst",
-		0.25,
+		0.1,
 		0.4,
-		"Dodge the lunge; a dodge right after the pin breaks free",
-		"Lunge, pin an enemy face-down and drag it along the ground where you steer; recast to fling it",
-		{ input = "Recast", recastWindow = 2.2 }
+		"Step off the cable's line before it snaps; out of reach it whiffs",
+		"One press on an enemy: a conjured wall, a kick off it, a cable, a spinning slash, a drag into a second wall",
+		{ channel = 2.4 }
 	),
 	m(
 		"TimeStop",
@@ -163,7 +164,8 @@ local LIST: { Mechanic } = {
 		"A rain of meteors for 5 s on a circle that follows the caster's pointer"
 	),
 	m("Storm", "Field", 0.5, 0.4, "Outwalk it", "Moving area that drifts toward the aim"),
-	m("Aura", "Field", 0.3, 0.3, "Keep distance", "Area that follows the caster"),
+	-- Aura's 0.7 s windup is Char Mantle's implosion (0.5 s) and the silence before the snap (0.2 s)
+	m("Aura", "Field", 0.7, 0.3, "Keep distance; interrupt the implosion", "Area that follows the caster"),
 	m("Cloud", "Field", 0.4, 0.3, "Fight outside it", "Blocks targeting through it"),
 	m("Cage", "Field", 0.7, 0.5, "Leave before it closes", "Ring wall that keeps enemies in"),
 	m("Gates", "Field", 0.4, 0.3, "Camp the exit", "Linked gates"),

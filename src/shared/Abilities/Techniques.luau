@@ -52,7 +52,7 @@ t(
 	"Ember Bolt",
 	1,
 	"ChargeBolt",
-	"Tap to charge a fireball as you move (full at 1.2 s). Click: throw it far, a full one explodes. Right click: lob it close into a burning crater.",
+	"Tap to leash a fireball that circles your palm as you move (full at 1.2 s). Click: spin and hurl it as a comet, a full one explodes. Right click: hop and spike it into a burning crater.",
 	"Fire + Wet = Steam Veil (R01)."
 )
 t(
@@ -60,7 +60,7 @@ t(
 	"Flame Sweep",
 	1,
 	"Spin",
-	"A spinning kick that throws a ring of fire all around you; knocks enemies away and leaves embers.",
+	"Your heel draws a ring around you that blooms into twelve flame petals; each enemy is hit as the petal on its side lights, thrown away and left in embers.",
 	"Fire + Oilcoat = Flashover (R04)."
 )
 t(
@@ -68,7 +68,7 @@ t(
 	"Cinder Rain",
 	2,
 	"Barrage",
-	"Call down a rain of meteors for 5 s. The storm follows your cursor: steer it onto enemies while you fight.",
+	"Punch a flare into the sky: it sets the sky on fire and rains meteors for 5 s on a circle that follows your cursor, ending in one giant meteor.",
 	"Wind spreads the zone (R05)."
 )
 t(
@@ -76,7 +76,7 @@ t(
 	"Blazing Step",
 	2,
 	"Fuse",
-	"Burst into a 4.5 s fire sprint that lays a fuse where you run; recast to blow the whole line.",
+	"Burst into a 4.5 s fire sprint that lays a fuse where you run. Recast: skid, strike your heel like a match, and the fuse blows up in a chain back to where you started.",
 	"Nature vines ignite along the fuse (R06)."
 )
 t(
@@ -84,7 +84,7 @@ t(
 	"Inferno Pillar",
 	3,
 	"Pillar",
-	"0.9 s telegraph, then a pillar that blasts enemies high into the sky; M1 to chase and throw them down.",
+	"Fissures race to the target, then a braided pillar of fire blasts it high under a second sun; M1 to chase, grab and throw it down like a comet.",
 	"Gravity gathers targets inside it.",
 	{ stagger = 30 }
 )
@@ -93,7 +93,7 @@ t(
 	"Ember Mantle",
 	3,
 	"Aura",
-	"Flame aura for 4 s; burns nearby enemies and melee attackers.",
+	"Draw the heat into your chest, then ignite: for 4 s your body turns to charcoal with white-hot edges, burns nearby enemies and melee attackers, and your strikes leave black slashes. Ends in a blast that pushes enemies away.",
 	"A Water ally can use the resulting Steam Veil for cover (R01).",
 	{ reflect = true }
 )
@@ -445,13 +445,12 @@ t(
 	"Gravity lines up enemies for the shot."
 )
 t(
-	"Metal.IronSentinel",
-	"Iron Sentinel",
+	"Metal.WireReaper",
+	"Wire Reaper",
 	3,
-	"Minion",
-	"As now.",
-	"Rune reinforces it; Lightning uses it as a relay (R11, R13).",
-	{ summon = "Ranged" }
+	"Reaper",
+	"Press on an enemy: an iron wall erupts behind you, you kick off it, a cable snaps onto them, a spinning slash pass, then you drag them through a spark trench and smash them into a second wall.",
+	"Lightning arcs along the cable (R11)."
 )
 
 -- 12.09 Light
@@ -773,11 +772,11 @@ t(
 	{ allyStamina = 20, heal = 0 }
 )
 t(
-	"Beast.GroundDrag",
-	"Ground Drag",
+	"Beast.ApexPounce",
+	"Apex Pounce",
 	3,
-	"Drag",
-	"Pounce and pin an enemy, then drag it face-first across the ground where you steer, bowling others over. Recast to fling it; a wall ends it in a crater.",
+	"Leap",
+	"Telegraphed pounce; bonus vs Hunted.",
 	"Gravity groups targets for the pounce.",
 	{ bonusVs = { mult = 1.25, status = "Hunted" } }
 )

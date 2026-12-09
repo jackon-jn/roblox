@@ -1,5 +1,5 @@
 --!strict
--- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst), fields
+-- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
 -- (Zone, Barrage, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
 -- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
 -- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
@@ -64,6 +64,7 @@ local PARAMS: { [string]: { [string]: any } } = {
 }
 
 local PILLAR_DELAY = 0.1
+local LEAP_TIME = 0.6
 local IMPLODE_DELAY = 0.4
 local WAVE_REACH = 20
 local WAVE_TIME = 1
@@ -416,6 +417,22 @@ handlers.ChargeBurst = function(cast, character, root, _aim, context)
 	return true
 end
 
+handlers.Leap = function(cast, character, root, aim, context)
+	local kit = context.kit
+	local radius = BURST.radius - 1
+	local offset = flat(aim - root.Position)
+	fx(cast, "Telegraph", { position = aim, radius = radius, duration = LEAP_TIME })
+	if offset.Magnitude > 1 then
+		Net.fire("Combat.Move", cast.player, offset.Unit, offset.Magnitude, LEAP_TIME)
+	end
+	-- The burst lands on the telegraphed point, not where the server sees the caster: the caster's client does
+	-- the leap; the burst lands at the aim point.
+	after(LEAP_TIME + 0.1, cast, character, function() -- at the aim, just after the caster lands on screen
+		kit.burst(variant(cast, nil, aim), aim, radius)
+	end)
+	return true
+end
+
 -- Fields ------------------------------------------------------------------------------------------------------
 
 handlers.Zone = function(cast, character, _root, aim, _context)
@@ -474,26 +491,54 @@ handlers.Zone = function(cast, character, _root, aim, _context)
 end
 
 local HORDE_SLOTS = 0.375 -- 5 x 0.375 = 1.875 summon slots (exact in binary, so the cap of 2 keeps all five)
-local RAIN_TIME = 5
-local RAIN_EVERY = 0.2 -- seconds between two meteors
+local RAIN_TIME = 5 -- the storm; then the ring collapses into the finale
+local RAIN_EVERY = 0.2 -- seconds between two steps of the circle (and two meteors)
+local RAIN_OPEN = 0.8 -- the flare climbs and the ring opens before the first meteor leaves it
 local RAIN_RADIUS = 6 -- meteors land at random inside this circle
 local RAIN_SPEED = 22 -- studs/s the circle moves toward the caster's pointer
 local RAIN_REACH = 35 -- the circle stays this close to the caster
-local RAIN_FALL = 0.4 -- seconds a meteor falls
+local RAIN_FALL = 0.6 -- seconds a meteor falls (its shadow shrinks on the ground for this long: the tell)
+local RAIN_HEIGHT = 80 -- the burning ring hangs this high over the circle
 local METEOR = 3.2 -- a meteor's blast radius
+local FINALE_FALL = 0.8 -- the last large meteor's fall
+local FINALE_RADIUS = 7 -- and its blast radius
+local FINALE_SHARE = 0.25 -- of the cast's whole damage (coef x 1.6, as before the finale existed)
+local RAIN_STEPS = math.floor(RAIN_TIME / RAIN_EVERY + 0.5)
+-- A step drops a meteor if it is after the opening and the meteor still lands before the finale starts.
+local function rainDrops(step: number): boolean
+	local age = step * RAIN_EVERY
+	return age > RAIN_OPEN - 1e-3 and age < RAIN_TIME - RAIN_FALL + 1e-3
+end
+local RAIN_METEORS = 0
+for step = 1, RAIN_STEPS do
+	RAIN_METEORS += if rainDrops(step) then 1 else 0
+end
 local rainParams = RaycastParams.new()
 rainParams.FilterType = Enum.RaycastFilterType.Exclude
 
 --[[
-	Cinder Rain: meteors rain on a circle for RAIN_TIME. The circle chases the pointer the caster's client streams
-	(Combat.Aim, stored in Core.state(character).aim), at most RAIN_SPEED and never further than RAIN_REACH from
-	them, so the caster steers the storm onto enemies while they keep fighting.
+	Cinder Rain, "Skybrand": a flare climbs and brands a burning ring into the sky (RAIN_OPEN); meteors then fall
+	from it onto a circle until RAIN_TIME; then the ring collapses into one large last meteor on the circle's last
+	spot. The circle chases the pointer the caster's client streams (Combat.Aim, stored in
+	Core.state(character).aim), at most RAIN_SPEED and never further than RAIN_REACH from them, so the caster steers
+	the storm onto enemies while they keep fighting.
+
+	The clients draw it from "Choreo" events (Fx/Showpieces/Skybrand): Skybrand (the opening), SkybrandDrop (every
+	step: where the circle is now and, if a meteor left, where and when it lands), SkybrandFinale, SkybrandEnd (the
+	caster died: no finale). Every landing is timed here; the events carry the server time and the fall.
 ]]
 handlers.Barrage = function(cast, character, _root, aim, _context)
 	local state = Core.state(character)
 	state.aim = aim
 	local center = aim
 	local color = Domains.byId[cast.domain].color
+	local function show(move: string, fields: { [string]: any })
+		fields.move = move
+		fields.caster = character
+		fields.t0 = workspace:GetServerTimeNow()
+		fx(cast, "Choreo", fields)
+	end
+	-- the caster's own pointer ring and aim stream (Interact Rain)
 	Core.fx({
 		kind = "Rain",
 		caster = character,
@@ -504,48 +549,70 @@ handlers.Barrage = function(cast, character, _root, aim, _context)
 		domain = cast.domain,
 		technique = cast.technique.id,
 	})
-	local meteor = Entities.tickCast(cast, cast.coef * 1.6 / (RAIN_TIME / RAIN_EVERY), "Direct")
-	local style = { domain = cast.domain, technique = cast.technique.id, size = 2.6 }
+	show("Skybrand", {
+		center = center,
+		radius = RAIN_RADIUS,
+		height = RAIN_HEIGHT,
+		opens = RAIN_OPEN,
+		seconds = RAIN_TIME,
+	})
+	local total = cast.coef * 1.6
+	local meteor = Entities.tickCast(cast, total * (1 - FINALE_SHARE) / RAIN_METEORS, "Direct")
+	local finale = Entities.tickCast(cast, total * FINALE_SHARE, "Direct")
+	local function groundUnder(position: Vector3, feet: number): Vector3?
+		rainParams.FilterDescendantsInstances = { character, Core.entityFolder, Core.enemyFolder }
+		local over = Vector3.new(position.X, feet + 30, position.Z)
+		local hit = workspace:Raycast(over, Vector3.new(0, -90, 0), rainParams)
+		return if hit then hit.Position else nil
+	end
 	task.spawn(function()
-		local ends = os.clock() + RAIN_TIME
-		while os.clock() < ends and Core.alive(character) and cast.player.Parent do
-			task.wait(RAIN_EVERY)
+		local started = os.clock()
+		local feet = center.Y -- the caster's height when last seen: the ground search starts from it
+		for step = 1, RAIN_STEPS do
+			task.wait(started + step * RAIN_EVERY - os.clock()) -- on the clock, so the steps do not drift
 			local here = Core.root(character)
-			if here == nil then
-				break
+			if here == nil or not Core.alive(character) or cast.player.Parent == nil then
+				state.aim = nil
+				show("SkybrandEnd", {})
+				return
 			end
-			local step = flat((state.aim or center) - center)
-			if step.Magnitude > RAIN_SPEED * RAIN_EVERY then
-				step = step.Unit * RAIN_SPEED * RAIN_EVERY
+			feet = here.Position.Y
+			local move = flat((state.aim or center) - center)
+			if move.Magnitude > RAIN_SPEED * RAIN_EVERY then
+				move = move.Unit * RAIN_SPEED * RAIN_EVERY
 			end
-			center += step
+			center += move
 			local away = flat(center - here.Position)
 			if away.Magnitude > RAIN_REACH then
 				center = here.Position + away.Unit * RAIN_REACH
 			end
+			center = groundUnder(center, feet) or center
 			local angle, distance = math.random() * 2 * math.pi, math.sqrt(math.random()) * RAIN_RADIUS
-			local over = Vector3.new(
-				center.X + math.cos(angle) * distance,
-				here.Position.Y + 30,
-				center.Z + math.sin(angle) * distance
-			)
-			rainParams.FilterDescendantsInstances = { character, Core.entityFolder, Core.enemyFolder }
-			local ground = workspace:Raycast(over, Vector3.new(0, -90, 0), rainParams)
-			if ground == nil then
+			local spot = if rainDrops(step)
+				then groundUnder(center + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance), feet)
+				else nil
+			if spot == nil then
+				show("SkybrandDrop", { center = center })
 				continue
 			end
-			local spot = ground.Position
-			center = Vector3.new(center.X, spot.Y, center.Z)
-			fx(cast, "Telegraph", { position = spot, radius = METEOR, duration = RAIN_FALL })
-			local from = spot + Vector3.new(math.random(-8, 8), 45, math.random(-8, 8))
-			Projectiles.lob(from, spot, RAIN_FALL, color, style, function(position)
-				fx(cast, "Blast", { position = position, radius = METEOR })
-				for _, enemy in enemies(position, METEOR, cast.player) do
+			-- it leaves the ring a little off the vertical, so the streaks are not all parallel
+			local from = center + Vector3.new(math.random(-13, 13), RAIN_HEIGHT, math.random(-13, 13))
+			show("SkybrandDrop", { center = center, spot = spot, from = from, fall = RAIN_FALL, radius = METEOR })
+			task.delay(RAIN_FALL, function()
+				for _, enemy in enemies(spot, METEOR, cast.player) do
 					Hit.apply(meteor, enemy)
 				end
 			end)
 		end
 		state.aim = nil
+		-- the finale: the ring falls in on itself and comes down as one large meteor where the circle ended
+		local spot = groundUnder(center, feet) or center
+		show("SkybrandFinale", { center = center, spot = spot, fall = FINALE_FALL, radius = FINALE_RADIUS })
+		task.delay(FINALE_FALL, function()
+			for _, enemy in enemies(spot, FINALE_RADIUS, cast.player) do
+				Hit.apply(finale, enemy)
+			end
+		end)
 	end)
 	return true
 end
@@ -591,18 +658,46 @@ handlers.Storm = function(cast, character, root, aim, context)
 	return true
 end
 
+--[[
+	Aura (Ember Mantle, shown as Char Mantle): for MANTLE_LIFE seconds a field that follows the caster burns
+	enemies near them, and their basic string carries the domain (FrameRunner.basic reads the Mantle attribute).
+	When it ends, the outline sheds as a small nova that pushes close enemies away.
+]]
+local MANTLE_LIFE = 4
+local MANTLE_NOVA = { radius = 7, push = 4 } -- studs
 handlers.Aura = function(cast, character, root, _aim, context)
 	local kit = context.kit
 	local start = kit.groundBelow(root.Position, character)
-	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, 4)
+	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, MANTLE_LIFE)
 	aura.part:SetAttribute("EntityKind", "Aura")
 	-- while it burns, the caster's basic string carries the domain (FrameRunner.basic)
 	local mark = os.clock()
 	character:SetAttribute("Mantle", cast.domain)
 	character:SetAttribute("MantleAt", mark)
-	task.delay(4, function()
-		if character:GetAttribute("MantleAt") == mark then
-			character:SetAttribute("Mantle", nil)
+	-- every client plays the ignition, the mantle and its end on this clock (Fx/Showpieces/CharMantle)
+	Core.fx({
+		kind = "Choreo",
+		move = "CharMantle",
+		t0 = workspace:GetServerTimeNow(),
+		caster = character,
+		life = MANTLE_LIFE,
+	})
+	task.delay(MANTLE_LIFE, function()
+		if character:GetAttribute("MantleAt") ~= mark then
+			return -- cast again meanwhile: that mantle ends itself
+		end
+		character:SetAttribute("Mantle", nil)
+		local current = Core.root(character)
+		if current == nil or cast.player.Parent == nil or not Core.alive(character) then
+			return
+		end
+		-- the nova: enemies of the caster (PvP opponents included) are pushed straight away from them
+		for _, enemy in enemies(current.Position, MANTLE_NOVA.radius, cast.player) do
+			local enemyRoot = Core.root(enemy)
+			local away = if enemyRoot then flat(enemyRoot.Position - current.Position) else Vector3.zero
+			if away.Magnitude > 0.05 then
+				Status.shove(enemy, away.Unit * MANTLE_NOVA.push)
+			end
 		end
 	end)
 	aura.act = function(entity)

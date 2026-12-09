@@ -33,7 +33,7 @@ export type Pose = {
 	rToe: number?, -- foot pitch in degrees (+ = toe up)
 	lToe: number?,
 }
-export type Ease = "snap" | "out" | "inOut" | "linear" | "hold"
+export type Ease = "snap" | "out" | "inOut" | "linear" | "hold" | "pop" | "whip"
 -- A key: `w` = a share of the windup (0 = cast, 1 = release), or `s` = seconds after the release.
 export type Key = { w: number?, s: number?, pose: Pose, ease: Ease? }
 export type Move = { keys: { Key }, legs: number? } -- legs: how much the legs follow (1 = fully; 0 = keep walking)
@@ -231,6 +231,13 @@ local function eased(ease: Ease?, t: number): number
 		return t * t * (3 - 2 * t)
 	elseif ease == "hold" then
 		return 0
+	elseif ease == "pop" then
+		-- overshoots about 8% past the pose and settles back: a strike that lands with weight
+		local c1, c3 = 1.9, 2.9
+		return 1 + c3 * (t - 1) ^ 3 + c1 * (t - 1) ^ 2
+	elseif ease == "whip" then
+		-- a hard exponential snap, nearly all the motion in the first fifth: anime "smear" timing
+		return if t >= 1 then 1 else 1 - 2 ^ (-12 * t)
 	end
 	return t
 end
