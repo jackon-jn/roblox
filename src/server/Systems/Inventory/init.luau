@@ -38,7 +38,7 @@ local Progression = {
 
 local Inventory = {}
 
-local changedCallbacks: { (Player) -> () } = {}
+local equipCallbacks: { (Player) -> () } = {}
 
 -- The player's saved table, or nil until their data has loaded. Adds the key if the template has not got it yet.
 local function saved(player: Player): Saved?
@@ -52,13 +52,16 @@ local function saved(player: Player): Saved?
 	return data.Inventory
 end
 
-local function changed(player: Player)
+-- Sends the snapshot. `equipAffected` also tells the onEquipChanged listeners (the gear's stats changed).
+local function changed(player: Player, equipAffected: boolean?)
 	local inv = saved(player)
 	if inv then
 		Net.fire("Inventory.Sync", player, { items = inv.Items, equipped = inv.Equipped, upgrades = inv.Upgrades })
 	end
-	for _, callback in changedCallbacks do
-		task.spawn(callback, player)
+	if equipAffected then
+		for _, callback in equipCallbacks do
+			task.spawn(callback, player)
+		end
 	end
 end
 
@@ -122,14 +125,16 @@ function Inventory.remove(player: Player, itemId: string, count: number): boolea
 	else
 		inv.Items[itemId] = nil
 	end
+	local unequipped = false
 	if left == 0 then
 		for slot, equipped in inv.Equipped do
 			if equipped == itemId then
 				inv.Equipped[slot] = ""
+				unequipped = true
 			end
 		end
 	end
-	changed(player)
+	changed(player, unequipped)
 	return true
 end
 
@@ -158,9 +163,10 @@ function Inventory.bonuses(player: Player): { [string]: number }
 	return result
 end
 
--- Fires after any change to items or equipment. `Stats` (#52) uses it to rebuild the bonuses.
-function Inventory.onChanged(callback: (Player) -> ())
-	table.insert(changedCallbacks, callback)
+-- Fires after the equipped gear's stats change: an equip, an unequip, an upgrade of an equipped item, losing an
+-- equipped item, and once when a player's data loads. `Stats` (#52) uses it to rebuild the bonuses.
+function Inventory.onEquipChanged(callback: (Player) -> ())
+	table.insert(equipCallbacks, callback)
 end
 
 local function canEquip(player: Player, itemId: any): boolean
@@ -222,7 +228,8 @@ local function upgrade(player: Player, itemId: string)
 		Inventory.remove(player, material, n) -- cannot fail: counted above, and nothing yields in between
 	end
 	inv.Upgrades[itemId] = (inv.Upgrades[itemId] or 0) + 1
-	changed(player)
+	local slot = Items.byId[itemId].slot
+	changed(player, inv.Equipped[slot] == itemId)
 end
 
 -- Kill credit: each player who damaged the enemy rolls their own drops. Dungeon enemies (RunId) drop into the run bag.
@@ -264,7 +271,7 @@ function Inventory.start()
 		local inv = saved(player)
 		if inv then
 			inv.Equipped[Items.byId[itemId].slot] = itemId
-			changed(player)
+			changed(player, true)
 		end
 	end)
 
@@ -277,7 +284,7 @@ function Inventory.start()
 		local inv = saved(player)
 		if inv and inv.Equipped[slot] ~= "" then
 			inv.Equipped[slot] = ""
-			changed(player)
+			changed(player, true)
 		end
 	end)
 
@@ -296,7 +303,7 @@ function Inventory.start()
 
 	local function sendWhenLoaded(player: Player)
 		if PlayerData.whenLoaded(player) then
-			changed(player)
+			changed(player, true)
 		end
 	end
 	Players.PlayerAdded:Connect(function(player)
