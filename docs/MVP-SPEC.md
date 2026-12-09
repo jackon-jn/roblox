@@ -152,7 +152,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 1. `PlayerData` TEMPLATE gets the four saved-data keys below.
 2. `Enemies.spawn(kind: string, at: CFrame, opts: { respawn: boolean?, level: number?, attributes: { [string]: any }? }): Model?`: a one-off enemy for quests and dungeon floors, scaled by `level`.
 3. `Enemies.onKilled(callback: (kind: string, model: Model, credit: { [Player]: number }) -> ())`. `credit` is each player's share (0-1) of the damage dealt to that enemy. With no damage tracking, the last hitter gets 1.
-4. `Affinity` adds `Stats.bonuses(player)` to the stats it passes to `Combat.applyStats`, and rebuilds them on `Stats.onChanged`.
+4. `Affinity` adds `Stats.bonuses(player)` to the stats it passes to `Combat.applyStats` (its `Affinity/Attributes` caps still apply to the sum), and rebuilds them on `Stats.onChanged`.
 5. `Test` gets a map area for jackon-jn's world objects: quest board, forge, dungeon entrance, quest sites. Its name is agreed with omivie.
 
 ### Saved data (one key per system)
