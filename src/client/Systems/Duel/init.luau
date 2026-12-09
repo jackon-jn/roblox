@@ -12,6 +12,7 @@ local Theme = require(script.Parent.Parent.Theme)
 local Duel = {}
 
 local player = Players.LocalPlayer
+local PVP_ENABLED = false -- PvP is on hold: no "Duel" prompt (the server has the same constant and refuses anyway)
 local INVITE_SECONDS = 12 -- the server's invite life
 
 local function promptOn(other: Player, character: Model)
@@ -33,7 +34,7 @@ local function promptOn(other: Player, character: Model)
 end
 
 local function watch(other: Player)
-	if other == player then
+	if other == player or not PVP_ENABLED then
 		return
 	end
 	other.CharacterAdded:Connect(function(character)

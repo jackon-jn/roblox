@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Combat = require(script.Parent.Combat)
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -14,6 +15,7 @@ local Core = Combat.Core
 
 local Duel = {}
 
+local PVP_ENABLED = false -- PvP is on hold: invites and responses are refused (the client has the same constant)
 local INVITE_RANGE = 60 -- studs between the two to send an invite
 local INVITE_SECONDS = 12 -- an invite expires after this
 local LEASH = 180 -- studs apart for LEASH_SECONDS ends the duel
@@ -87,7 +89,7 @@ function Duel.start()
 		end,
 		perSecond = 1,
 	}, function(player: Player, target: Player)
-		if Core.duels[player] or Core.duels[target] or distance(player, target) > INVITE_RANGE then
+		if not PVP_ENABLED or Core.duels[player] or Core.duels[target] or distance(player, target) > INVITE_RANGE then
 			return
 		end
 		invites[target] = { from = player, expires = os.clock() + INVITE_SECONDS }
@@ -100,7 +102,7 @@ function Duel.start()
 		perSecond = 2,
 	}, function(player: Player, from: Player, accept: boolean)
 		local invite = invites[player]
-		if invite == nil or invite.from ~= from or invite.expires < os.clock() then
+		if not PVP_ENABLED or invite == nil or invite.from ~= from or invite.expires < os.clock() then
 			return
 		end
 		invites[player] = nil
@@ -123,7 +125,9 @@ function Duel.start()
 		end,
 		perSecond = 2,
 	}, function(player: Player, on: boolean)
-		player:SetAttribute("PvP", on)
+		if PVP_ENABLED or RunService:IsStudio() then -- Studio keeps the Test-panel toggle
+			player:SetAttribute("PvP", on)
+		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		invites[player] = nil
