@@ -1,0 +1,174 @@
+--!strict
+-- Quest board, client half: a "Quests" prompt on every QuestBoard opens a small screen listing the quests you can
+-- accept and the ones you are on (with progress), with Accept and Abandon buttons. The server (Systems/Quests)
+-- decides everything and sends Quests.Sync; this only asks and shows.
+
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Rules = require(ReplicatedStorage.Shared.Quests.Rules)
+local Theme = require(script.Parent.Parent.Theme)
+
+local Quests = {}
+
+type Sync = { active: { [string]: { progress: number, goal: number } }, available: { string } }
+
+local TAG = "QuestBoard"
+local ROW_HEIGHT = 64
+
+local function rewardText(rewards: { xp: number, gold: number, items: { [string]: number } }): string
+	local text = `{rewards.xp} XP, {rewards.gold} gold`
+	for itemId, count in rewards.items do
+		text ..= `, {count}x {itemId}`
+	end
+	return text
+end
+
+local function adornee(instance: Instance): BasePart?
+	if instance:IsA("BasePart") then
+		return instance
+	end
+	return if instance:IsA("Model")
+		then instance.PrimaryPart or instance:FindFirstChildWhichIsA("BasePart", true)
+		else nil
+end
+
+-- One quest row: name and reward on the left, one button on the right.
+local function row(parent: Instance, order: number, title: string, detail: string, button: string, onPress: () -> ())
+	local card = Theme.panel(parent, { Size = UDim2.new(1, -8, 0, ROW_HEIGHT), LayoutOrder = order })
+	Theme.pad(card, 6)
+	Theme.label(card, title, {
+		Size = UDim2.new(1, -92, 0, 22),
+		FontFace = Theme.font.bold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	Theme.label(card, detail, {
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, -92, 1, -22),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	local press = Theme.button(card, button, {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(84, Theme.size.row),
+	})
+	press.Activated:Connect(onPress)
+	return press
+end
+
+function Quests.start()
+	local gui = Theme.screen("Quests", 4)
+	local window = Theme.panel(gui, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.9, 0.8),
+		Visible = false,
+	})
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(440, 460)
+	limit.Parent = window
+	Theme.pad(window, 10)
+	Theme.label(window, "Quest Board", {
+		Size = UDim2.new(1, -44, 0, 30),
+		FontFace = Theme.font.title,
+		TextSize = Theme.size.heading + 4,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	local close = Theme.button(window, "X", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(36, 30),
+	})
+	local list = Theme.scroll(window, { Position = UDim2.fromOffset(0, 38), Size = UDim2.new(1, 0, 1, -38) })
+	Theme.list(list, Enum.FillDirection.Vertical)
+
+	local latest: Sync? = nil
+	local function render()
+		Theme.clear(list)
+		local sync = latest
+		if sync == nil then
+			Theme.label(list, "Loading quests...", { Size = UDim2.new(1, 0, 0, 30) })
+			return
+		end
+		local order = 0
+		local function heading(text: string)
+			order += 1
+			Theme.label(list, text, {
+				Size = UDim2.new(1, 0, 0, 24),
+				LayoutOrder = order,
+				FontFace = Theme.font.bold,
+				TextColor3 = Theme.color.gold,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			})
+		end
+		heading("Active")
+		local anyActive = false
+		for id, state in sync.active do
+			local quest = Rules.find(id)
+			if quest then
+				anyActive = true
+				order += 1
+				row(list, order, quest.name, `{state.progress}/{state.goal} - {quest.type}`, "Abandon", function()
+					Net.fireServer("Quests.Abandon", id)
+				end)
+			end
+		end
+		if not anyActive then
+			order += 1
+			Theme.label(list, "No active quests.", {
+				Size = UDim2.new(1, 0, 0, 24),
+				LayoutOrder = order,
+				TextColor3 = Theme.color.muted,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			})
+		end
+		heading("Available")
+		for _, id in sync.available do
+			local quest = Rules.find(id)
+			if quest then
+				order += 1
+				row(list, order, `{quest.name} (Lv {quest.level})`, rewardText(quest.rewards), "Accept", function()
+					Net.fireServer("Quests.Accept", id)
+				end)
+			end
+		end
+	end
+
+	close.Activated:Connect(function()
+		window.Visible = false
+	end)
+	Net.onClient("Quests.Sync", function(payload: any)
+		if type(payload) == "table" and type(payload.active) == "table" and type(payload.available) == "table" then
+			latest = payload :: Sync
+			render()
+		end
+	end)
+	render()
+
+	local function addPrompt(board: Instance)
+		local part = adornee(board)
+		if part == nil or part:FindFirstChild("QuestPrompt") then
+			return
+		end
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "QuestPrompt"
+		prompt.ActionText = "Quests"
+		prompt.ObjectText = "Quest Board"
+		prompt.MaxActivationDistance = 12
+		prompt.RequiresLineOfSight = false
+		prompt.Triggered:Connect(function()
+			window.Visible = true
+		end)
+		prompt.Parent = part
+	end
+	for _, board in CollectionService:GetTagged(TAG) do
+		task.spawn(addPrompt, board)
+	end
+	CollectionService:GetInstanceAddedSignal(TAG):Connect(addPrompt)
+end
+
+return Quests
