@@ -169,7 +169,7 @@ function Story.start()
 	local card = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(360, 340),
+		Size = UDim2.fromOffset(360, 400),
 		Visible = false,
 	})
 	Theme.pad(card, 12)
