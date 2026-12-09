@@ -155,10 +155,11 @@ local function resolve(a: Attempt, reason: string)
 		a.inv.Upgrades[a.itemId] = a.reach
 		data.Pity[a.itemId] = 0
 		history.Best = math.max(history.Best, a.reach)
-		Story.progress(a.player, "upgrade", nil)
 		if a.essence then
 			data.Elements[a.itemId] = Forge.essences[a.essence]
 		end
+		-- every data write is done above: an error in these calls must not leave the element unset or skip the result
+		Story.progress(a.player, "upgrade", nil)
 		if a.reach >= Forge.ANNOUNCE_AT then
 			Net.fireAll("Forge.Announce", { name = a.player.DisplayName, itemId = a.itemId, reach = a.reach })
 		end
