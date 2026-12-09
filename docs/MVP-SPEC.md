@@ -184,7 +184,6 @@ The first fight is a small camp of weak enemies just outside the Havenrest gate 
 | `Inventory.Request` | (none) | data loaded (ignored before); the client sends it once on start to get an `Inventory.Sync` | 1 |
 | `Inventory.Equip` | `itemId: string` | known gear id; owned (count at least 1); level at least the item's level; alive; not in combat | 3 |
 | `Inventory.Unequip` | `slot: string` | `"Weapon"`, `"Armor"` or `"Relic"`; alive; not in combat | 3 |
-| `Inventory.Upgrade` | `itemId: string` | owned gear; below its max upgrade; within 12 studs of a `Forge`. Checks the gold and the materials first, then takes both; never part of the cost | 2 |
 | `Quests.Accept` | `questId: string` | known id; within 12 studs of a `QuestBoard`; level at least the quest's level; not already active; at most 3 active; repeat cooldown passed (from the saved `Done` time) | 2 |
 | `Quests.Abandon` | `questId: string` | active | 2 |
 | `Dungeon.Enter` | (none) | within 12 studs of a `DungeonEntrance`; alive; not in combat, a duel or a run | 1 |
@@ -243,12 +242,12 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
 
 ## Forge: heat, strike and quench (issue #92, owner jackon-jn, decided 2026-12-10)
 
-Replaces the always-succeeds `Inventory.Upgrade` of #53 (that remote and its row above are removed when this is built; the cost, the 12-stud `Forge` check and `Inventory.bonuses` stay). Built after PR #69 merges. Owner decisions: upgrades are chance-based with pity. **A failed attempt loses all of that attempt's materials and gold, never the item, never Robux.** Nothing here is sold for Robux and nothing expires. The numbers are starting proposals; the Forge table is code-free and spec-checked like the others.
+Replaces the always-succeeds `Inventory.Upgrade` of #53 (that remote and its row are removed; the cost, the 12-stud `Forge` check and `Inventory.bonuses` stay). Built after PR #69 merges. Owner decisions: upgrades are chance-based with pity. **A failed attempt loses all of that attempt's materials and gold, never the item, never Robux.** Nothing here is sold for Robux and nothing expires. The numbers are starting proposals; the Forge table is code-free and spec-checked like the others.
 
 ### How an attempt runs
 
 1. **Begin.** The player at a forge picks an item (and optionally one essence and/or one charm). The server checks everything, takes the whole cost at once (gold, materials, essence, charm), adds 1 to the item's pity bar in that same step (so an autosave can never hold "materials gone, pity unchanged"), and starts the attempt. Whether the bar was already full is read just before the +1 and kept with the attempt. The cost of reaching level N is the #53 cost: `upgrade.gold * N` gold and `materials * N` of each material.
-2. **Heat.** The server runs a heat clock on its own time (`workspace:GetServerTimeNow()`): heat falls from 1 to 0 over `HEAT_SECONDS = 8`. The hot window is heat at least 0.35, about the first 5.2 s. Every bellows pump slows cooling (see below).
+2. **Heat.** The server runs a heat clock on its own time (`workspace:GetServerTimeNow()`): heat falls from 1 to 0 over `HEAT_SECONDS = 8`. The hot window is heat at least 0.35, about the first 5.2 s. Every bellows pump adds 0.8 s to the hot window (see below); the heat bar shows the hot window.
 3. **Strike.** The client sends `Forge.Strike` with no timing; the server judges it by its own clock, at `receiveTime - min(ping, 0.1)` s, where `ping = player:GetNetworkPing()` (round-trip seconds per the Roblox docs, read in a `pcall`; 0 if it errors). This gives phone players at 150-200 ms back most of the Perfect window; a macro gains at most what the +15% cap allows. Beats fall every `BEAT = 0.9` s from the start. A strike within `PERFECT = 0.12` s of a beat is Perfect (+3% success), within `GOOD = 0.25` s is Good (+1.5%), anything else, or any strike after the hot window, is a Miss (+0%). The strike bonus is capped at +15% in total.
 4. **Crack.** The first `SAFE_STRIKES = 3` strikes can never crack the metal. From the 4th strike on, each strike rolls a crack: `6% * (strikes - 3)`, plus 4% more on a Miss. A crack ends the attempt at once as a failure. A charm lowers every crack chance by a quarter. The server shows the current crack chance after every strike, so the push-your-luck choice is visible.
 5. **Quench.** The player can quench at any time. The server rolls once: success chance = `min(0.95, base + strike bonus + charm)`, or 1.0 when the bar was full at Begin. A base of 100% (+1) stays 100%. At most `MAX_STRIKES = 12` strikes count; a 13th is dropped.
@@ -269,9 +268,9 @@ On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar
 
 ### Essences, charms, bellows, history
 
-- **Essences** (`essence_<element>`, dropped by dungeons; an item in `Items/Items`, slot `Material`): optional, one per attempt. On success the weapon's element becomes the essence's (`Inventory.Elements[itemId]`, read by `Affinity`/Combat when it wants an element; only `Weapon` slot items accept one). Consumed at Begin, lost on a failure.
+- **Essences** (`essence_<element>`, dropped by dungeons; an item in `Items/Items`, slot `Material`): optional, one per attempt. On success the weapon's element becomes the essence's (`Inventory.Forge.Elements[itemId]`, read by `Affinity`/Combat when it wants an element; only `Weapon` slot items accept one). Consumed at Begin, lost on a failure.
 - **Charms** (`charm_forge`, dropped by dungeons): optional, one per attempt; +5% success and the crack reduction above. Consumed at Begin, lost on a failure.
-- **Bellows:** a second player within 12 studs of the same forge pumps with a ProximityPrompt (`Forge.Bellows`). A pump slows cooling to 60% speed for 2 s; pumps from one helper are 1.5 s apart, at most 4 count per attempt. The attempt's owner cannot pump their own forge. Each helper whose pump counted gets `Progression.addXp(helper, 5, "ForgeBellows")` once per attempt, and the owner gets the same, so it is never worth farming (an attempt costs real materials).
+- **Bellows:** a second player within 12 studs of the same forge pumps with a "Pump bellows" button on a small panel that shows while someone else's attempt is within 40 studs; the button is greyed out beyond 12 studs of the station sent in `Forge.State` (`Forge.Bellows(owner)`; the owner's id comes in `Forge.State`). A pump adds 0.8 s to the hot window; pumps from one helper are 1.5 s apart, at most 4 count per attempt. The attempt's owner cannot pump their own forge. Each helper whose pump counted gets `Progression.addXp(helper, 5, "ForgeBellows")` once per attempt, and the owner gets the same, so it is never worth farming (an attempt costs real materials).
 - **History:** `Forge.History[itemId] = { Attempts, Best }`. Reaching +7 or higher (a success only) is announced to every player in the server with `Forge.Announce`.
 - **Gate Surge (#91):** `GateSurge.isForgeCold(): boolean` (server). While it is true, `Forge.Begin` is refused with the message "The forge is cold". Until #91 merges the code uses a stub that returns false.
 
@@ -292,8 +291,8 @@ On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar
 
 | Remote | Payload | Meaning |
 |---|---|---|
-| `Forge.State` | `{ itemId, reach: number, chance: number, pityFails: number, pityNeeded: number, startAt: number, heatEndsAt: number, charm: boolean, essence: string? }` or `nil` | an attempt began (times are server time); `nil` when none. Sent to the owner and to players within 40 studs of the forge (they see the glow and can help) |
-| `Forge.Hit` | `{ quality: "Perfect"|"Good"|"Miss", strikes: number, bonus: number, crackChance: number }` | after each counted strike |
+| `Forge.State` | `{ itemId, owner: number, reach: number, chance: number, pityFails: number, pityNeeded: number, station: Vector3, startAt: number, heatEndsAt: number, hotSeconds: number, charm: boolean, essence: string? }` or `{ owner: number, over: true }` | an attempt began (times are server time), and again after each counted pump (`hotSeconds` grew); `over` when that owner's attempt ended. `owner` is the attempt owner's UserId, so a watcher keeps their own attempt apart from others'. `chance` is 1 on a guaranteed attempt, else the base chance. `pityFails` is the count before this attempt's +1, so `pityFails >= pityNeeded` means guaranteed. Sent to the owner and to players within 40 studs of the forge (they see the glow and can help) |
+| `Forge.Hit` | `{ quality: "Perfect"|"Good"|"Miss", strikes: number, bonus: number, chance: number, crackChance: number }` | after each counted strike. `chance` is what the quench will roll with: 1 if guaranteed, else base + bonus, capped; the client shows exactly this |
 | `Forge.Result` | `{ itemId, success: boolean, reach: number, reason: "Quench"|"Crack"|"Timeout"|"Left", chance: number, pity: boolean }` | the attempt ended. `pity` is true when the pity bar made it succeed |
 | `Forge.Announce` | `{ name: string, itemId, reach: number }` | server-wide, for +7 or higher |
 
