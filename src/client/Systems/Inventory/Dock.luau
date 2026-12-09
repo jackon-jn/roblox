@@ -13,9 +13,11 @@ Dock.HEIGHT = 44
 Dock.BOTTOM = Dock.TOP + Dock.HEIGHT -- panels that hang from the dock start at BOTTOM + gap
 
 local BUTTON_WIDTH = 60
--- On a phone the Attack and Jump buttons fill the right edge up to 96 px in, so the row sits left of them.
+-- On a phone the right side belongs to Attack, Jump, Dodge and the ability slots, and the row would also hide
+-- ProximityPrompts, so it sits top left under the XP panel and the Test button instead.
 -- shortcut: read once at build; upgrade if input can switch mid-session and the row must follow.
-local RIGHT_MARGIN = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then 104 else 8
+local TOUCH = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+local TOUCH_TOP = 152
 local row: Frame? = nil
 
 local function dockRow(): Frame
@@ -25,13 +27,13 @@ local function dockRow(): Frame
 	local gui = Theme.screen("Dock", 3) -- under every screen that opens from it
 	local made = Theme.box(gui, {
 		Name = "Dock",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -RIGHT_MARGIN, 0, Dock.TOP),
+		AnchorPoint = Vector2.new(if TOUCH then 0 else 1, 0),
+		Position = if TOUCH then UDim2.fromOffset(8, TOUCH_TOP) else UDim2.new(1, -8, 0, Dock.TOP),
 		Size = UDim2.fromOffset(0, Dock.HEIGHT),
 		AutomaticSize = Enum.AutomaticSize.X,
 	})
 	local layout = Theme.list(made, Enum.FillDirection.Horizontal)
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	layout.HorizontalAlignment = if TOUCH then Enum.HorizontalAlignment.Left else Enum.HorizontalAlignment.Right
 	row = made
 	return made
 end
