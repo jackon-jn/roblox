@@ -3,10 +3,13 @@
 -- accept and the ones you are on (with progress), with Accept and Abandon buttons. The server (Systems/Quests)
 -- decides everything and sends Quests.Sync; this only asks and shows.
 
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local QuestData = require(ReplicatedStorage.Shared.Quests.Quests)
 local Rules = require(ReplicatedStorage.Shared.Quests.Rules)
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -16,6 +19,7 @@ type Sync = { active: { [string]: { progress: number, goal: number } }, availabl
 
 local PROMPT_NAME = "QuestPrompt"
 local ROW_HEIGHT = 64
+local CLOSE_RANGE = QuestData.BOARD_RANGE + 8 -- the board screen closes this far from every board
 
 local function rewardText(rewards: { xp: number, gold: number, items: { [string]: number } }): string
 	local text = `{rewards.xp} XP, {rewards.gold} gold`
@@ -144,6 +148,35 @@ function Quests.start()
 	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
 		if prompt.Name == PROMPT_NAME then
 			window.Visible = true
+		end
+	end)
+
+	-- the screen closes when you walk off from the board or go into the dungeon
+	Net.onClient("Dungeon.State", function(state: any)
+		if type(state) == "table" then
+			window.Visible = false
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			local character = Players.LocalPlayer.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if window.Visible and root and root:IsA("BasePart") then
+				local near = false
+				for _, board in CollectionService:GetTagged("QuestBoard") do
+					if
+						board:IsA("PVInstance")
+						and (board:GetPivot().Position - root.Position).Magnitude <= CLOSE_RANGE
+					then
+						near = true
+						break
+					end
+				end
+				if not near then
+					window.Visible = false
+				end
+			end
 		end
 	end)
 end

@@ -783,3 +783,117 @@ Every new source has a sink: node and chest materials go to the forge, the merch
 3. **Fare:** a flat 10 gold.
 4. **Chest reset:** one shared UTC day boundary.
 5. **Timber and herbs:** merchant only until the bases spec (#130) gives them recipes.
+
+## Weather (issue #116, owner jackon-jn, decided 2026-12-10; numbers are proposals)
+
+A server-wide weather rotates through three types. Everyone on the server gets the same one. Outdoor monsters killed during it can drop weather items. No Robux weather, nothing time-limited or sold, no required play. No night: the day cycle stays afternoon to dusk, so a weather is the "something different is happening" moment.
+
+**Parts and files.** Server `Weather` (cycle, attributes, dev trigger), shared `src/shared/Weather.luau` (code-free table plus pure picker and drop maths, with a lune spec), client `Weather` (banner, particles, sounds only), client `Ambience` (the lighting blend; the only writer of Lighting, Atmosphere, Sky and post effects). Server `Inventory` calls the weather roll in its kill path. No new remote.
+
+### The three types
+
+| id | Name | Look (client) | Sound (client) |
+|---|---|---|---|
+| `Storm` | Storm | Darker, cooler grade; rain around the camera; a lightning flash (a white screen overlay for 0.15 s, so only `Ambience` writes Lighting) every 8-20 s. | Rain bed; thunder 0.5-2.5 s after each flash. |
+| `Mist` | Mist | Thick low fog (Atmosphere density and haze up, grey-blue), shorter fog end, a few slow mist puffs. | Wind bed; the normal ambience is muffled with a low-pass (`AudioEqualizer`). |
+| `SpiritTide` | Spirit Tide | Dusk deepens to teal and violet; slow glowing wisps rise from the ground. | Soft choir pad and chimes. |
+
+Sounds use the Audio API (`AudioPlayer`, wires), never `Sound`. Asset ids come from the Creator Store through the `roblox-sfx` flow and are proven to load in Studio before they go in the data table. If an id fails to load, that type plays without it.
+
+Phone budgets: particle rates are scaled by a phone factor the Weather system works out itself (touch without keyboard); phones get about one third of the PC particle rate. A weather changes no gameplay number except drops, so quality tiers cannot change fairness.
+
+### Cycle (server only, not saved)
+
+- `phase` is `"clear"`, `"warning"` or `"active"`.
+- First weather **8-12 min after server boot**. After one ends, the next warning starts **20-30 min** later (random in range, per cycle).
+- **Warning 30 s:** `Weather` is already the coming type (so the banner can name it); no drops yet.
+- **Active 300 s.** The client fades in over the first 10 s and out over the last 10 s, computed from `WeatherEndsAt`; the server has no separate fade phase. Drops roll for the whole active phase.
+- The next type is random from the three, **never the same as the last one** (the first pick is free).
+- The timer pauses while no player is online, and a server with 0 players ends an active weather at once.
+- Gate Surge (#91) and the weather are independent.
+- Dev places (matched by `PlaceId`, never `IsStudio`): the `workspace` attribute `WeatherTrigger` set to `Storm`, `Mist`, `SpiritTide` or `clear` from a server-side `execute_luau` starts that weather at once (30 s warning skipped; `clear` ends the current one). The server clears the attribute. `WeatherGap` (seconds) in a dev place replaces the first-weather delay and the clear gap so a cold-join test need not wait. Test and the live game ignore both.
+- Later LiveConfig (#104) keys: `Weather.enabled`, `Weather.dropMult`, read at the moment of use.
+
+### Replicated state
+
+Attributes on `workspace`, written only by the server, read-only for clients:
+
+| Attribute | Value |
+|---|---|
+| `Weather` | `"clear"`, or the type id from the warning on |
+| `WeatherPhase` | `"clear"`, `"warning"` or `"active"` |
+| `WeatherEndsAt` | `workspace:GetServerTimeNow()` value when the current phase ends (0 while clear) |
+
+No remote, no `Net.fire`. A client that never reads them only misses the look.
+
+### Data table `src/shared/Weather.luau` (code-free, checked by `Weather.spec.luau`)
+
+```
+types = { Storm = { id, name, banner, color, material, weapon, armor, ... }, Mist = ..., SpiritTide = ... }
+order = { "Storm", "Mist", "SpiritTide" }
+timing = { firstMin = 480, firstMax = 720, gapMin = 1200, gapMax = 1800, warning = 30, active = 300, fade = 10 }
+drops = { material = { chance = 0.2, min = 1, max = 2 }, gear = 0.005 } -- boss rows come with #68
+```
+
+Pure functions: `Weather.pickNext(last, rand01)`, `Weather.gap(rand01, first)`, `Weather.drops(typeId, kind, hasRunId, rand01)`. The spec proves: the pick never repeats and every type appears; gaps stay inside their ranges; `Dummy` and kinds without a `Rewards` row get nothing; a dungeon enemy gets nothing; every item id exists in `Items.byId`.
+
+### Drops
+
+- **Who rolls:** in `Inventory`'s existing kill path, each player in the `credit` table with share above 0 and still in game rolls on their own, the same as normal loot. Only when `workspace.WeatherPhase == "active"`, the enemy model has no `RunId`, and the kind is one of `Weather.kinds` (Bandit, Scrapper, Boss; never Dummy).
+- **Dungeon marker:** dungeon enemies carry the attribute `RunId` (from `Enemies.spawn` in #97; `Inventory.onKilled` already uses it to send their loot to the run bag). The weather roll skips any model with `RunId`. Director events (Breach, Storm, camps) carry `EventId`, not `RunId`, so they count as outdoors.
+- **Common material** (one per type: `storm_shard`, `mist_pearl`, `tide_wisp`): **20% per contributor per kill, 1-2.** Boss rows below apply to a real boss only (#68); today's stationary `Boss` dummy uses the normal rates (see Forge hooks).
+- **Rare gear** (one weapon and one armour per type, each rolled separately): **0.5% per contributor per kill; real bosses 5%.**
+- LiveConfig `dropMult` multiplies the chances at the moment of use, capped at 1.
+- Dev only: attribute `WeatherDropBoost` (number, default 1) multiplies the chances in dev places so a test kill can prove a drop. Test and the live game ignore it.
+
+### Items (appended at the end of the `Items.luau` list)
+
+Materials, `maxStack` 99: `storm_shard` "Storm Shard", `mist_pearl` "Mist Pearl", `tide_wisp` "Tide Wisp".
+
+Rare gear is steel tier (level 5 gear) plus one twist, under the top current gear (`ember_katana`, `warden_plate`, level 9). Starting proposals:
+
+| Id | Slot | Level | Stats |
+|---|---|---|---|
+| `stormcaller_blade` | Weapon | 6 | power 0.08, crit 0.03 |
+| `stormhide_mail` | Armor | 6 | defense 0.06, maxHealth 0.06, speed 0.02 |
+| `veilfang` | Weapon | 6 | power 0.08, stamina 0.04 |
+| `veil_cloak` | Armor | 6 | defense 0.06, maxHealth 0.05, speed 0.03 |
+| `tidecaller_staff` | Weapon | 6 | power 0.07, regen 0.003 |
+| `tidewoven_robe` | Armor | 6 | defense 0.05, maxHealth 0.06, healing 0.06 |
+
+Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If `dungeon` gear is added later it must stay above these.
+
+### Weather material in upgrades
+
+- New optional field `upgrade.anyWeather: number`. Reaching upgrade level N costs `anyWeather * max(0, N - 3)` pieces **of any weather material, in any mix** (levels 4 and 5 cost 1 and 2 with `anyWeather = 1`). Levels 1-3 never need it.
+- Set `anyWeather = 1` on gear of level 5 and above (steel blade, chain mail, ember katana, warden plate, the six weather items). Starter gear is unchanged.
+- The server takes it from the player's weather materials, largest stack first, in the same all-or-nothing check as the other costs.
+- Because any type counts, no single weather is a must-not-miss.
+
+### Forge hooks (decided by lead 2026-12-10, against the merged `Forge.luau`)
+
+- **Cost.** `nextCost` is unchanged; `Forge.Begin` computes `anyWeather = item.upgrade.anyWeather * max(0, target - 3)` itself and the client label shows it. `Forge.Begin` takes that many weather materials in any mix, most plentiful stack first, in the same step as the other materials.
+- **Chance bonus.** `Forge.Begin` gets a 4th argument `weatherMaterials`, an **integer 0-4** (nil = 0), checked in the same `check`. The player must own that many weather materials beyond the cost. Each adds `Forge.WEATHER_BONUS = 0.05` inside the existing `CHANCE_CAP` (0.95): `Forge.chance(reach, bonus, charm, weatherMaterials)`. Taken most plentiful first, consumed with the attempt and lost on a failure like the other materials. On a pity (guaranteed) attempt they are **not consumed** (the server ignores the count). The panel gets a small 0-4 stepper in `Theme` style; the shown chance already comes from `Forge.chance`.
+- Files touched: `src/shared/Items/Forge.luau` (+spec), `src/server/Systems/Inventory/Forge.luau`, `src/server/Systems/Inventory/init.luau`, `src/client/Systems/Inventory/ForgePanel.luau` (lead OK'd the panel).
+- **Boss (until a real boss roster exists, #68):** the stationary `Boss` dummy rolls the normal enemy weather rates (material 20%, 1-2; gear 0.5%), not the boss rates above. The boss rows are added with #68.
+
+### WorldDirector change
+
+- The director **stops writing `Weather`**: the `weather` field of the `WorldEvents` defs and the `Weather` write in its state refresh are removed.
+- **Storm** keeps its enemies but is picked only while `workspace.Weather == "Storm"` and `WeatherPhase == "active"` with at least 90 s left. Its duration becomes `min(duration, WeatherEndsAt - now)`, so it ends with the weather. Everything else in the scheduling is unchanged. `WorldEvents` gets the field `needsWeather = "Storm"` on the Storm row and one pure helper `WorldEvents.allowed(def, weather, phase, secondsLeft)` with a spec.
+
+### Edge cases
+
+- Player joins mid-weather: reads the attributes and starts the fade at the right point.
+- Server shutdown mid-weather: nothing is saved, so nothing is lost.
+- A weather ends while enemies live: only kills during `active` roll; the phase is checked at the moment of death.
+- A dev trigger in the live game is ignored (PlaceId gate).
+
+### How a cheater would try it, and the answer
+
+- **Forcing or extending a weather to farm:** no remote exists. Only the server timer (or the dev attribute in dev places) changes the phase. A client writing its own `Weather` attribute changes nothing the server reads.
+- **Fake drops:** rolled on the server in the kill path with chances from the data table; the client sends nothing.
+- **Farming dummies or the dungeon for weather items:** `Dummy` and kinds outside `Weather.kinds` roll nothing; dungeon enemies (`RunId`) are skipped.
+- **Alt that lands one hit on every kill:** each contributor rolls independently, so alts only multiply their own rolls, the same limit normal loot has. Credit rules stay Combat's.
+- **Skipping the forge or upgrade cost:** the server checks and takes the material in the same all-or-nothing step as every other cost.
+- **Spamming the forge hook:** it rides the existing `Forge.Begin` rate limit and check.

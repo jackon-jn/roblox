@@ -12,6 +12,7 @@ local ForgePanel = require(script.ForgePanel)
 local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Theme)
+local Weather = require(ReplicatedStorage.Shared.Weather)
 
 local PANEL_MAX = Vector2.new(480, 420)
 
@@ -38,6 +39,12 @@ local function statText(itemId: string): string
 	end
 	table.sort(parts)
 	return table.concat(parts, ", ")
+end
+
+-- " +N weather" when reaching `target` also costs any-weather materials (the server takes them, most plentiful first).
+local function weatherCost(item: Items.Item, target: number): string
+	local n = (item.upgrade.anyWeather or 0) * math.max(0, target - 3)
+	return if n > 0 then ` +{n} weather` else ""
 end
 
 local function refresh()
@@ -95,11 +102,14 @@ local function refresh()
 		local target = level + 1
 		local label = if target > item.maxUpgrade
 			then "Max"
-			else `Forge +{target} ({math.floor(Forge.chance(target, 0, false) * 100)}%, {item.upgrade.gold * target}g)`
+			else `Forge +{target} ({math.floor(Forge.chance(target, 0, false, ForgePanel.weather) * 100)}%, {item.upgrade.gold * target}g{weatherCost(
+				item,
+				target
+			)})`
 		local upgrade = Theme.button(buttons, label, { Size = UDim2.new(0.5, -3, 1, 0) })
 		upgrade.Activated:Connect(function()
 			panel.Visible = false
-			Net.fireServer("Forge.Begin", item.id, ForgePanel.essence, ForgePanel.charm)
+			Net.fireServer("Forge.Begin", item.id, ForgePanel.essence, ForgePanel.charm, ForgePanel.weather)
 		end)
 	end
 end
@@ -144,12 +154,18 @@ local function build()
 	local options =
 		Theme.box(panel, { Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, Theme.size.row + 46) })
 	Theme.list(options, Enum.FillDirection.Horizontal)
-	local charm = Theme.button(options, "Charm: off", { Size = UDim2.new(0.5, -3, 1, 0) })
+	local weather = Theme.button(options, `Weather: {ForgePanel.weather}`, { Size = UDim2.new(1 / 3, -4, 1, 0) })
+	weather.Activated:Connect(function()
+		ForgePanel.weather = (ForgePanel.weather + 1) % (Weather.FORGE_MAX + 1)
+		weather.Text = `Weather: {ForgePanel.weather}`
+		refresh()
+	end)
+	local charm = Theme.button(options, "Charm: off", { Size = UDim2.new(1 / 3, -4, 1, 0) })
 	charm.Activated:Connect(function()
 		ForgePanel.charm = not ForgePanel.charm
 		charm.Text = if ForgePanel.charm then "Charm: on" else "Charm: off"
 	end)
-	local essence = Theme.button(options, "Essence: none", { Size = UDim2.new(0.5, -3, 1, 0) })
+	local essence = Theme.button(options, "Essence: none", { Size = UDim2.new(1 / 3, -4, 1, 0) })
 	essence.Activated:Connect(function()
 		ForgePanel.cycleEssence()
 		local item = if ForgePanel.essence then Items.byId[ForgePanel.essence] else nil

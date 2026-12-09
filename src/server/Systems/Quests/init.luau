@@ -131,8 +131,13 @@ local function accept(player: Player, questId: string)
 		return
 	end
 	if Rules.canAccept(quest, standing(player, s, quest)) then
-		activate(player, quest, s)
+		if not activate(player, quest, s) then
+			Net.fire("Combat.Notice", player, "This quest can't start right now. Try again soon.")
+		end
 		sync(player)
+	else
+		Net.fire("Combat.Notice", player, "You can't take this quest yet.")
+		sync(player) -- the list on screen was out of date
 	end
 end
 
