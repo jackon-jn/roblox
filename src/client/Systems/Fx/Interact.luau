@@ -95,6 +95,8 @@ function handlers.Chase(fx, color)
 	end
 	if mine(caster) then
 		hidePrompt()
+		Feel.speedLines(flight + 0.25, 0.9, color)
+		task.delay(flight, Feel.zoomKick, 8, 0.35) -- the grab punches in
 	end
 end
 
@@ -106,6 +108,10 @@ function handlers.Throw(fx, color)
 	end
 	Sfx.play("whoosh_heavy", targetRoot.Position, { pitch = 0.8 })
 	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, 1.6, 1)
+	if mine(fx.caster) or mine(fx.target) or Space.nearMe(targetRoot.Position, 30) then
+		Feel.shakeAlong(Vector3.new(0, -1, 0), 1.2) -- the throw slams the view down with it
+		Feel.tilt(if math.random() < 0.5 then -6 else 6, 0.45)
+	end
 	Moves.play(fx.target, MoveBook.reactions.launch, 0)
 	local lines = Pool.stream(Kits.shared.lines, Space.facing(targetRoot.Position, UP), color, 1.4, 40)
 	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(targetRoot.Position), WHITE, 1.2, 30)
@@ -296,6 +302,11 @@ function handlers.Slam(fx, color)
 	if Space.nearMe(at, 45) then
 		Feel.shake(if near then 1.5 else 0.7)
 		Feel.tint(color, 0.9)
+		Feel.zoomKick(if near then 10 else 5, 0.45)
+		Feel.vignette(Color3.new(0, 0, 0), 0.6, if near then 0.6 else 0.35)
+	end
+	if near then
+		Feel.tilt(if math.random() < 0.5 then -7 else 7, 0.5)
 	end
 	Sfx.play("bass_boom", at)
 	Sfx.play("shockwave", at)
