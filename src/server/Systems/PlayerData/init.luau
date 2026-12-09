@@ -8,7 +8,7 @@ local RunService = game:GetService("RunService")
 
 local ProfileStore = require(script.Parent.Parent.Packages.ProfileStore)
 
-local DEV_PLACE_IDS = { [90407164298886] = true, [81973621804992] = true, [0] = true }
+local DEV_PLACE_IDS = { [90407164298886] = true, [138182319051292] = true, [81973621804992] = true, [0] = true }
 local IS_SANDBOX = DEV_PLACE_IDS[game.PlaceId] == true or RunService:IsStudio()
 local STORE_NAME = if IS_SANDBOX then `PlayerData_Dev_{game.PlaceId}` else "PlayerData"
 
@@ -24,6 +24,7 @@ local TEMPLATE = {
 	},
 	Quests = { Active = {} :: { [string]: number }, Done = {} :: { [string]: number } },
 	Dungeon = { BestFloor = 0 },
+	Audio = { Master = 1, Music = 1, Effects = 1 },
 }
 
 export type Data = typeof(TEMPLATE)

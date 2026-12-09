@@ -5,6 +5,7 @@
 -- Sound can never break an effect: every entry point is pcall-wrapped, and a bad id is just silence.
 
 local ContentProvider = game:GetService("ContentProvider")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local SoundBank = require(script.Parent.SoundBank)
@@ -133,6 +134,7 @@ local function start(role: string, at: Target, looped: boolean, options: Options
 		unit = { attachment = Instance.new("Attachment"), sound = sound, serial = 0, endsAt = 0 }
 	end
 	local attachment, sound = unit.attachment, unit.sound
+	sound.SoundGroup = SoundService:FindFirstChild("Effects") :: SoundGroup? -- Audio's effects slider; nil if absent
 
 	-- A part carries the sound along; anything else is a fixed point; no target is 2D.
 	if typeof(at) == "Instance" and at:IsA("BasePart") then

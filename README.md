@@ -15,6 +15,7 @@ Code finds things on the map by **tag**, never by path, so the map can change wi
 |---|---|---|
 | `Test` | 119765752663302 | the real game: building together, Team Test, publishing |
 | `jackson dev` | 90407164298886 | Jackson's code (Rojo) |
+| `jackson dev 2` | 138182319051292 | Jackson's second code place, so two builders can playtest at once (Rojo) |
 | `omivie dev` | 81973621804992 | Omivie's code (Rojo) |
 
 ## Set up with Claude Code
