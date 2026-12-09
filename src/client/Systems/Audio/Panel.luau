@@ -12,19 +12,31 @@ local Panel = {}
 type Name = "master" | "music" | "sfx"
 local ROWS: { { any } } = { { "master", "Master" }, { "music", "Music" }, { "sfx", "Effects" } }
 
+local ROW = 48 -- slider row: a 44+ px touch area around a thin track
+
 local function slider(parent: Instance, name: Name, title: string, y: number)
 	Theme.label(parent, title, {
 		Position = UDim2.fromOffset(0, y),
-		Size = UDim2.fromOffset(70, Theme.size.row),
+		Size = UDim2.fromOffset(80, ROW),
+		FontFace = Theme.font.bold,
+		TextSize = Theme.type.body,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
-	local track = Theme.box(parent, {
-		Position = UDim2.fromOffset(76, y + 8),
-		Size = UDim2.new(1, -76, 0, Theme.size.row - 16),
+	-- `hit` is the whole row height and takes the input; `track` is the thin bar drawn inside it
+	local hit = Theme.box(parent, {
+		Position = UDim2.fromOffset(86, y),
+		Size = UDim2.new(1, -86, 0, ROW),
+	})
+	local track = Theme.box(hit, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.new(1, 0, 0, 12),
 		BackgroundColor3 = Theme.color.ink,
+		BackgroundTransparency = 0, -- Theme.box is transparent by default: a coloured bar must say so
 	})
 	Theme.corner(track)
-	local fill = Theme.box(track, { BackgroundColor3 = Theme.color.gold, BorderSizePixel = 0 })
+	Theme.stroke(track)
+	local fill = Theme.box(track, { BackgroundColor3 = Theme.color.gold, BackgroundTransparency = 0 })
 	Theme.corner(fill)
 
 	local function show()
@@ -34,7 +46,7 @@ local function slider(parent: Instance, name: Name, title: string, y: number)
 		Settings.set(name, (x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1))
 	end
 	local dragging = false
-	track.InputBegan:Connect(function(input)
+	hit.InputBegan:Connect(function(input)
 		if
 			input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch
@@ -70,19 +82,66 @@ local function slider(parent: Instance, name: Name, title: string, y: number)
 end
 
 function Panel.build()
+	-- a centred modal like the Quest Board: the scrim covers the whole screen (no insets), the window stays safe
+	local scrimGui = Theme.screen("AudioScrim", 5)
+	scrimGui.ScreenInsets = Enum.ScreenInsets.None
+	local scrim = Instance.new("TextButton")
+	scrim.Name = "Scrim"
+	scrim.Text = ""
+	scrim.AutoButtonColor = false
+	scrim.BackgroundColor3 = Color3.new(0, 0, 0)
+	scrim.BackgroundTransparency = 0.3
+	scrim.BorderSizePixel = 0
+	scrim.Size = UDim2.fromScale(1, 1)
+	scrim.Visible = false
+	scrim.Parent = scrimGui
+
 	local gui = Theme.screen("Audio", 6)
 	local panel = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, Dock.BOTTOM + Theme.size.gap), -- hangs under the dock
-		Size = UDim2.fromOffset(240, #ROWS * Theme.size.row + 16),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(320, 68 + #ROWS * ROW + 20),
 		Visible = false,
 	})
-	Theme.pad(panel, 8)
+	Theme.stroke(panel, Theme.color.gold, Theme.line.normal)
+	Theme.pad(panel, 10)
+	Theme.label(panel, "Sound", {
+		Size = UDim2.new(1, -52, 0, 40),
+		FontFace = Theme.font.title,
+		TextSize = Theme.type.title,
+		TextColor3 = Theme.color.gold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	local close = Theme.button(panel, "X", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(44, 44),
+		FontFace = Theme.font.bold,
+		TextSize = Theme.type.heading,
+	})
+	Theme.stroke(close)
+	Theme.box(panel, {
+		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = Theme.color.gold,
+		BackgroundTransparency = 0.4,
+	})
+	local rows = Theme.box(panel, { Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 1, -60) })
 	for i, row in ROWS do
-		slider(panel, row[1], row[2], (i - 1) * Theme.size.row)
+		slider(rows, row[1], row[2], (i - 1) * ROW)
 	end
+	local function setOpen(open: boolean)
+		panel.Visible = open
+		scrim.Visible = open
+	end
+	close.Activated:Connect(function()
+		setOpen(false)
+	end)
+	scrim.Activated:Connect(function()
+		setOpen(false)
+	end)
 	Dock.add("Sound", 3, function()
-		panel.Visible = not panel.Visible
+		setOpen(not panel.Visible)
 	end)
 end
 
