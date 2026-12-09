@@ -601,12 +601,29 @@ end
 
 -- the old square edge hill climbs 12 studs per 8 at the heartland edge (N side): outside the edge the ground may
 -- rise at most 5 per 8 from the edge height, so a walker meets no step above 8 at the seam
-local SEAM_RISE, SEAM_REACH = 5 / 8, 60
+local SEAM_RISE, SEAM_REACH, EDGE_BLEND = 5 / 8, 60, 40
+-- Built heartland edge heights (edge_heights.luau, sampled by ray): the heartland never matches T.height exactly at |768|.
+local EDGE = _G.MortalisEdge or require(game:GetService("ServerStorage").MortalisEdge)
+local function edgeHeight(x, z)
+	local side, s
+	if math.abs(z) >= math.abs(x) then
+		side, s = if z < 0 then EDGE.N else EDGE.S, x
+	else
+		side, s = if x < 0 then EDGE.W else EDGE.E, z
+	end
+	local f = (math.clamp(s, -768, 768) + 768) / EDGE.STEP
+	local i = math.floor(f)
+	local a, b = side[i + 1], side[math.min(i + 2, #side)]
+	return a + (b - a) * (f - i)
+end
 function R.height(x, z)
 	local h = rawHeight(x, z)
 	local e = math.max(math.abs(x), math.abs(z))
 	if e > 768 and e < 768 + SEAM_REACH + 120 then
-		local edge = T.height(math.clamp(x, -768, 768), math.clamp(z, -768, 768))
+		local edge = edgeHeight(x, z)
+		if e < 768 + EDGE_BLEND then
+			h = edge + (h - edge) * smooth(768, 768 + EDGE_BLEND, e)
+		end
 		local cap = edge + SEAM_RISE * (e - 768)
 		if h > cap then
 			-- release the cap over 120 studs past its reach so it does not leave a new cliff
