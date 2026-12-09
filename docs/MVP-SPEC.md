@@ -414,3 +414,13 @@ The map builder places the chapter 1 tags in `Test`. To test in a dev place, pla
   - A failed write keeps the buffered points.
   - The weekly cap lives in the player's own profile, so switching clans does not reset it, and joining late cannot collect tiers without 300 points of one's own.
 - **Clans, invites:** an invite expires after 60 s and needs both people in the same server, so there is no invite spam from outside.
+
+## Audio (issue #81, owner jackon-jn)
+
+Client system `Audio` plays area ambience, UI, combat and reward sounds with the Audio API (AudioPlayer, Wire, AudioFader). Its server half only saves the three volume sliders.
+
+- **Saved data:** `Audio = { Master, Music, Effects }`, each a number 0-1, default 1. Written only by the server `Audio` system.
+- **Replicated state (read-only):** player attributes `MasterVolume`, `MusicVolume`, `EffectsVolume`, set from the saved values when the profile loads and after every accepted save.
+- **Remote (client to server):** `Audio.SetVolumes(master, music, effects)`, sent only when a slider is released. Check: exactly 3 arguments, each a finite number in 0..1. Rate limit 2 per second per player. Bad calls are dropped.
+- **World tags read (client only):** `SafeZone` (town bed), `BanditCamp` (camp bed, 50 studs), `DungeonEntrance` (cave bed, 60 studs); anywhere else plays the fields bed.
+- **Cheater:** a client can only change its own three volumes. Nothing else is writable.
