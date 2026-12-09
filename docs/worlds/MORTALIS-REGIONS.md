@@ -137,3 +137,11 @@ Open: the Phase B measurements (terrain memory, frame time) below.
 ## Phase B (after review): grey-box blockout in `jackson dev 2`
 
 Macro terrain, roads, landmarks as grey blocks at true size. Evidence: top-down shot, 4 exit views from the plaza, 4 pass-reveal shots, sightline raycast table under the real haze, voxels, client memory and FPS at 2 spots, a fresh reviewer given the shots and the six principles. Nothing goes in `Test` until the blockout is accepted.
+
+### Measured so far (jackson dev 2, Edit mode, 2026-12-10)
+
+- Built: 36 heartland chunks (old builder) plus 220 region chunks; the region voxels written were 5,430,818, equal to the dry run. Studio total memory read 1714 MB (whole editor; the terrain share is not exposed to a script).
+- Plaza (eye y 38) to landmark rays in the editor, grey blocks excluded: Temple and Lighthouse clear; Crown and Sunspire end on their own slopes (6 and 35 studs short of the aim point), so the saddles are open.
+- Plaza shots toward the Crown show the Greyspine as haze silhouettes behind a heartland ridge.
+- Read from the heights: Shipwreck (-1650,-100) stands in 20 studs of shallows, SW mangrove village (-1000,1500) h 17.5 (at the waterline, fine for stilts), and the NE badlands arch was 367 studs up the Hollowhorn flank, so it moved to (1150,-1100).
+- Not measured yet: frame time and client memory (need a Play client), exit views and pass-reveal shots, fresh reviewer.

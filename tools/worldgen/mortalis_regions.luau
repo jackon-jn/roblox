@@ -92,7 +92,7 @@ R.BIOMES = {
 R.MAJOR = {
 	{ "Half-buried statue", 1900, -250, "D" },
 	{ "Shipwreck", -1650, -100, "C" },
-	{ "NE badlands arch", 1050, -1500, "D" },
+	{ "NE badlands arch", 1150, -1100, "D" }, -- was (1050,-1500): that is 367 studs up the Hollowhorn flank, h about 110 here
 	{ "SE savanna baobab grove", 1000, 1500, "J" },
 	{ "SW mangrove stilt village", -1000, 1500, "C" },
 	{ "NW fjord ice cave", -900, -1620, "P" },
