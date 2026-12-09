@@ -5,6 +5,7 @@
 -- hold is in progress. The rows stack mid-screen, clear of the Dock and the touch thumbstick and jump button. The
 -- server still decides what a trigger does; this only draws the prompt and forwards the press.
 
+local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
 local Theme = require(script.Parent.Parent.Theme)
@@ -104,6 +105,34 @@ function Prompts.start()
 	list.Padding = UDim.new(0, Theme.size.gap)
 	list.SortOrder = Enum.SortOrder.LayoutOrder
 	list.Parent = holder
+
+	-- the Story dialogue box takes the same spot: hide the rows while any child of the Story gui is up
+	task.spawn(function()
+		local story = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("Story")
+		local function refresh()
+			local up = false
+			for _, child in story:GetChildren() do
+				if child:IsA("GuiObject") and child.Visible then
+					up = true
+					break
+				end
+			end
+			holder.Visible = not up
+		end
+		local function watch(child: Instance)
+			if child:IsA("GuiObject") then
+				child:GetPropertyChangedSignal("Visible"):Connect(refresh)
+			end
+		end
+		for _, child in story:GetChildren() do
+			watch(child)
+		end
+		story.ChildAdded:Connect(function(child)
+			watch(child)
+			refresh()
+		end)
+		refresh()
+	end)
 
 	ProximityPromptService.PromptShown:Connect(show)
 	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
