@@ -32,6 +32,7 @@ local handlers: { [string]: Handler } = {}
 
 local worldParams = RaycastParams.new()
 worldParams.FilterType = Enum.RaycastFilterType.Exclude
+worldParams.RespectCanCollide = true -- invisible markers and effects are not walls
 
 local function worldOnly(ignore: { Instance })
 	local list: { Instance } = { Core.entityFolder, Core.enemyFolder }
@@ -292,7 +293,7 @@ handlers.Reaper = function(cast, character, root, aim, context)
 	local ahead = workspace:Raycast(targetRoot.Position, forward * (FAR_WALL + 1), worldParams)
 	local realWall = ahead ~= nil and ahead.Distance >= 6
 	local wallFar = if ahead and realWall
-		then ahead.Position - forward * 0.6
+		then ahead.Position + forward * 0.7 -- like a conjured wall's middle: the body is buried in its face
 		else targetRoot.Position + forward * FAR_WALL
 	local geo: Choreo.Geometry = {
 		caster = root.Position,
@@ -324,8 +325,8 @@ handlers.Reaper = function(cast, character, root, aim, context)
 		drive(target, Choreo.reaperVictim(geo), t0, R.ends, function()
 			local after = Core.root(target)
 			if after and after.Parent then
-				after.Anchored = false
-				after.AssemblyLinearVelocity = -forward * 25 + Vector3.new(0, 18, 0)
+				after.Anchored = false -- it slid down the wall onto its face: let it lie there
+				after.AssemblyLinearVelocity = Vector3.zero
 				local humanoid = Core.humanoid(target)
 				if humanoid then
 					humanoid:ChangeState(Enum.HumanoidStateType.FallingDown)
@@ -352,7 +353,7 @@ handlers.Reaper = function(cast, character, root, aim, context)
 		Hit.apply(cast, target, 0.12)
 	end)
 	for tick = 1, 4 do
-		beat(R.dragFrom + tick * (R.slam - R.dragFrom) / 5, function()
+		beat(R.dragFrom + tick * (R.brake - R.dragFrom) / 5, function()
 			Hit.apply(cast, target, 0.06)
 		end)
 	end

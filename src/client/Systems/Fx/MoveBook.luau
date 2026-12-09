@@ -552,7 +552,7 @@ MoveBook.recastBy = {
 }
 
 -- Wire Reaper (Shared.Abilities.Choreo.REAPER beats): crouch, feet planted on the wall, kick-off dive with the
--- cable arm out, the spinning slash pass, the hook yank, a low sprint dragging, the throw, the held end pose
+-- reaching arm out, the spinning slash pass, the collar grab, a low sprint dragging, the throw, the held end pose
 P.wallPlant = {
 	drop = 0.9,
 	root = { 25, 0, 0 },
@@ -622,7 +622,142 @@ local function spinAt(yaw: number): Pose
 	copy.root = { root[1], yaw, root[3] }
 	return copy
 end
-MoveBook.wireReaper = move({
+-- the drag and the hammer throw (research: references/drag-throw-research-2026-12-09.md)
+P.dragLoad = { -- turned away from the body, the right hand gripping its collar low behind, leaning into the stride
+	drop = 0.7,
+	root = { -32, 25, 0 },
+	waist = { -10, 20, 0 },
+	neck = { 20, -25, 0 },
+	rHand = { 0.6, -1.3, 1.1 },
+	lHand = { -0.9, -0.3, -1.4 },
+	lFoot = { -0.3, 0, -1.5 },
+	rFoot = { 0.3, 0.4, 1.3 },
+}
+P.strideA = { -- flat-out sprint, the right hand dragging the body by the collar, the free arm pumping
+	drop = 0.45,
+	root = { -34, 8, 0 },
+	waist = { -8, 10, 0 },
+	neck = { 22, -8, 0 },
+	rHand = { 0.6, -1.3, 1.1 },
+	lHand = { -0.7, -0.2, -1.6 },
+	lFoot = { -0.2, 0.6, -1.6 },
+	rFoot = { 0.3, 0.9, 1.5 },
+}
+P.strideB = {
+	drop = 0.45,
+	root = { -34, -6, 0 },
+	waist = { -8, -6, 0 },
+	neck = { 22, 6, 0 },
+	rHand = { 0.6, -1.3, 1.1 },
+	lHand = { -0.8, -0.6, 1.2 },
+	lFoot = { -0.2, 0.9, 1.5 },
+	rFoot = { 0.3, 0.6, -1.6 },
+}
+P.skid = { -- the brake: hips back over a planted heel, chest still over the knees, both hands on the collar
+	drop = 0.8,
+	root = { 6, 40, 0 },
+	waist = { -14, 25, 0 },
+	neck = { -10, -30, 0 },
+	rHand = { 0.6, 0.4, 1.6 },
+	lHand = { 0.2, 0.3, 1.5 },
+	lFoot = { -0.3, 0, -1.8 },
+	lToe = 30,
+	rFoot = { 0.4, 0, 1.2 },
+}
+P.hammerWind = { -- hips turned ahead of the shoulders, arms long, the body held at arm's length going round
+	drop = 0.7,
+	root = { 0, -80, -6 },
+	waist = { -5, -40, 0 },
+	neck = { 0, 50, 0 },
+	rHand = { 1.8, 0.2, 0.4 },
+	lHand = { 1.4, 0.1, 0.6 },
+	lFoot = { -0.6, 0, -1.0 },
+	rFoot = { 0.6, 0, 1.0 },
+}
+P.throwFollow = { -- the follow-through, held: the throwing arm across the body, the chest open
+	drop = 0.6,
+	root = { -15, 60, 5 },
+	waist = { -15, 35, 0 },
+	neck = { 5, -45, 0 },
+	rHand = { -1.3, 0.2, -1.2 },
+	lHand = { -1.0, -0.4, 1.2 },
+	lFoot = { -0.4, 0, -1.4 },
+	rFoot = { 0.5, 0.6, 1.5 },
+	rToe = -30,
+}
+-- the victim (lying on its back, its "up" is toward the head, its "back" toward the ground)
+P.yanked = { -- jerked off its feet: arms fly up over the head
+	root = { -10, 0, 0 },
+	waist = { -15, 0, 0 },
+	neck = { -30, 0, 0 },
+	rHand = { 0.4, 2.0, 0.4 },
+	lHand = { -0.4, 2.0, 0.4 },
+	lFoot = { -0.3, 0.6, -0.6 },
+	rFoot = { 0.3, 0.4, -0.8 },
+}
+P.dragLimp = { -- dragged limp: arms trailing over the head, legs apart and loose
+	waist = { -8, 0, 6 },
+	neck = { -25, 10, 0 },
+	rHand = { 0.6, 1.9, 0.5 },
+	lHand = { -0.3, 2.0, 0.2 },
+	lFoot = { -0.6, 0, 0.2 },
+	rFoot = { 0.5, 0.2, 0 },
+}
+P.dragBounce = { -- a bounce: the limbs fly off the ground
+	waist = { -15, 0, -6 },
+	neck = { -35, -10, 0 },
+	rHand = { 0.9, 1.6, -0.6 },
+	lHand = { -0.8, 1.7, -0.5 },
+	lFoot = { -0.7, 0.3, -0.8 },
+	rFoot = { 0.6, 0.5, -0.6 },
+}
+P.streaming = { -- swung round by the collar: stretched out, feet streaming outward
+	neck = { -20, 0, 0 },
+	rHand = { 0.4, 2.1, 0.2 },
+	lHand = { -0.4, 2.1, 0.2 },
+	lFoot = { -0.5, -0.4, 0.2 },
+	rFoot = { 0.5, -0.4, 0.2 },
+}
+P.wallStar = { -- buried in the wall: back flat to it, limbs splayed
+	drop = -0.2,
+	root = { 8, 0, 0 },
+	waist = { 10, 0, 0 },
+	neck = { 15, 0, 0 },
+	rHand = { 1.5, 0.9, 0.3 },
+	lHand = { -1.5, 0.9, 0.3 },
+	lFoot = { -0.8, 0.1, 0.2 },
+	rFoot = { 0.8, 0.1, 0.2 },
+}
+P.slump = { -- sliding down: knees buckle, head drops
+	drop = 1.2,
+	root = { 30, 0, 0 },
+	waist = { 30, 0, 0 },
+	neck = { 40, 0, 0 },
+	rHand = { 0.6, -1.3, -0.4 },
+	lHand = { -0.6, -1.3, -0.4 },
+	lFoot = { -0.3, 0, 0.4 },
+	rFoot = { 0.3, 0, 0.4 },
+}
+P.faceDown = { -- fallen on its face at the foot of the wall
+	waist = { -5, 0, 0 },
+	neck = { -30, 15, 0 },
+	rHand = { 0.9, 0.6, -0.3 },
+	lHand = { -0.9, 0.7, -0.3 },
+	lFoot = { -0.5, 0, 0 },
+	rFoot = { 0.4, 0, 0.1 },
+}
+-- Wire Reaper's keys are written at its first timing and stretched to its pace (Shared.Abilities.Choreo). Its
+-- hitstops (0.1 s on the grab, 0.17 s on the wall) pause a body's move clock while its path runs on: keys after each
+-- are pulled earlier by the pause, so poses stay on the path's beats.
+local REAPER_PACE = 1.3 -- Choreo.REAPER.pace
+local function afterStops(keys: { any }): { any }
+	for _, key in keys do
+		local at = key.s :: number
+		key.s = at * REAPER_PACE - (if at > 0.9 then 0.1 else 0) - (if at > 2.31 then 0.17 else 0)
+	end
+	return keys
+end
+MoveBook.wireReaper = move(afterStops({
 	{ s = 0, pose = P.ready },
 	{ s = 0.12, pose = P.dashCrouch, ease = "out" },
 	{ s = 0.28, pose = P.wallPlant, ease = "pop" },
@@ -633,23 +768,42 @@ MoveBook.wireReaper = move({
 	{ s = 0.69, pose = spinAt(-240), ease = "linear" },
 	{ s = 0.76, pose = spinAt(-355), ease = "linear" },
 	{ s = 0.84, pose = P.hookYank, ease = "whip" },
-	{ s = 0.92, pose = P.dragRun, ease = "out" },
-	{ s = 1.8, pose = P.dragRun, ease = "linear" },
-	{ s = 1.88, pose = P.wireThrow, ease = "whip" },
-	{ s = 2.0, pose = P.reaperEnd, ease = "pop" },
-	{ s = 2.45, pose = P.reaperEnd, ease = "linear" },
-	{ s = 2.75, pose = P.ready, ease = "inOut" },
-})
--- the target: stunned still, flung limp, dragged, smashed
-MoveBook.reaperVictim = move({
+	{ s = 0.92, pose = P.hookYank, ease = "linear" },
+	{ s = 1.02, pose = P.dragLoad, ease = "whip" },
+	{ s = 1.14, pose = P.strideA, ease = "out" },
+	{ s = 1.28, pose = P.strideB, ease = "inOut" },
+	{ s = 1.42, pose = P.strideA, ease = "inOut" },
+	{ s = 1.56, pose = P.strideB, ease = "inOut" },
+	{ s = 1.7, pose = P.strideA, ease = "inOut" },
+	{ s = 1.84, pose = P.skid, ease = "snap" },
+	{ s = 1.98, pose = P.skid, ease = "linear" },
+	{ s = 2.1, pose = P.hammerWind, ease = "out" },
+	{ s = 2.18, pose = P.wireThrow, ease = "whip" },
+	{ s = 2.26, pose = P.throwFollow, ease = "pop" },
+	{ s = 2.62, pose = P.throwFollow, ease = "linear" },
+	{ s = 2.78, pose = P.reaperEnd, ease = "inOut" },
+	{ s = 3.0, pose = P.ready, ease = "inOut" },
+}))
+-- the target: stunned through the slashes, yanked onto its back, dragged limp and bouncing, swung round, buried in
+-- the wall, then slumping down onto its face
+MoveBook.reaperVictim = move(afterStops({
 	{ s = 0, pose = P.flinch },
 	{ s = 0.6, pose = P.reel, ease = "whip" },
-	{ s = 0.84, pose = P.launched, ease = "whip" },
-	{ s = 1.85, pose = P.launched, ease = "linear" },
-	{ s = 1.9, pose = P.reel, ease = "whip" },
-	{ s = 2.6, pose = P.reel, ease = "linear" },
-	{ s = 2.9, pose = P.ready, ease = "inOut" },
-})
+	{ s = 0.92, pose = P.reel, ease = "linear" },
+	{ s = 1.0, pose = P.yanked, ease = "whip" },
+	{ s = 1.12, pose = P.dragLimp, ease = "out" },
+	{ s = 1.29, pose = P.dragBounce, ease = "out" },
+	{ s = 1.4, pose = P.dragLimp, ease = "inOut" },
+	{ s = 1.63, pose = P.dragBounce, ease = "out" },
+	{ s = 1.76, pose = P.dragLimp, ease = "inOut" },
+	{ s = 1.95, pose = P.streaming, ease = "out" },
+	{ s = 2.18, pose = P.streaming, ease = "linear" },
+	{ s = 2.24, pose = P.launched, ease = "whip" },
+	{ s = 2.3, pose = P.wallStar, ease = "snap" },
+	{ s = 2.62, pose = P.wallStar, ease = "linear" },
+	{ s = 2.74, pose = P.slump, ease = "out" },
+	{ s = 2.9, pose = P.faceDown, ease = "inOut" },
+}))
 
 -- summons -----------------------------------------------------------------------------------------------------------
 -- climbing out of the ground: one hand claws up, the other heaves, then it straightens and roars

@@ -1,10 +1,10 @@
 --!strict
 --[[
 	Wire Reaper on screen (Shared.Abilities.Choreo.REAPER beats). An iron wall tears up out of the ground behind
-	the caster; they plant their feet on it (it dents, sparks) and kick off; a steel cable snaps onto the target;
-	a spinning slash pass of three steel crescents; the hook yanks the target down; the drag carves a trench of
-	sparks and torn slabs; a second wall erupts ahead and the target is smashed through it (it shatters into
-	chunks) with an impact frame. The caster's camera follows the move (part of it, not a cutscene).
+	the caster; they plant their feet on it (it dents, sparks) and kick off into the target; a spinning slash pass
+	of three steel crescents; a hand on the collar yanks the target onto its back; the drag carves a trench of
+	sparks and torn slabs; a hammer swing hurls the body into a second wall, where it is buried (an impact frame)
+	until the wall shatters. The caster's camera follows the move (part of it, not a cutscene).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -175,63 +175,6 @@ local function rootOf(model: any): BasePart?
 	return if root and root:IsA("BasePart") then root else nil
 end
 
--- The steel cable: a taut grey line with a white-hot core, from the caster's right hand to the target.
-local function cable(caster: Model, target: Model, seconds: number)
-	local hand = caster:FindFirstChild("RightHand") or caster:FindFirstChild("Right Arm")
-	local body = target:FindFirstChild("UpperTorso") or rootOf(target)
-	if hand == nil or body == nil or not hand:IsA("BasePart") or not body:IsA("BasePart") then
-		return
-	end
-	local a0 = Instance.new("Attachment")
-	a0.Parent = hand
-	local a1 = Instance.new("Attachment")
-	a1.Parent = body
-	local beams = {}
-	type Strand = { color: Color3, width: number, alpha: number, light: number }
-	local strands: { Strand } = {
-		{ color = STEEL, width = 0.28, alpha = 0.1, light = 0.3 },
-		{ color = HOT, width = 0.09, alpha = 0, light = 1 },
-	}
-	for _, strand in strands do
-		local beam = Instance.new("Beam")
-		beam.Attachment0, beam.Attachment1 = a0, a1
-		beam.Color = ColorSequence.new(strand.color)
-		beam.Width0, beam.Width1 = strand.width, strand.width
-		beam.Transparency = NumberSequence.new(strand.alpha)
-		beam.LightEmission = strand.light
-		beam.FaceCamera = true
-		beam.Segments = 16
-		beam.CurveSize0, beam.CurveSize1 = 5, -4 -- thrown slack...
-		beam.Parent = hand
-		table.insert(beams, beam)
-	end
-	-- ...and whipped taut in a few frames as the hook bites
-	local started = os.clock()
-	local whip: RBXScriptConnection
-	whip = RunService.RenderStepped:Connect(function()
-		local t = math.clamp((os.clock() - started) / 0.1, 0, 1)
-		local slack = (1 - t) ^ 2
-		for _, beam in beams do
-			beam.CurveSize0, beam.CurveSize1 = 5 * slack, -4 * slack
-		end
-		if t >= 1 then
-			whip:Disconnect()
-		end
-	end)
-	Sfx.play("whoosh_light", (hand :: BasePart).Position, { pitch = 1.6 })
-	task.delay(0.06, function()
-		Sfx.play("hit_light", (body :: BasePart).Position, { pitch = 1.4 })
-		Pool.burst(Kits.shared.impact, CFrame.new((body :: BasePart).Position), HOT, 1.4, 1)
-	end)
-	task.delay(seconds, function()
-		for _, beam in beams do
-			beam:Destroy()
-		end
-		a0:Destroy()
-		a1:Destroy()
-	end)
-end
-
 Choreo.register("WireReaper", function(context)
 	local fx = context.fx
 	local caster: Model = fx.caster
@@ -261,23 +204,45 @@ Choreo.register("WireReaper", function(context)
 	local mineCaster = context.mine(caster)
 	local involved = mineCaster or context.mine(target)
 
-	-- the caster's camera: low front three-quarter on the wall, over the shoulder down the cable line, a side
+	-- the caster's camera: low front three-quarter on the wall, over the shoulder at the target, a side
 	-- follow into the spin, a ground-level tracking shot alongside the drag, a punch-in on the smash
 	local stand = UP * R.standY
 	local C = Vector3.new(geo.caster.X, geo.ground, geo.caster.Z) + stand
 	local Tg = Vector3.new(geo.target.X, geo.ground, geo.target.Z) + stand
 	local W1 = near.Position + stand
 	local W2 = far.Position + stand
+	local victimPath = Path.reaperVictim(geo)
+	local function V(t: number): Vector3
+		return Path.sample(victimPath, t).Position
+	end
+	local function Cc(t: number): Vector3
+		return Path.sample(casterPath, t).Position
+	end
+	local function Mid(t: number): Vector3
+		return (V(t) + Cc(t)) / 2
+	end
 	context.shot({
 		{ t = 0, eye = C - f * 9 + right * 3 + UP * 3, focus = C + UP, fov = 70 },
-		{ t = 0.22, eye = C + f * 8 + right * 7 + UP * 2, focus = C - f * 1.5 + UP * 3, fov = 66 },
-		{ t = R.kick, eye = W1 + f * 0.4 + right * 2.4 + UP * 5.5, focus = Tg + UP, fov = 58 },
+		{ t = 0.22 * R.pace, eye = C + f * 8 + right * 7 + UP * 2, focus = C - f * 1.5 + UP * 3, fov = 66 },
+		{ t = R.kick, eye = W1 + f * 2.2 + right * 3 + UP * 6, focus = Tg + UP, fov = 58 }, -- in front of the wall, not in it
 		{ t = R.spinFrom, eye = Tg - f * 7 + right * 6 + UP * 3, focus = Tg, fov = 66 },
 		{ t = R.spinTo, eye = Tg + f * 2 + right * 7.5 + UP * 2.5, focus = Tg, fov = 68 },
 		{ t = R.dragFrom, eye = Tg + f * 6 + right * 6.5 + UP * 1, focus = Tg + f * 2, fov = 80 },
-		{ t = R.slam - 0.1, eye = W2 - f * 4 + right * 7 + UP * 1.3, focus = W2 - f * 2.5, fov = 78 },
-		{ t = R.slam + 0.1, eye = W2 - f * 6 + right * 5 + UP * 2.2, focus = W2 + UP, fov = 56 },
-		{ t = R.ends, eye = W2 - f * 7 + right * 5 + UP * 3, focus = W2 - f * 2 + UP, fov = 62 },
+		-- a low tracking shot alongside the drag, both bodies in frame
+		{
+			t = 1.46 * R.pace,
+			eye = V(1.46 * R.pace) + right * 8 + f * 2 + UP * 1.2,
+			focus = Mid(1.46 * R.pace),
+			fov = 80,
+		},
+		-- the brake and the swing: pulled back and up to see the whole arc
+		{ t = R.brake, eye = Cc(R.brake) + right * 11 - f * 5 + UP * 4, focus = Cc(R.brake), fov = 72 },
+		{ t = R.release, eye = Cc(R.release) + right * 9 - f * 2 + UP * 3.5, focus = Cc(R.release) + f * 4, fov = 70 },
+		-- the body buried in the wall, then it gives
+		-- from beside and behind the caster's follow-through, never in front of the caster's face
+		{ t = R.slam, eye = Cc(R.slam) + right * 11 - f * 5 + UP * 3, focus = W2 - f + UP * 1.2, fov = 56 },
+		{ t = R.shatter, eye = Cc(R.slam) + right * 11.5 - f * 6 + UP * 3.5, focus = W2 - f + UP, fov = 58 },
+		{ t = R.ends, eye = Cc(R.slam) + right * 11 - f * 7 + UP * 4, focus = W2 - f * 2 + UP, fov = 62 },
 	}, R.ends + 0.25)
 
 	-- beat 1: the first wall tears out of the ground behind the caster
@@ -303,12 +268,6 @@ Choreo.register("WireReaper", function(context)
 		Pool.burst(Kits.shared.ring, CFrame.new(near.Position + UP * 5) * CFrame.Angles(math.pi / 2, 0, 0), STEEL, 6, 1)
 		if mineCaster then
 			Feel.speedLines(0.4, 1)
-		end
-	end)
-	-- beat 3: the cable
-	context.at(R.cable, function()
-		if typeof(target) == "Instance" and target:IsA("Model") then
-			cable(caster, target, R.slam + 0.08 - R.cable)
 		end
 	end)
 	-- beat 4: three steel crescents round the target, a freeze on each
@@ -360,9 +319,27 @@ Choreo.register("WireReaper", function(context)
 	context.at(R.hook, function()
 		Sfx.play("hit_heavy", Tg)
 		Pool.burst(Kits.shared.impact, CFrame.new(Tg), HOT, 2.6, 2)
+		local bodies = {}
+		for _, model in { caster, target } do
+			if typeof(model) == "Instance" and model:IsA("Model") then
+				table.insert(bodies, model)
+			end
+		end
+		Feel.hitstop(bodies, 0.1) -- the grab lands: both freeze for 6 frames
 		if involved then
 			Feel.zoomKick(9, 0.35)
 			Feel.tilt(-7, 0.4)
+			Feel.shakeAlong(f, 0.4)
+		end
+	end)
+	-- the yank: jerked off its feet onto its back
+	context.at(R.dragFrom + 0.08 * R.pace, function()
+		local body = rootOf(target)
+		if body then
+			local at = Space.ground(body.Position)
+			Sfx.play("ground_crack", at, { pitch = 1.3, volume = 0.7 })
+			Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), Color3.fromRGB(150, 135, 115), 2.2, 6)
+			Pool.burst(Kits.shared.lines, CFrame.lookAlong(at + UP * 0.4, f), SPARK, 1.4, 10)
 		end
 	end)
 	-- beat 6: the drag carves a trench: sparks off the body, torn slabs, cracks, a grinding roar
@@ -373,13 +350,13 @@ Choreo.register("WireReaper", function(context)
 			grind = Sfx.loop("fuse_hiss", body, { volume = 1.2, pitch = 0.7 })
 		end
 		if involved then
-			Feel.speedLines(R.slam - R.dragFrom, 0.9, SPARK)
+			Feel.speedLines(R.brake - R.dragFrom, 0.9, SPARK)
 		end
 		local trail = 0
 		local connection: RBXScriptConnection
 		connection = RunService.Heartbeat:Connect(function(dt)
 			local age = context.age()
-			if age >= R.slam or body == nil or body.Parent == nil then
+			if age >= R.brake or body == nil or body.Parent == nil then
 				connection:Disconnect()
 				return
 			end
@@ -410,38 +387,90 @@ Choreo.register("WireReaper", function(context)
 			erupt(made, 0.2)
 		end)
 	end
-	-- beat 8: the smash
-	context.at(R.slam, function()
+	-- beat 8: the brake and the hammer swing: a heel skid, a ring of sparks under the arc, a swirl round the body
+	context.at(R.brake, function()
 		if grind then
-			grind:stop(0.1)
+			grind:stop(0.15)
 		end
-		local at = W2
+		local hub = rootOf(caster)
+		if hub then
+			local at = Space.ground(hub.Position)
+			Sfx.play("whoosh_heavy", at, { pitch = 0.7 })
+			Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), Color3.fromRGB(150, 135, 115), 2, 5)
+			Pool.burst(Kits.shared.lines, CFrame.lookAlong(at + UP * 0.3, -f), SPARK, 1.2, 14)
+			Shapes.play("ring", {
+				cframe = CFrame.new(at + UP * 0.15),
+				base = true,
+				from = Vector3.new(6, 0.3, 6),
+				to = Vector3.new(17, 0.15, 17),
+				color = SPARK,
+				life = R.release - R.brake,
+				alpha = { 0.2, 0.5, 1 },
+				spin = 700,
+			})
+		end
+		if involved then
+			Feel.tilt(8, R.release - R.brake + 0.1)
+		end
+	end)
+	-- the release: the hand lets go, the body leaves flat toward the wall
+	context.at(R.release, function()
+		local body = rootOf(target)
+		if body then
+			Sfx.play("whoosh_heavy", body.Position, { pitch = 1.2 })
+			Sfx.play("dash_whoosh", body.Position)
+		end
+		if involved then
+			Feel.zoomKick(8, 0.2)
+			Feel.speedLines(R.slam - R.release + 0.1, 1, STEEL)
+		end
+	end)
+	-- beat 9: buried in the wall: an impact frame, a crater and cracks in the wall face, a long freeze
+	context.at(R.slam, function()
+		local at = W2 - f * 0.8 + UP * 1.2
 		Sfx.play("bass_boom", at)
-		Sfx.play("shockwave", at)
 		Sfx.play("hit_crit_sting", at)
-		task.delay(0.2, Sfx.play, "rock_debris", at)
-		if wallFar then
-			shatter(wallFar, f)
-		else
-			Pool.burst(Kits.shared.impact, CFrame.new(at), HOT, 4, 3)
-			Pool.flash(at, SPARK, 30)
-		end
-		local floor = Space.floor(at)
-		if floor then
-			Debris.crater(floor, 3.5, 12, 6)
-		end
-		if Space.nearMe(at, 50) then
-			local bodies = {}
-			if typeof(target) == "Instance" and target:IsA("Model") then
-				table.insert(bodies, target)
+		Sfx.play("ground_crack", at, { pitch = 0.8 })
+		local face: Space.Floor =
+			{ position = W2 - f * 0.75, normal = -f, color = STEEL, material = Enum.Material.Metal }
+		face.position = Vector3.new(face.position.X, geo.ground + R.standY + 1.2, face.position.Z)
+		Debris.mark(face, T.crack, 7, 4, SPARK, 0.1)
+		Debris.mark(face, T.scorch, 4.5, 4, nil, 0.25)
+		Pool.burst(Kits.shared.impact, CFrame.new(at), HOT, 4, 3)
+		Pool.burst(Kits.shared.lines, CFrame.lookAlong(at, -f), SPARK, 2, 20)
+		Pool.flash(at, SPARK, 30)
+		local bodies = {}
+		for _, model in { caster, target } do
+			if typeof(model) == "Instance" and model:IsA("Model") then
+				table.insert(bodies, model)
 			end
+		end
+		Feel.hitstop(bodies, 0.17) -- 10 frames
+		if Space.nearMe(at, 50) then
 			Feel.impactFrame(true, bodies)
-			Feel.shake(1.4)
+			Feel.shakeAlong(f, 1.2)
 			Feel.vignette(Color3.new(0, 0, 0), 0.6, 0.5)
 		end
 		if involved then
-			Feel.tilt(9, 0.5)
 			Feel.zoomKick(10, 0.4)
+		end
+	end)
+	-- beat 10: the wall gives way under it
+	context.at(R.shatter, function()
+		local at = W2
+		Sfx.play("shockwave", at)
+		task.delay(0.1, Sfx.play, "rock_debris", at)
+		if wallFar then
+			shatter(wallFar, f)
+		else
+			Pool.burst(Kits.shared.impact, CFrame.new(at), HOT, 3, 2)
+		end
+		local floor = Space.floor(at)
+		if floor then
+			Debris.crater(floor, 3, 10, 6)
+		end
+		if Space.nearMe(at, 50) then
+			Feel.shake(0.8)
 		end
 	end)
 end)

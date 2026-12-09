@@ -141,9 +141,9 @@ local LIST: { Mechanic } = {
 		"Burst",
 		0.35,
 		0.4,
-		"Dodge (Shift) as the windup ends and the cable misses; beyond 14 studs it cannot start",
-		"One press on an enemy: a conjured wall, a kick off it, a cable, a spinning slash, a drag into a second wall",
-		{ channel = 2.8 }
+		"Dodge (Shift) as the windup ends and the grab misses; beyond 14 studs it cannot start",
+		"One press on an enemy: a conjured wall, a kick off it, a spinning slash, a collar drag, a throw into a second wall",
+		{ channel = 3.8 }
 	),
 	m(
 		"TimeStop",
