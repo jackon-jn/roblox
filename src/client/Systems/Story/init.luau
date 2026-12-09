@@ -184,9 +184,9 @@ function Story.start()
 
 	-- the chapter card
 	local card = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 24), -- clears the objective banner
-		Size = UDim2.new(0, 360, 0.85, 0),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 82), -- under the objective banner (ends at y 74)
+		Size = UDim2.new(0, 360, 1, -92),
 		Visible = false,
 	})
 	local cardLimit = Instance.new("UISizeConstraint")
@@ -226,8 +226,15 @@ function Story.start()
 		card.Visible = false
 	end)
 
+	-- the dialogue panel reaches up over the banner column on short screens: show one at a time
+	local hasObjective = false
+	box:GetPropertyChangedSignal("Visible"):Connect(function()
+		objective.Visible = hasObjective and not box.Visible
+	end)
+
 	Net.onClient("Story.State", function(state: any)
 		if type(state) ~= "table" or type(state.text) ~= "string" then
+			hasObjective = false
 			objective.Visible = false
 			target = nil
 			return
@@ -237,7 +244,8 @@ function Story.start()
 			text = `{text} ({state.count}/{state.goal})`
 		end
 		objectiveText.Text = text
-		objective.Visible = true
+		hasObjective = true
+		objective.Visible = not box.Visible
 		target = if typeof(state.target) == "Vector3" then state.target else nil
 		if type(state.dialogue) == "table" then
 			pages = state.dialogue
@@ -267,6 +275,8 @@ function Story.start()
 				end)
 			end
 		end
+		-- no unlock rows (the last chapter): a short card instead of an empty box
+		card.Size = if #choices:GetChildren() > 1 then UDim2.new(0, 360, 1, -92) else UDim2.fromOffset(360, 170)
 		card.Visible = true
 		popScale.Scale = 1.25
 		TweenService
