@@ -97,15 +97,16 @@ function Inventory.count(player: Player, itemId: string): number
 	return if inv then inv.Items[itemId] or 0 else 0
 end
 
--- False for an unknown id, a bad count or a stack that would pass maxStack; nothing is added then.
+-- Adds up to maxStack; false for an unknown id, a bad count or when nothing fits.
 function Inventory.add(player: Player, itemId: string, count: number): boolean
 	local inv = saved(player)
 	local item = Items.byId[itemId]
 	if inv == nil or item == nil or count ~= count or count < 1 or count % 1 ~= 0 then
 		return false
 	end
-	local total = (inv.Items[itemId] or 0) + count
-	if total > item.maxStack then
+	local current = inv.Items[itemId] or 0
+	local total = math.min(current + count, item.maxStack)
+	if total == current then
 		return false
 	end
 	inv.Items[itemId] = total
@@ -240,11 +241,7 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 	for player, share in credit do
 		if share > 0 and player.Parent == Players then
 			for itemId, count in Inventory.rollLoot(kind) do
-				local item = Items.byId[itemId]
-				local room = item.maxStack - Inventory.count(player, itemId)
-				if room >= 1 then
-					Inventory.add(player, itemId, math.min(count, room))
-				end
+				Inventory.add(player, itemId, count)
 			end
 		end
 	end

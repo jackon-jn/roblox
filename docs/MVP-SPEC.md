@@ -139,7 +139,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 
 - `Progression.addXp(player, amount: number, source: string)`, `Progression.addGold(player, amount: number, source: string)`, `Progression.spendGold(player, amount: number, reason: string): boolean`. `spendGold` returns false when the player is short; gold never goes negative.
 - `Progression.level(player): number`, `Progression.spendSkillPoint(player): boolean` (for the skill tree).
-- `Inventory.add(player, itemId: string, count: number): boolean` (false for an unknown id or a full stack), `Inventory.remove(player, itemId, count): boolean` (false if short; takes nothing then), `Inventory.count(player, itemId): number`.
+- `Inventory.add(player, itemId: string, count: number): boolean` (adds up to the stack limit; false if nothing fits), `Inventory.remove(player, itemId, count): boolean` (false if short; takes nothing then), `Inventory.count(player, itemId): number`.
 - `Inventory.rollLoot(kind: string, luck: number?): { [string]: number }`: a pure roll on the loot table, with no side effects.
 - `Inventory.bonuses(player)`: the equipped gear's stats, upgrades included.
 - `Inventory.onEquipChanged(callback: (player) -> ())`: fires after an equip, an unequip, an upgrade of an equipped item, losing an equipped item, and once when the player's data loads. `Stats` subscribes to rebuild combat stats; `Inventory` never requires `Stats`.
