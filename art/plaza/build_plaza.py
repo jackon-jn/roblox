@@ -1,0 +1,326 @@
+"""World Gate plaza hero meshes (issue #89): WorldGate ring, Tavern, Stage. Units = studs (1 Blender unit = 1 stud).
+blender -b --python art/plaza/build_plaza.py -- <out_dir>
+Writes <out_dir>/<Asset>.glb and <Asset>.blend for each asset. One mesh per material, vertex-free base colours
+(colour is set in Studio after import), Z up in Blender, exporter converts to Y up."""
+import bpy, bmesh, math, os, sys, random, mathutils
+
+WEAR = ("Stone", "StoneDark", "StoneWorn", "Moss", "Plaster")
+
+OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "."
+os.makedirs(OUT, exist_ok=True)
+
+COL = {  # linear-ish display colours, only used for the preview and as the glTF base colour
+    "Stone": (0.42, 0.40, 0.36), "StoneDark": (0.24, 0.23, 0.22), "Rune": (0.25, 0.55, 0.9),
+    "Plaster": (0.80, 0.72, 0.58), "Timber": (0.30, 0.18, 0.09), "Roof": (0.45, 0.17, 0.10),
+    "StoneWorn": (0.55, 0.51, 0.44), "Moss": (0.27, 0.33, 0.19), "RoofDark": (0.30, 0.12, 0.08),
+    "Rift": (0.35, 0.65, 1.0), "Wood": (0.50, 0.34, 0.18), "Cloth": (0.55, 0.12, 0.14), "Iron": (0.18, 0.18, 0.2),
+}
+
+
+def mat(name):
+    m = bpy.data.materials.get(name)
+    if not m:
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        b = m.node_tree.nodes["Principled BSDF"]
+        b.inputs["Base Color"].default_value = (*COL[name], 1)
+        b.inputs["Roughness"].default_value = 0.9
+        if name in ("Rune", "Rift"):
+            b.inputs["Emission Color"].default_value = (*COL[name], 1)
+            b.inputs["Emission Strength"].default_value = 0.7 if name == "Rift" else 1.5
+    return m
+
+
+class Asset:
+    def __init__(self, name):
+        self.name, self.bms = name, {}
+
+    def bm(self, m):
+        if m not in self.bms:
+            self.bms[m] = bmesh.new()
+        return self.bms[m]
+
+    def box(self, m, c, s, rz=0.0, taper=1.0, rx=0.0, ry=0.0):
+        """Box centred c, size s, rotated rx, ry, rz (radians, applied X then Y then Z); taper scales the top face in x/y."""
+        b = self.bm(m)
+        r = bmesh.ops.create_cube(b, size=1.0)
+        vs = r["verts"]
+        for v in vs:
+            if v.co.z > 0:
+                v.co.x *= taper
+                v.co.y *= taper
+        bmesh.ops.scale(b, vec=s, verts=vs)
+        rot = mathutils.Matrix.Rotation(rz, 3, "Z") @ mathutils.Matrix.Rotation(ry, 3, "Y") @ mathutils.Matrix.Rotation(rx, 3, "X")
+        bmesh.ops.rotate(b, cent=(0, 0, 0), matrix=rot, verts=vs)
+        bmesh.ops.translate(b, vec=c, verts=vs)
+
+    def cyl(self, m, c, r, h, seg=12, r2=None):
+        b = self.bm(m)
+        res = bmesh.ops.create_cone(b, cap_ends=True, segments=seg, radius1=r, radius2=r if r2 is None else r2, depth=h)
+        bmesh.ops.translate(b, vec=c, verts=res["verts"])
+
+    def prism(self, m, x0, x1, y0, y1, z0, zr, over=0.0):
+        """Gable roof along X: eaves at z0 spanning y0..y1, ridge at z0+zr, overhanging by `over`."""
+        b = self.bm(m)
+        ym = (y0 + y1) / 2
+        y0, y1, x0, x1 = y0 - over, y1 + over, x0 - over, x1 + over
+        p = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, ym, z0 + zr), (x1, ym, z0 + zr)]
+        v = [b.verts.new(q) for q in p]
+        for f in ((0, 1, 5, 4), (2, 3, 4, 5), (0, 3, 2, 1)):
+            b.faces.new([v[i] for i in f])
+        for f in ((0, 4, 3), (1, 2, 5)):
+            b.faces.new([v[i] for i in f])
+
+    def finish(self):
+        for o in list(bpy.data.objects):
+            bpy.data.objects.remove(o)
+        coll = bpy.data.collections.get("Export") or bpy.data.collections.new("Export")
+        if coll.name not in bpy.context.scene.collection.children:
+            bpy.context.scene.collection.children.link(coll)
+        objs = []
+        wr = random.Random(sum(map(ord, self.name)))
+        for m, b in self.bms.items():
+            bmesh.ops.remove_doubles(b, verts=b.verts, dist=0.001)
+            if m in WEAR:  # worn look: chamfered edges, then chipped and uneven corners
+                es = [e for e in b.edges if e.calc_length() > 0.8 and len(e.link_faces) == 2]
+                bmesh.ops.bevel(b, geom=es, offset=0.22, offset_type="OFFSET", segments=1, affect="EDGES")
+            if m in WEAR or m in ("Timber", "Wood", "Roof", "RoofDark"):
+                for v in b.verts:
+                    k = wr.random()
+                    amt = wr.uniform(0.25, 0.6) if (k < 0.05 and m in WEAR) else 0.06
+                    v.co += mathutils.Vector((wr.uniform(-1, 1), wr.uniform(-1, 1), wr.uniform(-1, 1))) * amt
+            for v in b.verts:
+                v.co.z = max(v.co.z, 0.0)  # jitter must not sink below the ground plane
+            bmesh.ops.recalc_face_normals(b, faces=b.faces)
+            me = bpy.data.meshes.new(f"{self.name}_{m}")
+            b.to_mesh(me)
+            b.free()
+            me.materials.append(mat(m))
+            for p in me.polygons:
+                p.use_smooth = False
+            o = bpy.data.objects.new(f"{self.name}_{m}", me)
+            coll.objects.link(o)
+            objs.append(o)
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        glb = os.path.join(OUT, self.name + ".glb")
+        bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_format="GLB", export_apply=True,
+                                  export_yup=True, export_materials="EXPORT", export_cameras=False, export_lights=False)
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, self.name + ".blend"))
+        print("WROTE", glb, sum(len(o.data.polygons) for o in objs), "faces")
+
+
+def shingle_roof(a, x0, x1, y0, y1, z0, zr, over=1.2, rows=9):
+    """Gable roof along X with a solid core, plus overlapping shingle rows (two alternating colours) and a ridge cap."""
+    a.prism("Timber", x0 + 0.3, x1 - 0.3, y0 + 0.2, y1 - 0.2, z0, zr - 0.35)
+    half = (y1 - y0) / 2 + over
+    th = math.atan2(zr, (y1 - y0) / 2)
+    slope = half / math.cos(th)
+    ym = (y0 + y1) / 2
+    for s in (-1, 1):
+        for k in range(rows):
+            along = slope * (k + 0.5) / rows
+            row = slope / rows * 1.45
+            y = ym + s * (half - along * math.cos(th))
+            z = z0 - over * math.tan(th) + along * math.sin(th)
+            nrm = 0.22 + 0.1 * (k % 2)
+            c = (0, y + s * math.sin(th) * nrm, z + math.cos(th) * nrm)
+            a.box("Roof" if (k + (s > 0)) % 3 else "RoofDark", (((x0 + x1) / 2) + c[0], c[1], c[2]),
+                  (x1 - x0 + 2 * over - 0.15 * (k % 3), row, 0.5), rx=-s * th)
+    a.box("RoofDark", ((x0 + x1) / 2, ym, z0 + zr + 0.25), (x1 - x0 + 2 * over + 0.4, 1.4, 0.8), rx=0)
+
+
+def rotated(a, m, c, s, ang, rnd, taper=None):
+    """Stone block for the ring: x radial, y depth, z tangential, wedge-shaped (wider outside), rotated by ang about Y."""
+    b = a.bm(m)
+    vs = bmesh.ops.create_cube(b, size=1.0)["verts"]
+    for v in vs:
+        v.co.z *= 1.1 if v.co.x > 0 else 0.88
+    bmesh.ops.scale(b, vec=s, verts=vs)
+    bmesh.ops.rotate(b, cent=(0, 0, 0), matrix=mathutils.Matrix.Rotation(-ang, 3, "Y"), verts=vs)
+    bmesh.ops.translate(b, vec=c, verts=vs)
+    return vs
+
+
+def gate():
+    a = Asset("WorldGate")
+    R_out, R_in, depth, cz = 18.0, 11.5, 6.0, 21.0  # ring in the X-Z plane, facing +-Y
+    rnd = random.Random(7)
+    mid = (R_out + R_in) / 2
+    key = 0.12  # half-angle of the keystone, radians
+    w = [rnd.uniform(0.6, 1.5) for _ in range(18)]
+    span = math.tau - 2 * key
+    ang = math.pi / 2 + key
+    broken = (4, 12)
+    for i, wi in enumerate(w):
+        da = span * wi / sum(w)
+        am = ang + da / 2
+        ang += da
+        wid = R_out - R_in + rnd.uniform(-0.6, 0.5)
+        arc = da * mid * 0.95
+        d = depth + rnd.uniform(-0.6, 0.7)
+        m = ("Stone", "StoneWorn", "StoneDark", "Stone", "Moss")[(i * 3 + i // 4) % 5] if i % 7 else "StoneDark"
+        radial = mid + (rnd.uniform(-0.3, 0.3) if i not in broken else (0.9 if i == 4 else -1.0))
+        if i in broken:  # cracked and chipped: shorter, offset block
+            wid *= 0.72
+        rotated(a, m, (radial * math.cos(am), rnd.uniform(-0.3, 0.3), cz + radial * math.sin(am)), (wid, d, arc), am, rnd)
+        if i % 3 == 0 and i not in broken:  # carved rune plate on both faces
+            for sgn in (-1, 1):
+                rotated(a, "Rune", (mid * math.cos(am), sgn * (d / 2 + 0.05), cz + mid * math.sin(am)), (wid * 0.4, 0.3, arc * 0.5), am, rnd)
+    # keystone: tall wedge, clearly larger than its neighbours, with a rune diamond
+    a.box("StoneDark", (0, 0, cz + R_out - 0.8), (5.0, depth + 1.8, 6.4), taper=1.0)
+    a.box("StoneWorn", (0, 0, cz + R_out + 2.6), (6.4, depth + 2.4, 1.2))
+    for sgn in (-1, 1):
+        a.box("Rune", (0, sgn * (depth / 2 + 1.2), cz + R_out - 0.6), (1.6, 0.35, 2.6))
+    # inner-face rune band, 24 glowing marks round the opening
+    for i in range(16):
+        t = i / 16 * math.tau
+        r = R_in - 0.15
+        rotated(a, "Rune", (r * math.cos(t), 0, cz + r * math.sin(t)), (0.35, 1.6, 2.0), t, rnd)
+    # rubble from the broken stones
+    for k in range(4):
+        t = rnd.uniform(0, math.tau)
+        rr = rnd.uniform(12, 20)
+        sz = rnd.uniform(0.9, 2.2)
+        a.box(rnd.choice(["Stone", "StoneWorn", "StoneDark"]), (rr * math.cos(t) * 0.9, rr * math.sin(t) * 0.55, 2.7 + sz / 2 - 0.2),
+              (sz * 1.3, sz, sz), rz=rnd.uniform(0, 3), rx=rnd.uniform(-0.3, 0.3))
+    # plinths flanking the ring, then a three-tier dais with worn steps front and back
+    for sx in (-1, 1):
+        a.box("Stone", (sx * 14.5, 0, 2.0), (9, 9, 4.0), taper=0.9)
+        a.box("StoneDark", (sx * 14.5, 0, 4.5), (7, 7, 1.0))
+    a.box("Stone", (0, 0, 2.6), (11, 8, 4.0), taper=0.88)  # foot the ring sits in
+    a.cyl("StoneDark", (0, 0, 0.45), 27, 0.9, seg=24)
+    a.cyl("StoneWorn", (0, 0, 1.35), 24, 0.9, seg=24)
+    a.cyl("Stone", (0, 0, 2.25), 21, 0.9, seg=24)
+    for sgn in (-1, 1):
+        for i, (yy, top) in enumerate(((7.2, 3.1), (6.0, 3.5), (4.8, 3.9))):
+            a.box("StoneWorn" if i % 2 else "Stone", (rnd.uniform(-0.3, 0.3), sgn * yy, top / 2 + 0.6), (10 - i, 1.15, top - 1.2 + 0.0))
+    # the rift surface: a separate mesh so the game can animate / recolour it
+    b = a.bm("Rift")
+    cone = bmesh.ops.create_cone(b, cap_ends=True, segments=36, radius1=R_in - 0.4, radius2=R_in - 0.4, depth=0.3)
+    bmesh.ops.rotate(b, cent=(0, 0, 0), matrix=mathutils.Matrix.Rotation(math.pi / 2, 3, "X"), verts=cone["verts"])
+    bmesh.ops.translate(b, vec=(0, 0, cz), verts=cone["verts"])
+    a.finish()
+
+
+def window(a, x, y, z, w, h, front=-1.0, shutters=True):
+    """Recessed-looking window on the wall plane at y; front = -1 for the -Y face. Frame stands proud, glass sits flush."""
+    f = front
+    a.box("StoneDark", (x, y + f * 0.05, z), (w, 0.3, h))  # glass
+    a.box("Timber", (x, y + f * 0.45, z + h / 2 + 0.2), (w + 1.4, 0.9, 0.5))  # lintel
+    a.box("Stone", (x, y + f * 0.6, z - h / 2 - 0.25), (w + 1.6, 1.2, 0.5))  # sill
+    for sx in (-1, 1):
+        a.box("Timber", (x + sx * (w / 2 + 0.2), y + f * 0.4, z), (0.4, 0.8, h + 0.4))
+    a.box("Timber", (x, y + f * 0.35, z), (0.25, 0.6, h))  # mullion
+    a.box("Timber", (x, y + f * 0.35, z), (w, 0.6, 0.25))  # transom
+    if shutters:
+        for sx in (-1, 1):
+            a.box("Wood", (x + sx * (w / 2 + 1.1), y + f * 0.25, z), (0.9, 0.35, h - 0.3), rz=sx * 0.04)
+
+
+def tavern():
+    a = Asset("Tavern")
+    rnd = random.Random(11)
+    W, D, H1, H2 = 30.0, 18.0, 9.0, 8.0  # x, y footprint; storey heights. Front (door) faces -Y.
+    yf, yb = -D / 2, D / 2
+    z1, z2 = 2.4, 2.4 + H1
+    a.box("Stone", (0, 0, 1.2), (W + 1.6, D + 1.6, 2.4))  # stone base
+    for x in range(-14, 15, 4):  # irregular base courses
+        a.box("StoneWorn", (x + rnd.uniform(-0.5, 0.5), yf - 1.0, 0.6), (3.4, 0.7, 1.1))
+    a.box("Moss", (-6, yf - 0.9, 2.45), (7, 1.4, 0.15))
+    a.box("Plaster", (0, 0, z1 + H1 / 2), (W, D, H1))
+    a.box("StoneWorn", (0, yf - 0.1, z1 + 1.0), (W + 0.3, 0.4, 2.0))  # splashback skirt
+    a.box("Plaster", (-1.5, 0, z2 + H2 / 2), (W - 5, D - 1, H2))  # upper floor, set in; jettied front below
+    a.box("Timber", (-1.5, yf - 0.2, z2 + 0.45), (W - 4.5, 1.6, 0.9))  # jetty beam, front proud 0.4
+    for i in range(6):  # jetty joist ends
+        a.box("Timber", (-12 + i * 4.4, yf - 1.2, z2 - 0.3), (0.5, 1.4, 0.6))
+    for x in range(-14, 16, 5):  # ground-floor posts, proud 0.6
+        a.box("Timber", (x, yf - 0.3, z1 + H1 / 2), (0.8, 0.9, H1))
+        a.box("Timber", (x, yb + 0.3, z1 + H1 / 2), (0.8, 0.9, H1))
+    a.box("Timber", (0, yf - 0.5, z1 + 3.6), (W, 1.1, 0.7))  # mid rail, proud of the posts
+    a.box("Timber", (0, yf - 0.5, z2 - 0.4), (W, 1.1, 0.6))  # sill rail
+    for x in range(-13, 12, 5):  # upper studs and diagonal braces
+        a.box("Timber", (x, yf + 0.9, z2 + H2 / 2 + 0.5), (0.7, 0.8, H2 - 0.6))
+        a.box("Timber", (x + 2.5, yf + 0.7, z2 + H2 / 2 + 0.5), (0.5, 0.6, 7.0), ry=0.55)
+    a.box("Timber", (-1.5, yf + 0.7, z2 + H2 - 0.4), (W - 5, 1.0, 0.7))
+    # roof: upper block gets the steep shingled gable; a low slab roof caps the lower storey ends
+    shingle_roof(a, -1.5 - (W - 5) / 2, -1.5 + (W - 5) / 2, yf + 0.5, yb - 0.5, z2 + H2, 8.0, over=1.8)
+    a.box("RoofDark", (0, 0, z2 + 0.15), (W + 1.8, D + 1.8, 0.5))
+    # chimney with a flared cap and pots
+    a.box("Stone", (8.5, 3.0, z2 + H2 + 7.0), (3.2, 3.2, 14.0))
+    a.box("StoneWorn", (8.5, 3.0, z2 + H2 + 14.2), (4.2, 4.2, 0.8))
+    for dx in (-0.8, 0.8):
+        a.cyl("Stone", (8.5 + dx, 3.0, z2 + H2 + 15.2), 0.5, 1.4, seg=8)
+    # door: stone surround, planked leaf set in, iron bands, step
+    for sx in (-1, 1):
+        a.box("Stone", (sx * 2.8, yf - 0.55, z1 + 3.4), (1.0, 1.3, 6.8))
+    a.box("StoneDark", (0, yf - 0.55, z1 + 7.0), (7.6, 1.3, 1.2))
+    for i in range(5):
+        a.box("Wood", (-1.6 + i * 0.8, yf + 0.1 - (i % 2) * 0.06, z1 + 3.0), (0.78, 0.4, 6.0))
+    for zz in (1.4, 4.4):
+        a.box("Iron", (0, yf - 0.25, z1 + zz), (4.0, 0.15, 0.4))
+    a.box("StoneWorn", (0, yf - 1.8, z1 + 0.2), (7.0, 2.2, 0.6))
+    for x in (-10.0, -5.0, 5.5, 10.0):
+        window(a, x, yf, z1 + 4.9, 2.8, 3.0)
+    for x in (-10, -4, 2, 8):
+        window(a, x - 1.5, yf + 0.5, z2 + 4.3, 2.6, 3.0, shutters=False)
+    for x in (-6, 6):  # back-wall windows
+        window(a, x, yb, z1 + 4.9, 2.6, 3.0, front=1.0, shutters=False)
+    # hanging sign on an iron bracket with a brace and chains
+    a.box("Iron", (-9.0, yf - 2.2, z2 - 1.2), (0.35, 4.4, 0.35))
+    a.box("Iron", (-9.0, yf - 1.3, z2 - 2.6), (0.3, 3.4, 0.3), rx=0.75)
+    for dy in (-1.0, -3.4):
+        a.box("Iron", (-9.0, yf + dy - 0.4, z2 - 2.2), (0.15, 0.15, 1.9))
+    a.box("Timber", (-9.0, yf - 2.9, z2 - 3.9), (0.7, 3.8, 2.7))
+    a.box("Wood", (-9.0, yf - 2.9, z2 - 3.9), (0.9, 3.2, 2.1))
+    a.box("Cloth", (-9.0, yf - 2.9, z2 - 3.9), (1.0, 1.6, 1.0))
+    for sx in (-1, 1):  # barrels by the door
+        a.cyl("Wood", (sx * 6.0, yf - 2.6, z1 + 1.6), 1.4, 3.2, seg=10, r2=1.15)
+        a.cyl("Iron", (sx * 6.0, yf - 2.6, z1 + 1.6), 1.5, 0.25, seg=10)
+    a.box("Wood", (11.5, yf - 1.8, z1 + 0.9), (2.0, 1.8, 1.8), rz=0.25)  # crate
+    a.finish()
+
+
+def stage():
+    a = Asset("Stage")
+    rnd = random.Random(5)
+    W, D, H = 26.0, 14.0, 3.0  # facing -Y (towards the audience / gate)
+    a.box("Stone", (0, 0, H / 2 - 0.3), (W, D, H - 0.6))  # plinth
+    a.box("StoneWorn", (0, 0, 0.5), (W + 0.8, D + 0.8, 1.0))
+    a.box("Timber", (0, -D / 2 - 0.05, H - 0.1), (W + 0.4, 0.8, 0.5))  # front edge trim, proud
+    for i in range(11):  # floor planks, varied
+        a.box("Wood" if i % 3 else "Timber", (0, -D / 2 + 0.7 + i * 1.18, H + 0.15 + (i % 2) * 0.04), (W - 1.0, 1.1, 0.3 + (i % 2) * 0.05))
+    for i in range(3):  # worn front steps
+        h = 2.2 - i * 0.7
+        a.box("StoneWorn" if i % 2 else "Stone", (rnd.uniform(-0.3, 0.3), -D / 2 - 0.9 - i * 1.5, h / 2), (8.0 - i * 0.6, 1.4, h))
+    a.box("Plaster", (0, D / 2 - 0.9, H + 5.5), (W - 4, 1.6, 11))  # back wall
+    a.box("Timber", (0, D / 2 - 1.0, H + 11.4), (W - 2, 2.4, 1.2))
+    a.box("StoneDark", (0, D / 2 - 1.95, H + 4.2), (7.0, 0.5, 8.4))  # backdrop arch panel
+    a.box("StoneDark", (0, D / 2 - 1.95, H + 8.6), (5.0, 0.5, 1.2))
+    a.box("Rune", (0, D / 2 - 2.3, H + 5.6), (1.2, 0.2, 3.0))
+    for x in (-8, -4, 4, 8):  # wall studs, proud
+        a.box("Timber", (x, D / 2 - 1.9, H + 5.0), (0.6, 0.5, 9.4))
+    for sx in (-1, 1):
+        for yy in (-D / 2 + 1.5, D / 2 - 1.5):
+            px = sx * (W / 2 - 1.5)
+            a.cyl("Timber", (px, yy, H + 6.0), 0.75, 12.0, seg=8)
+            a.box("StoneWorn", (px, yy, H + 0.5), (2.0, 2.0, 1.0))  # base
+            a.box("Timber", (px, yy, H + 12.3), (1.9, 1.9, 0.6))  # capital
+    a.box("Timber", (0, -D / 2 + 1.5, H + 12.2), (W - 1, 0.9, 0.9))
+    for sx in (-1, 1):  # brace brackets
+        a.box("Timber", (sx * (W / 2 - 3.5), -D / 2 + 1.5, H + 11.0), (0.5, 0.5, 3.4), ry=sx * 0.8)
+    shingle_roof(a, -W / 2, W / 2, -D / 2, D / 2, H + 12.6, 3.4, over=1.4, rows=6)
+    for sx in (-1, 1):  # banners with hems
+        a.box("Cloth", (sx * (W / 2 - 4.0), -D / 2 + 1.0, H + 8.3), (2.2, 0.2, 6.0))
+        a.box("Timber", (sx * (W / 2 - 4.0), -D / 2 + 1.0, H + 11.4), (2.8, 0.3, 0.3))
+        a.box("Iron", (sx * (W / 2 - 4.0), -D / 2 + 1.0, H + 5.2), (2.4, 0.3, 0.3))
+    a.box("Wood", (W / 2 - 3.0, -D / 2 + 3.5, H + 0.9), (1.8, 1.8, 1.5), rz=0.3)  # props: crate and barrel
+    a.cyl("Wood", (-W / 2 + 3.0, -D / 2 + 3.5, H + 1.0), 1.1, 2.0, seg=10, r2=0.95)
+    a.finish()
+
+
+gate()
+tavern()
+stage()
