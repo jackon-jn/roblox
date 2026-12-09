@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Combat = require(script.Parent.Combat)
 local Deps = require(script.Deps)
+local LiveConfig = require(script.Parent.LiveConfig)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Plan = require(ReplicatedStorage.Shared.Dungeon.Plan)
 
@@ -227,6 +228,7 @@ local function enter(player: Player)
 	local root = Core.root(character)
 	if
 		runs[player]
+		or not LiveConfig.flag("Dungeon.enabled")
 		or root == nil
 		or not Core.alive(character)
 		or Core.inCombat(player)

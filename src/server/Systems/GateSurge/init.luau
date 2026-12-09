@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Enemies = require(script.Parent.Enemies)
 local Inventory = require(script.Parent.Inventory)
+local LiveConfig = require(script.Parent.LiveConfig)
 local Progression = require(script.Parent.Progression)
 local Rules = require(ReplicatedStorage.Shared.GateSurge.Rules)
 local Waves = require(ReplicatedStorage.Shared.GateSurge.Waves)
@@ -42,7 +43,8 @@ local function now(): number
 end
 
 local function gap(): number
-	return Waves.intervalMin + math.random() * (Waves.intervalMax - Waves.intervalMin)
+	local base = Waves.intervalMin + math.random() * (Waves.intervalMax - Waves.intervalMin)
+	return base * LiveConfig.number("GateSurge.intervalMult")
 end
 
 local function setState(state: string, wave: number, endsAt: number)
@@ -125,8 +127,10 @@ local function finish(won: boolean)
 		setDamaged(false)
 		setState("idle", 0, 0)
 		local material = Waves.material
+		local rewardMult = LiveConfig.number("GateSurge.rewardMult")
 		for player, pay in Rules.payouts(current.contribution) do
 			if player.Parent == Players then
+				pay = { xp = math.floor(pay.xp * rewardMult), gold = math.floor(pay.gold * rewardMult) }
 				local items: { [string]: number }? = nil
 				if math.random() < material.chance then
 					items = { [material.item] = math.random(material.min, material.max) }
@@ -153,7 +157,7 @@ local function spawnWave(current: Surge)
 	end
 	local inRing = #playersInRing(0)
 	local mult = Rules.healthMult(wave, inRing)
-	for index = 1, Rules.count(wave, inRing) do
+	for index = 1, Rules.count(wave, inRing, LiveConfig.number("GateSurge.enemyCountMult")) do
 		local marker = spawns[(index - 1) % #spawns + 1] :: BasePart
 		local at = marker.CFrame
 		local model =
@@ -183,7 +187,7 @@ local function nextWave(current: Surge)
 end
 
 local function begin()
-	if gate == nil or #CollectionService:GetTagged("RiftSpawn") == 0 then
+	if gate == nil or #CollectionService:GetTagged("RiftSpawn") == 0 or not LiveConfig.flag("GateSurge.enabled") then
 		nextAt = now() + 60
 		return
 	end
