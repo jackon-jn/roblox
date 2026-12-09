@@ -15,6 +15,7 @@ local Ambience = {}
 
 local UPDATE_SECONDS = 0.25
 local BIOME_FADE_SECONDS = 6 -- out then in = about 12 s, about 190 studs at WalkSpeed 16 (150-250 stud blends, #90)
+local SAFE_RADIUS = 240
 local FIREFLY_RATE = 26 -- particles per second at full dusk
 local FIREFLY_BOX = Vector3.new(110, 12, 110)
 
@@ -115,6 +116,19 @@ local function biomeAt(pos: Vector3): string
 	return "Heartland"
 end
 
+-- 1 inside a SafeZone part's radius (default 240 studs, as Audio and WorldDirector use), else 0.
+local function safeAt(pos: Vector3): number
+	for _, zone in CollectionService:GetTagged("SafeZone") do
+		if zone:IsA("BasePart") then
+			local radius = zone:GetAttribute("Radius")
+			if (zone.Position - pos).Magnitude <= (if type(radius) == "number" then radius else SAFE_RADIUS) then
+				return 1
+			end
+		end
+	end
+	return 0
+end
+
 function Ambience.start()
 	if Lighting:GetAttribute("AmbienceProfile") ~= "Mortalis" then
 		return
@@ -122,12 +136,15 @@ function Ambience.start()
 	local box, emitter = makeFireflies()
 	local player = Players.LocalPlayer
 	local shown, alpha = "Heartland", 0 -- the biome being faded in or out
+	local safe = 1 -- eased toward 1 inside a safe area and 0 outside it
 	while true do
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		local target = shown
 		if root and root:IsA("BasePart") then
 			box.CFrame = CFrame.new(root.Position + Vector3.new(0, 4, 0))
 			target = biomeAt(root.Position)
+			local goal = safeAt(root.Position)
+			safe += math.clamp(goal - safe, -UPDATE_SECONDS / BIOME_FADE_SECONDS, UPDATE_SECONDS / BIOME_FADE_SECONDS)
 			player:SetAttribute("Biome", target) -- client-only; lets a playtest read what was resolved
 		end
 		-- fade the old biome out, then the new one in, so the day cycle never jumps
@@ -141,7 +158,7 @@ function Ambience.start()
 			end
 		end
 		local now = workspace:GetServerTimeNow()
-		local v = Palette.blend(Palette.at(Palette.phase(now)), shown, alpha)
+		local v = Palette.zone(Palette.blend(Palette.at(Palette.phase(now)), shown, alpha), safe)
 		-- weather rides on top of the day and the biome; the server only publishes its type, phase and end time
 		local endsAt = workspace:GetAttribute("WeatherEndsAt")
 		local strength = Weather.strength(
