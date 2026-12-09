@@ -790,48 +790,19 @@ signatures["Fire.FlameSweep"] = {
 	Hit = fireHit,
 }
 
--- Cinder Rain: the caster thrusts both hands at the sky; meteors whistle down one after another onto the circle
--- they steer (Interact Rain), each a solid ball of fire that bursts in a small blast and scorches the ground.
+-- Cinder Rain, "Skybrand": the flare, the burning ring in the sky, the meteors with their shadows and the last
+-- large one are drawn by Fx/Showpieces/Skybrand from the server's Choreo events. Here: only the gather in the
+-- windup (heat drawn into the fist that will punch the sky) and the hit on a body.
 signatures["Fire.CinderRain"] = {
 	Cast = function(fx, _color, _kit, _big)
 		local caster: Model = fx.caster
-		local head = caster:FindFirstChild("Head")
-		if head and head:IsA("BasePart") then
-			local windup = math.clamp(fx.windup, 0.15, 1)
-			task.delay(windup, function()
-				Sfx.play("fire_whoosh", head.Position)
-				Pool.burst(PILLAR_FLAME, CFrame.new(head.Position + UP * 2), ORANGE, 0.6, Quality.count(8))
-				Pool.flash(head.Position + UP * 6, ORANGE, 20)
-			end)
+		local hand = Space.hand(caster, false)
+		if hand then
+			Sfx.play("fire_ignite", hand, { volume = 0.7, pitch = 1.2 })
+			Pool.burst(EMBER, CFrame.new(hand), YELLOW, 1, Quality.count(10))
+			Pool.burst(LICK, CFrame.new(hand), ORANGE, 0.5, Quality.count(4))
 		end
 		return nil
-	end,
-	Bolt = function(fx, _color, _kit, _big)
-		Sfx.play("fireball_launch", fx.origin, { pitch = 0.7, volume = 0.45 })
-		return nil
-	end,
-	bolt = {
-		trailWidth = 0.6,
-		core = FLAME_BALL,
-		orb = SMOKE_TRAIL,
-		head = HOT,
-		ball = true,
-		impact = function() end, -- the server's Blast draws the landing
-	},
-	Blast = function(fx, _color, _kit, _big)
-		local at = Space.ground(fx.position)
-		Sfx.play("fire_explosion_small", at, { volume = 0.8 })
-		explode(at + UP * 0.5, fx.radius / 2.5, nil)
-		Pool.burst(SHOCK, CFrame.new(at), YELLOW, fx.radius * 1.6, 1)
-		local floor = Space.floor(fx.position)
-		if floor then
-			Debris.mark(floor, T.scorch, fx.radius * 2, 5, nil, 0.15)
-			if Quality.extras() then
-				Debris.fling(floor, 3, 30, 0.3)
-			end
-		end
-		rumble(at, 0.3, 30)
-		return true
 	end,
 	Hit = fireHit,
 }
