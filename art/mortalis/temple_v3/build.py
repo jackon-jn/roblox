@@ -239,15 +239,15 @@ for i in range(4):
                            plane_no=(random.uniform(-.5, .5), random.uniform(-.5, .5), 1), clear_outer=True)  # the chipped flat
     protos.append(sv)
 placed = []
-while len(placed) < 11:
+while len(placed) < 17:
     a = random.uniform(0, 6.28)
     r = random.uniform(19, 28)
     if abs(math.sin(a)) > 0.8 and math.cos(a) < 0:  # keep the stair axis (-Y) clear
         continue
     placed.append((a, r))
 for n, (a, r) in enumerate(placed):
-    big = n < 6
-    sz = random.uniform(1.8, 3.0) if big else random.uniform(0.7, 1.3)
+    big = n < 5
+    sz = random.uniform(1.3, 2.1) if big else random.uniform(0.45, 0.95)
     z = 0.0 if r > 21.5 else 1.0
     m = bpy.data.meshes.new("p")
     protos[n % 4].to_mesh(m)
@@ -269,16 +269,20 @@ for sv in protos:
 
 # moss caps: flat lumpy patches on the ledge and slab tops, mostly the upper tiers and the north side
 for ti, (w, z0, z1) in enumerate(TIERS):
-    w_in = TIERS[ti + 1][0] / 2 if ti + 1 < len(TIERS) else 7.7
     for k in range(3 - ti):
-        x, y = on_ring((w + 1.6) / 2 - 0.2, w_in + 0.6, 0.0)
-        blob((x, y, z1 + 0.05), (random.uniform(5, 8), random.uniform(3.5, 5.5), 0.5), random.uniform(0, 6.28), 0.2, 1.0)
+        half_ = (w + 1.6) / 2
+        x, y = on_ring(half_ - 0.2, half_ - 2.8, 0.0)  # along the lip, where water would sit
+        size = (random.uniform(7, 11), random.uniform(4.5, 7), 0.5)
+        blob((x, y, z1 + 0.05), size, random.uniform(0, 6.28), 0.2, 1.0)
+        n_ = math.hypot(x, y)  # a satellite patch toward the centre breaks the hard edge
+        blob((x - x / n_ * size[0] * 0.6 + random.uniform(-1, 1), y - y / n_ * size[1] * 0.6 + random.uniform(-1, 1), z1 + 0.05),
+             (random.uniform(1.4, 2.4), random.uniform(1.2, 2.0), 0.4), random.uniform(0, 6.28), 0.25, 1.0)
 for k in range(2):  # shrine slab and roof
     blob((random.uniform(-6, 6), random.uniform(-6, 6), top + 0.8), (random.uniform(3.5, 5), random.uniform(3, 4), 0.45), random.uniform(0, 6.28), 0.2, 1.0)
 for k in range(3):
     blob((random.uniform(-6, 6), random.uniform(-6, 6), top + 7.0), (random.uniform(2, 4), random.uniform(2, 3), 0.4), random.uniform(0, 6.28), 0.2, 1.0)
-for k in range(4):  # base of the walls and the plinth edge, north side
-    blob((random.uniform(-15, 15), random.uniform(10, 20), 1.0), (random.uniform(2.5, 4), random.uniform(1.5, 2.5), 0.5), random.uniform(0, 6.28), 0.2, 1.0)
+for k in range(6):  # base of the walls and the plinth edge, north side
+    blob((random.uniform(-15, 15), random.uniform(10, 20), 1.0), (random.uniform(3.5, 5.5), random.uniform(2, 3.2), 0.5), random.uniform(0, 6.28), 0.2, 1.0)
 
 # vines: hang over the cornice lip and down the wall, north and sides only
 for ti, (w, z0, z1) in enumerate(TIERS):
@@ -289,7 +293,7 @@ for ti, (w, z0, z1) in enumerate(TIERS):
         top_p = {"N": (u, half, z1), "E": (half, u, z1), "W": (-half, u, z1)}[side]
         nrm = {"N": (0, 1, 0), "E": (1, 0, 0), "W": (-1, 0, 0)}[side]
         ln = random.uniform(3.5, 5.0 - ti * 0.6)
-        wob = random.uniform(-.25, .25)
+        wob = 0.0  # no sideways offset: a vine stays in one vertical plane (the old wobble made a floating "T")
         # over the cornice lip, then tucked against the recessed wall (0.8 behind the lip)
         pts = [(top_p[0] - nrm[0] * .1, top_p[1] - nrm[1] * .1, top_p[2] + .05),
                (top_p[0] + nrm[0] * .3 + wob, top_p[1] + nrm[1] * .3 + wob, top_p[2] - 0.5),
@@ -309,10 +313,14 @@ for k in range(7):
     def pt(off, z, wob=0.0):
         return (ax * (u + wob) + d[0] * off, ay * (u + wob) + d[1] * off, z)
 
-    # down the first wall (face at 18), across the plinth top (z 1, edge at 21), onto the ground
-    p = [pt(18.0, 4.3 + random.uniform(0, 0.4)), pt(18.35, 2.8, w_ * .4), pt(19.1, 1.3, w_ * .8), pt(21.4, 0.9, w_), pt(23.6, 0.2, w_ * 1.3)]
-    for i_, (a_, b_) in enumerate(zip(p, p[1:])):
-        limb(a_, b_, 0.55 - i_ * 0.1, 0.55 - (i_ + 1) * 0.1, 0.5, 5)
+    # curved root: buried in the first wall (face at 18) near its top, hugs the wall, flares over the plinth (top z 1, edge 21) and sinks into the ground
+    ctrl = [pt(17.7, 4.8 + random.uniform(0, 0.4)), pt(18.25, 3.6, w_ * .3), pt(18.5, 2.2, w_ * .6), pt(19.5, 1.15, w_ * .9),
+            pt(21.6, 0.95, w_ * 1.2), pt(23.8, 0.1, w_ * 1.5)]
+    p = [V(c) for c in ctrl]
+    pts_ = p  # 5 limbs per root; tri budget is tight, so no extra samples
+    for i_, (a_, b_) in enumerate(zip(pts_, pts_[1:])):  # thin at the top, thick where it meets the ground
+        k0, k1 = i_ / (len(pts_) - 1), (i_ + 1) / (len(pts_) - 1)
+        limb(a_, b_, 0.22 + 0.5 * k0, 0.22 + 0.5 * k1, 0.5, 5)
 vm = bpy.data.meshes.new("veg")
 vbm.to_mesh(vm)
 vbm.free()
@@ -415,28 +423,31 @@ block = math_("ADD", math_("FLOOR", math_("DIVIDE", math_("ADD", X, Y), 3.2)), c
 tone = math_("FRACT", math_("MULTIPLY", math_("SINE", math_("MULTIPLY", block, 12.9898)), 43.7585))
 GREY = lambda v: (v, v, v, 1)  # noqa: E731
 stone = ramp(math_("ADD", noise(1.6, 7), math_("MULTIPLY", tone, 0.35)),
-             [(0.25, (0.11, 0.105, 0.095, 1)), (0.55, (0.19, 0.18, 0.16, 1)), (0.8, (0.29, 0.27, 0.24, 1))])
-# each tier a step lighter than the one below, so the tiers separate
+             [(0.25, (0.07, 0.066, 0.058, 1)), (0.55, (0.115, 0.108, 0.095, 1)), (0.8, (0.17, 0.16, 0.14, 1))])
+# each tier a clear step lighter than the one below (lowest darkest), so the tiers separate
 tiernum = math_("ADD", math_("GREATER_THAN", Z, 5.9), math_("GREATER_THAN", Z, 10.9))
-stone = mix(1.0, stone, ramp(math_("MULTIPLY", tiernum, 0.5), [(0.0, GREY(0.78)), (0.5, GREY(0.92)), (1.0, GREY(1.05))]), "MULTIPLY")
+stone = mix(1.0, stone, ramp(math_("MULTIPLY", tiernum, 0.5), [(0.0, GREY(0.55)), (0.5, GREY(0.8)), (1.0, GREY(1.1))]), "MULTIPLY")
+# undersides (roof slab, cornices) are in shadow: much darker
+down = math_("MAXIMUM", math_("MULTIPLY", nsep.outputs["Z"], -1.0), 0.0)
+stone = mix(math_("MULTIPLY", down, 0.7), stone, (0.02, 0.02, 0.017, 1))
 stone = mix(math_("MULTIPLY", seam, 0.8), stone, (0.04, 0.04, 0.035, 1))
 # top faces catch the sun: lighter
-stone = mix(math_("MULTIPLY", up, 0.35), stone, (0.36, 0.34, 0.30, 1))
+stone = mix(math_("MULTIPLY", up, 0.35), stone, (0.2, 0.19, 0.165, 1))
 # edge wear: the bevel faces are the only ones not axis-aligned
 axisness = math_("MAXIMUM", math_("MAXIMUM", math_("ABSOLUTE", nsep.outputs["X"]), math_("ABSOLUTE", nsep.outputs["Y"])), math_("ABSOLUTE", nsep.outputs["Z"]))
 edge = math_("MULTIPLY", math_("SUBTRACT", 0.93, axisness), 12.0, True)
-stone = mix(math_("MULTIPLY", edge, 0.8), stone, (0.45, 0.43, 0.38, 1))
+stone = mix(math_("MULTIPLY", edge, 0.8), stone, (0.27, 0.255, 0.225, 1))
 # vegetation tagged in geometry: veg 1 = moss/vine green, 0.5 = root brown
 veg = node("ShaderNodeAttribute", attribute_name="veg").outputs["Fac"]
 moss = ramp(noise(5.0, 3), [(0.2, (0.045, 0.07, 0.025, 1)), (0.8, (0.095, 0.13, 0.045, 1))])
-root = ramp(noise(7.0, 3), [(0.2, (0.06, 0.04, 0.025, 1)), (0.8, (0.13, 0.095, 0.055, 1))])
+root = ramp(noise(7.0, 3), [(0.2, (0.035, 0.03, 0.018, 1)), (0.8, (0.08, 0.065, 0.035, 1))])
 col = mix(math_("GREATER_THAN", veg, 0.25), stone, root)
 col = mix(math_("GREATER_THAN", veg, 0.75), col, moss)
 # a little procedural moss stays in the cracks (the real moss is geometry)
 mossf = math_("ADD", noise(1.1, 5), math_("ADD", math_("MULTIPLY", seam, 0.25), math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", Z, 0.04)), 0.1)))
 col = mix(math_("MULTIPLY", ramp(math_("SUBTRACT", mossf, 0.45), [(0.28, (0, 0, 0, 1)), (0.42, (1, 1, 1, 1))]), 0.6), col, moss)
-grime = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", Z, 0.17)), 0.35, True)
-col = mix(grime, col, (0.10, 0.09, 0.07, 1))
+grime = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", Z, 0.12)), 0.6, True)  # green-brown stain, heaviest at the base
+col = mix(grime, col, (0.04, 0.05, 0.025, 1))
 # baked ambient occlusion: crevices, tier joints, under the cornices
 ao = node("ShaderNodeAmbientOcclusion", samples=24)
 ao.inputs["Distance"].default_value = 2.2
