@@ -96,16 +96,71 @@ local function banner(parent, pos, w, h)
 	)
 end
 
-local function sign(parent, cf, text)
-	local b = part(parent, "SignBoard", Vector3.new(7, 1.6, 0.4), cf, "oak", OAK)
+-- icon = "quest" | "forge" | "dungeon"; iconLeft puts the icon at the left end of the board (else the right end)
+local function sign(parent, cf, text, icon, iconLeft)
+	local b = part(parent, "SignBoard", Vector3.new(12.6, 2.9, 0.5), cf, "oak", OAK)
+	local ix = iconLeft and -5.2 or 5.2
 	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
 		local gui = Instance.new("SurfaceGui")
-		gui.Face, gui.CanvasSize, gui.LightInfluence = face, Vector2.new(280, 64), 0.4
+		gui.Face, gui.CanvasSize, gui.LightInfluence = face, Vector2.new(504, 116), 0.15
 		gui.Parent = b
 		local t = Instance.new("TextLabel")
-		t.Size, t.BackgroundTransparency, t.Text = UDim2.fromScale(1, 1), 1, text
-		t.Font, t.TextColor3, t.TextScaled = Enum.Font.Fondamento, Color3.fromRGB(240, 220, 170), true
+		t.Size, t.BackgroundTransparency, t.Text = UDim2.fromScale(0.78, 1), 1, text
+		t.Position = UDim2.fromScale(iconLeft and 0.22 or 0, 0)
+		t.Font, t.TextColor3, t.TextScaled = Enum.Font.Fondamento, Color3.fromRGB(246, 240, 218), true
+		t.TextStrokeColor3, t.TextStrokeTransparency = Color3.fromRGB(30, 20, 12), 0.35
 		t.Parent = gui
+	end
+	for _, s in { 1, -1 } do
+		local function at(x, y, z)
+			return b.CFrame * CFrame.new(ix + x, y, s * (0.3 + z))
+		end
+		if icon == "quest" then
+			part(
+				parent,
+				"IconScroll",
+				Vector3.new(1.9, 2.1, 0.12),
+				at(0, 0, 0),
+				Enum.Material.Fabric,
+				Color3.fromRGB(232, 216, 172)
+			)
+			part(parent, "IconSeal", Vector3.new(0.55, 0.55, 0.1), at(0, -0.5, 0.1), Enum.Material.Fabric, RED)
+		elseif icon == "forge" then
+			part(
+				parent,
+				"IconAnvil",
+				Vector3.new(2.2, 0.7, 0.2),
+				at(0, 0.45, 0),
+				Enum.Material.Metal,
+				Color3.fromRGB(150, 150, 156)
+			)
+			part(
+				parent,
+				"IconAnvilBase",
+				Vector3.new(1.1, 0.9, 0.2),
+				at(0, -0.35, 0),
+				Enum.Material.Metal,
+				Color3.fromRGB(110, 110, 116)
+			)
+			part(
+				parent,
+				"IconSpark",
+				Vector3.new(0.45, 0.45, 0.1),
+				at(0.5, 1.0, 0.05),
+				Enum.Material.Neon,
+				Color3.fromRGB(255, 150, 60)
+			)
+		else
+			part(parent, "IconFrame", Vector3.new(2.0, 2.3, 0.12), at(0, 0, 0), "stone", LIME)
+			part(
+				parent,
+				"IconDoor",
+				Vector3.new(1.1, 1.8, 0.12),
+				at(0, -0.15, 0.08),
+				Enum.Material.Slate,
+				Color3.fromRGB(28, 24, 28)
+			)
+		end
 	end
 end
 
@@ -228,13 +283,14 @@ local function signpost(parent, x, z)
 	local m = Instance.new("Model")
 	m.Name = "Signpost"
 	m.Parent = parent
-	part(m, "Post", Vector3.new(0.9, 13, 0.9), CFrame.new(x, y + 6.5, z), "oak", OAK)
-	part(m, "Finial", Vector3.new(1.6, 0.6, 1.6), CFrame.new(x, y + 13.2, z), "stone", LIME)
+	part(m, "Post", Vector3.new(1.3, 21, 1.3), CFrame.new(x, y + 10.5, z), "oak", OAK)
+	part(m, "Finial", Vector3.new(2.4, 0.8, 2.4), CFrame.new(x, y + 21.2, z), "stone", LIME)
+	lantern(m, Vector3.new(x, y + 22.8, z)) -- the sign is lit from above
 	-- arrows point from the spawn square: quests east, forge west, dungeon south-west through the gate
-	sign(m, CFrame.new(x + 3, y + 11.4, z + 1) * CFrame.Angles(0, 0, 0), "Quests  >")
-	sign(m, CFrame.new(x - 3, y + 9.2, z + 1) * CFrame.Angles(0, 0, 0), "<  Forge")
-	sign(m, CFrame.new(x, y + 7, z + 1) * CFrame.Angles(0, math.rad(8), 0), "Dungeon  v")
-	part(m, "Footing", Vector3.new(3, 0.7, 3), CFrame.new(x, y + 0.35, z), "cobble", DARKSTONE)
+	sign(m, CFrame.new(x + 6.6, y + 18, z + 1.2), "Quests  >", "quest", true)
+	sign(m, CFrame.new(x - 6.6, y + 14.4, z + 1.2), "<  Forge", "forge", false)
+	sign(m, CFrame.new(x, y + 10.8, z + 1.2) * CFrame.Angles(0, math.rad(8), 0), "Dungeon  v", "dungeon", true)
+	part(m, "Footing", Vector3.new(4.4, 0.9, 4.4), CFrame.new(x, y + 0.45, z), "cobble", DARKSTONE)
 	return m
 end
 
@@ -393,7 +449,7 @@ function M.road(parent)
 	local lanterns = Instance.new("Model")
 	lanterns.Name = "RoadLanterns"
 	lanterns.Parent = parent
-	for _, z in { 574, 600 } do
+	for _, z in { 600, 626 } do -- none in front of the spawn camera (#82 item 2)
 		for _, x in { -66, -54 } do
 			local y, side = gy(x, z), x < -60 and 1 or -1
 			part(lanterns, "Post", Vector3.new(0.5, 9, 0.5), CFrame.new(x, y + 4.5, z), "oak", WOODC)
@@ -505,6 +561,54 @@ function M.walls()
 	return n
 end
 
+-- Issue #82 item 2: rebuilds every Town "Lamp" with a lantern frame (cage, cap, base, glass, light), post heights
+-- 8.4 to 9.6 and a bracket arm on alternate lamps. The lamp 6 studs in front of the spawn camera moves to (-30, 596),
+-- behind the spawn. Props placed by mortalis_props.luau lamp(); its commons position is updated to match.
+function M.lamps()
+	local old = {}
+	for _, m in root.Town:GetDescendants() do
+		if m:IsA("Model") and m.Name == "Lamp" then
+			table.insert(old, m)
+		end
+	end
+	for i, m in old do
+		local c = m:GetPivot().Position
+		local pos = Vector3.new(c.X, gy(c.X, c.Z), c.Z)
+		if (c - Vector3.new(-46, c.Y, 586)).Magnitude < 3 then
+			pos = Vector3.new(-30, gy(-30, 596), 596)
+		end
+		local nm = Instance.new("Model")
+		nm.Name = "Lamp"
+		local h = 8.4 + (i * 7 % 5) * 0.3
+		part(nm, "Plinth", Vector3.new(1.4, 0.6, 1.4), CFrame.new(pos + Vector3.new(0, 0.3, 0)), "stone", DARKSTONE)
+		part(
+			nm,
+			"Post",
+			Vector3.new(0.5, h, 0.5),
+			CFrame.new(pos + Vector3.new(0, h / 2, 0)),
+			Enum.Material.Metal,
+			IRON,
+			true
+		)
+		local lx = 0
+		if i % 2 == 0 then
+			lx = 1.3
+			part(
+				nm,
+				"Arm",
+				Vector3.new(1.4, 0.3, 0.3),
+				CFrame.new(pos + Vector3.new(0.65, h - 0.2, 0)),
+				Enum.Material.Metal,
+				IRON
+			)
+		end
+		lantern(nm, pos + Vector3.new(lx, h + 0.9, 0))
+		nm.Parent = m.Parent
+		m:Destroy()
+	end
+	return #old
+end
+
 -- Look pass, step 6: stepped dark-slate roofs (plain boxes, no collision) on the two south gate towers (4 layers)
 -- and the two wall towers at z 529 (3 layers), so tower silhouettes differ.
 function M.roofs()
@@ -568,6 +672,31 @@ function M.run()
 	)
 	disc.Shape = Enum.PartType.Cylinder
 	disc.CanQuery = false
+	-- #82 item 3: the paving fades out: a dirt ring under the rim and mud/grass patches over it, so no hard circle
+	local ring = part(
+		folder,
+		"PlazaDirt",
+		Vector3.new(0.2, 68, 68),
+		CFrame.new(-60, gy(-60, 570) + 0.12, 570) * CFrame.Angles(0, 0, math.rad(90)),
+		Enum.Material.Ground,
+		Color3.fromRGB(122, 98, 70)
+	)
+	ring.Shape = Enum.PartType.Cylinder
+	local rng = Random.new(82)
+	for _ = 1, 26 do
+		local a, r, d = rng:NextNumber(0, math.pi * 2), rng:NextNumber(25, 33), rng:NextNumber(4, 11)
+		local px, pz = -60 + r * math.cos(a), 570 + r * math.sin(a)
+		local grass = rng:NextNumber() < 0.45
+		local patch = part(
+			folder,
+			"PlazaPatch",
+			Vector3.new(0.2, d, d * rng:NextNumber(0.6, 1)),
+			CFrame.new(px, gy(px, pz) + 0.4, pz) * CFrame.Angles(0, a, math.rad(90)),
+			if grass then Enum.Material.Grass else Enum.Material.Mud,
+			if grass then Color3.fromRGB(146, 124, 62) else Color3.fromRGB(96, 74, 52)
+		)
+		patch.Shape = Enum.PartType.Cylinder
+	end
 	questBoard(folder, -38.8, 562.8, sq)
 	forge(folder, -86.1, 564.5, sq)
 	signpost(folder, -60, 546)
@@ -617,6 +746,85 @@ function M.cave()
 	trig.CanQuery = true
 	trig:AddTag("DungeonEntrance")
 	return "cave built at " .. cx .. "," .. y .. "," .. cz
+end
+
+-- Entrance polish (#82 item 5): doorway about twice as wide and tall, carved stone frame, braziers with real light,
+-- a worn path from the road and a marker. Keeps the tagged Entrance part (only resized). Run after M.cave().
+function M.cavePolish()
+	local cx, cz = -130, 700
+	local y = gy(cx, cz)
+	local mz = cz - 28.5
+	local mouth = root.Slice.DungeonMouth
+	for _, d in mouth:GetChildren() do
+		if d.Name ~= "Entrance" then
+			d:Destroy()
+		end
+	end
+	workspace.Terrain:FillBlock(CFrame.new(cx, y + 9, cz - 18), Vector3.new(21, 18, 24), Enum.Material.Air)
+	local STONE, DARK = Color3.fromRGB(104, 100, 94), Color3.fromRGB(72, 70, 68)
+	for _, dx in { -11.5, 11.5 } do
+		part(mouth, "FramePost", Vector3.new(3.4, 21, 3.4), CFrame.new(cx + dx, y + 10.5, mz), "limestone", STONE)
+		part(mouth, "FrameBase", Vector3.new(4.6, 2, 4.6), CFrame.new(cx + dx, y + 1, mz), "limestone", DARK)
+		part(mouth, "FrameCap", Vector3.new(4.6, 1.4, 4.6), CFrame.new(cx + dx, y + 21.2, mz), "limestone", DARK)
+		-- brazier: bowl on a post, flame and a real PointLight
+		local bx = cx + dx * 1.45
+		part(mouth, "BrazierPost", Vector3.new(0.9, 6, 0.9), CFrame.new(bx, y + 3, mz - 3), "oak", OAK)
+		part(mouth, "BrazierBowl", Vector3.new(3, 1, 3), CFrame.new(bx, y + 6.4, mz - 3), Enum.Material.Metal, IRON)
+		local fl = part(
+			mouth,
+			"Flame",
+			Vector3.new(1.6, 2.2, 1.6),
+			CFrame.new(bx, y + 7.8, mz - 3),
+			Enum.Material.Neon,
+			Color3.fromRGB(255, 160, 70)
+		)
+		light(fl, Color3.fromRGB(255, 150, 70), 34, 2.2)
+	end
+	part(mouth, "Lintel", Vector3.new(28, 3.2, 3.6), CFrame.new(cx, y + 22.4, mz), "limestone", STONE)
+	part(mouth, "Keystone", Vector3.new(4, 4.4, 4), CFrame.new(cx, y + 22.4, mz - 0.3), "limestone", DARK)
+	for k = -2, 2 do -- carved teeth under the lintel
+		part(
+			mouth,
+			"Tooth",
+			Vector3.new(1.6, 2.2, 1.6),
+			CFrame.new(cx + k * 4.4, y + 19.8, mz - 0.4),
+			"limestone",
+			DARK
+		)
+	end
+	local glow = part(
+		mouth,
+		"DepthGlow",
+		Vector3.new(12, 12, 0.2),
+		CFrame.new(cx, y + 8, mz + 14),
+		Enum.Material.Neon,
+		Color3.fromRGB(110, 90, 255)
+	)
+	glow.Transparency = 0.6
+	light(glow, Color3.fromRGB(120, 100, 255), 36, 2)
+	local trig = mouth.Entrance
+	trig.Size, trig.CFrame = Vector3.new(20, 16, 3), CFrame.new(cx, y + 8, mz - 2)
+	-- worn path from the gate road, with a skull-pole marker beside the doorway
+	local from, to = Vector3.new(-60, 0, 618), Vector3.new(cx, 0, mz - 10)
+	local rng = Random.new(5)
+	for i = 0, 40 do
+		local t = i / 40
+		local x = from.X + (to.X - from.X) * t + rng:NextNumber(-3, 3)
+		local z = from.Z + (to.Z - from.Z) * t + rng:NextNumber(-3, 3)
+		local p = part(
+			mouth,
+			"PathPatch",
+			Vector3.new(0.3, rng:NextNumber(7, 11), rng:NextNumber(7, 11)),
+			CFrame.new(x, gy(x, z) + 0.15, z) * CFrame.Angles(0, rng:NextNumber(0, 3), math.rad(90)),
+			Enum.Material.Mud,
+			Color3.fromRGB(100, 80, 58)
+		)
+		p.Shape = Enum.PartType.Cylinder
+	end
+	local px, pz = cx + 22, mz - 14
+	part(mouth, "MarkerPole", Vector3.new(0.8, 16, 0.8), CFrame.new(px, gy(px, pz) + 8, pz), "oak", OAK)
+	banner(mouth, Vector3.new(px, gy(px, pz) + 13, pz), 4, 8)
+	return "entrance polished"
 end
 
 return M
