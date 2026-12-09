@@ -77,16 +77,16 @@ function Story.start()
 	-- the dialogue panel: wide at the bottom, same anchor as before (the forge panel shares this spot)
 	local box = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -90),
-		Size = UDim2.new(0.6, 0, 0, 150),
+		Position = UDim2.new(0.5, 0, 0.62, -12), -- ends above the prompt rows (they start at 62%) and the Dock
+		Size = UDim2.new(0.6, 0, 0, 110),
 		Visible = false,
 	})
 	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(760, 150)
+	limit.MaxSize = Vector2.new(760, 110)
 	limit.Parent = box
 	Theme.pad(box, 12)
 	local tab = Theme.panel(box, {
-		Position = UDim2.fromOffset(0, -40),
+		Position = UDim2.fromOffset(70, -40),
 		Size = UDim2.fromOffset(170, 32),
 	})
 	local speaker = Theme.label(tab, "", {
@@ -96,14 +96,14 @@ function Story.start()
 		TextColor3 = Theme.color.gold,
 	})
 	local line = Theme.label(box, "", {
-		Size = UDim2.new(1, 0, 1, -BUTTON_HEIGHT - 6),
+		Size = UDim2.new(1, -160, 1, 0), -- the button sits beside the text, not under it
 		TextSize = Theme.type.body,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	})
 	local more = Theme.label(box, "▼", {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -128, 1, 0),
 		Size = UDim2.fromOffset(28, BUTTON_HEIGHT),
 		TextColor3 = Theme.color.gold,
 		Visible = false,
@@ -184,9 +184,9 @@ function Story.start()
 
 	-- the chapter card
 	local card = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 24), -- clears the objective banner
-		Size = UDim2.new(0, 360, 0.85, 0),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 82), -- under the objective banner (ends at y 74)
+		Size = UDim2.new(0, 360, 1, -92),
 		Visible = false,
 	})
 	local cardLimit = Instance.new("UISizeConstraint")
@@ -226,8 +226,15 @@ function Story.start()
 		card.Visible = false
 	end)
 
+	-- the dialogue panel reaches up over the banner column on short screens: show one at a time
+	local hasObjective = false
+	box:GetPropertyChangedSignal("Visible"):Connect(function()
+		objective.Visible = hasObjective and not box.Visible
+	end)
+
 	Net.onClient("Story.State", function(state: any)
 		if type(state) ~= "table" or type(state.text) ~= "string" then
+			hasObjective = false
 			objective.Visible = false
 			target = nil
 			return
@@ -237,7 +244,8 @@ function Story.start()
 			text = `{text} ({state.count}/{state.goal})`
 		end
 		objectiveText.Text = text
-		objective.Visible = true
+		hasObjective = true
+		objective.Visible = not box.Visible
 		target = if typeof(state.target) == "Vector3" then state.target else nil
 		if type(state.dialogue) == "table" then
 			pages = state.dialogue
@@ -267,6 +275,8 @@ function Story.start()
 				end)
 			end
 		end
+		-- no unlock rows (the last chapter): a short card instead of an empty box
+		card.Size = if #choices:GetChildren() > 1 then UDim2.new(0, 360, 1, -92) else UDim2.fromOffset(360, 170)
 		card.Visible = true
 		popScale.Scale = 1.25
 		TweenService
