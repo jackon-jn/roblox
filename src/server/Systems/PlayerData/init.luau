@@ -109,12 +109,10 @@ function PlayerData.start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		local profile = profiles[player]
-		if profile then
-			for _, callback in leavingHooks do
-				local ok, err = pcall(callback :: any, player)
-				if not ok then
-					warn(`[PlayerData] leaving hook failed: {err}`)
-				end
+		for _, callback in leavingHooks do
+			local ok, err = pcall(callback :: any, player)
+			if not ok then
+				warn(`[PlayerData] leaving hook failed: {err}`)
 			end
 		end
 		profiles[player] = nil
