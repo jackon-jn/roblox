@@ -75,6 +75,27 @@ local blockParams = RaycastParams.new()
 blockParams.FilterType = Enum.RaycastFilterType.Exclude
 blockParams.RespectCanCollide = true
 
+-- Where the eye can sit on the line from `focus` to `eye` without being inside the world: a wall between them pulls
+-- it in front of the wall. Bodies (anything with a Humanoid: the victim, dummies) never block the camera; pulling
+-- in front of one put the eye inside it.
+function Choreo.clearEye(focus: Vector3, eye: Vector3, ignore: { Instance }): Vector3
+	local skip = table.clone(ignore)
+	for _ = 1, 4 do
+		blockParams.FilterDescendantsInstances = skip
+		local blocked = workspace:Raycast(focus, eye - focus, blockParams)
+		if blocked == nil then
+			return eye
+		end
+		local model = blocked.Instance:FindFirstAncestorOfClass("Model")
+		if model and model:FindFirstChildOfClass("Humanoid") then
+			table.insert(skip, model)
+		else
+			return blocked.Position + blocked.Normal * 0.8
+		end
+	end
+	return eye
+end
+
 -- The caster's camera follows `keys` (eye and focus, Catmull-Rom between keys) and hands the view back.
 local BLEND_IN, BLEND_OUT = 0.15, 0.3
 local function playShot(keys: { ShotKey }, t0: number, seconds: number)
@@ -120,15 +141,12 @@ local function playShot(keys: { ShotKey }, t0: number, seconds: number)
 		weight = weight * weight * (3 - 2 * weight)
 		local eye = Path.sample(eyes, age).Position
 		local focus = Path.sample(focuses, age).Position
-		-- never inside the world: a wall between the subject and the eye pulls the eye in front of it
-		blockParams.FilterDescendantsInstances = { character :: Instance, camera }
-		local blocked = workspace:Raycast(focus, eye - focus, blockParams)
-		if blocked then
-			eye = blocked.Position + blocked.Normal * 0.8
-			if (eye - body).Magnitude < 4 then
-				weight = 0 -- pulled in so far the eye would sit inside the caster: hold the player's own view
-			end
+		-- never inside the world (Choreo.clearEye)
+		local free = Choreo.clearEye(focus, eye, { character :: Instance, camera })
+		if free ~= eye and (free - body).Magnitude < 4 then
+			weight = 0 -- pulled in so far the eye would sit inside the caster: hold the player's own view
 		end
+		eye = free
 		local shot = CFrame.lookAt(eye, focus)
 		camera.CFrame = (home + body):Lerp(shot, weight)
 		camera.FieldOfView = fov + (fovAt(age) - fov) * weight

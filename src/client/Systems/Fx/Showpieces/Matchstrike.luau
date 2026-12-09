@@ -842,12 +842,7 @@ local function ownShot(
 		weight = weight * weight * (3 - 2 * weight)
 		local eye = Path.sample(eyes, age).Position
 		local focus = Path.sample(focuses, age).Position
-		-- never inside the world: a wall between the subject and the eye pulls the eye in front of it
-		blockParams.FilterDescendantsInstances = { character :: Instance, camera }
-		local blocked = workspace:Raycast(focus, eye - focus, blockParams)
-		if blocked then
-			eye = blocked.Position + blocked.Normal * 0.8
-		end
+		eye = Choreo.clearEye(focus, eye, { character :: Instance, camera }) -- never inside the world
 		local before, after = keys[1], keys[#keys]
 		local span = after.t - before.t
 		local u = if span > 0 then math.clamp((age - before.t) / span, 0, 1) else 1
