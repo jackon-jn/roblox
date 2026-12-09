@@ -502,7 +502,7 @@ Client system `Audio` plays area ambience, UI, combat and reward sounds with the
 Live tuning with ConfigService. The values in the data tables stay the defaults; configs only scale them. Forge odds are excluded: they are published odds and change only with code.
 
 - **System:** server `LiveConfig` (`src/server/Systems/LiveConfig/init.luau`), keys in `src/shared/LiveConfig/Keys.luau` (with a spec).
-  - `LiveConfig.number(key): number` and `LiveConfig.flag(key): boolean` return the published value clamped to the key's range. They return the key's default when the value is missing, of the wrong type, NaN, or when configs failed to load. An unknown key is an error.
+  - `LiveConfig.number(key): number` and `LiveConfig.flag(key): boolean` return the published value clamped to the key's range. They return the key's default when the value is missing, of the wrong type, NaN, or when configs failed to load. An unknown key is an error, and so is `number` on a flag or `flag` on a number key.
   - Numeric keys are multipliers with default 1. At most 100 keys.
 - **Keys (default, range, read when):**
 
@@ -520,4 +520,4 @@ Live tuning with ConfigService. The values in the data tables stay the defaults;
 - **Loading:** `GetConfigAsync()` in `pcall`; on failure every read gives the default and the load retries in the background with backoff (5 s, doubling to 120 s). `UpdateAvailable` calls `Refresh()`. Callers read at the moment of use, never mid-wave.
 - **Dev vs live:** configs belong to the universe, so the dev places, Test and live share them. Staged (draft) values show only in Studio Play; `ConfigService:SetTestingValue` is for local tests. A config is published only with the owner's yes, every time.
 - **Cheater:** no remote and no client input; ConfigService is server-only. Every number is clamped, so even a wrong publish cannot pay out 1e9.
-- **Hooks (not in this PR):** GateSurge (#98), Dungeon (#97), Progression kill rewards, Inventory loot rolls, Enemies (omivie reviews). Each is one small read by its owner after this merges.
+- **Hooks (not in this PR):** GateSurge (#98), Dungeon (#97), Progression kill rewards, Inventory loot rolls, Enemies. Each is one small PR after this merges.

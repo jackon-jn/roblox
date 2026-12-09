@@ -31,11 +31,18 @@ local function read(key: string): number | boolean
 end
 
 -- Callers read at the moment of use, so a refresh never changes a value mid-wave.
+-- Asking a flag for a number (or the reverse) is an error, so the mix-up shows at the call, not later in arithmetic.
 function LiveConfig.number(key: string): number
+	if Keys.isFlag(key) then
+		error(`LiveConfig.number: "{key}" is a flag, use LiveConfig.flag`, 2)
+	end
 	return read(key) :: number
 end
 
 function LiveConfig.flag(key: string): boolean
+	if not Keys.isFlag(key) then
+		error(`LiveConfig.flag: "{key}" is a number, use LiveConfig.number`, 2)
+	end
 	return read(key) :: boolean
 end
 

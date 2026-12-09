@@ -32,3 +32,5 @@ assert(Keys.clamp("GateSurge.enabled", "false") == true, "a string flag gives th
 assert(Keys.clamp("GateSurge.enabled", 0) == true, "a number flag gives the default")
 
 assert(not pcall(Keys.clamp, "Nope.missing", 1), "an unknown key is an error")
+assert(Keys.isFlag("GateSurge.enabled") and not Keys.isFlag("Rewards.xpMult"), "isFlag tells flags from numbers")
+assert(not pcall(Keys.isFlag, "Nope.missing"), "isFlag on an unknown key is an error")

@@ -22,6 +22,15 @@ Keys.defs = {
 	["Loot.chanceMult"] = { default = 1, min = 0, max = 3 },
 } :: { [string]: Def }
 
+-- True for an on/off flag, false for a numeric key. An unknown key is an error.
+function Keys.isFlag(key: string): boolean
+	local def = Keys.defs[key]
+	if def == nil then
+		error(`LiveConfig: unknown key "{key}"`, 2)
+	end
+	return def.min == nil or def.max == nil
+end
+
 -- The safe value for `raw` (anything, including nil): the key's default when `raw` has the wrong type or is NaN,
 -- else a number clamped to [min, max]. An unknown key is an error so a typo shows in the first playtest.
 function Keys.clamp(key: string, raw: any): number | boolean
