@@ -210,7 +210,7 @@ Player attributes (read-only for clients): `Level`, `Xp`, `Gold`, `SkillPoints`,
 | `BountySpawn` | Quests | a named bounty target can appear here |
 | `SurvivalArena` | Quests | centre of a survival-waves quest |
 | `RescueSite` | Quests | a captive guarded by bandits; free them with a ProximityPrompt once the guards are down |
-| `RaidPoint` | Quests | a village the bandit raid event attacks every few minutes |
+| `RaidPoint` | WorldDirector | a village the director's Raid event attacks |
 | `Forge` | Inventory | the upgrade station |
 | `DungeonEntrance` | Dungeon | entry to the endless dungeon |
 
