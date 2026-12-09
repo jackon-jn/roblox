@@ -4,6 +4,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 
+local Banners = require(script.Parent.Banners)
 local Theme = require(script.Parent.Parent.Theme)
 
 local GateSurge = {}
@@ -15,13 +16,8 @@ local TEXT = {
 }
 
 local function build(gate: BasePart)
-	local gui = Theme.screen("GateSurge", 5)
-	local panel = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 12),
-		Size = UDim2.fromOffset(300, 64),
-		Visible = false,
-	})
+	local panel = Banners.slot("GateSurge", Banners.PRIORITY.Surge)
+	panel.Size = UDim2.new(1, 0, 0, 64)
 	Theme.pad(panel, 8)
 	local label = Theme.label(panel, "", { Size = UDim2.fromScale(1, 1), TextSize = Theme.size.heading })
 
