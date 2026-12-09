@@ -492,7 +492,7 @@ A server-wide co-op defence. The dormant World Gate in the plaza surges and a ri
 
 **Rewards (win only, computed on the server).**
 - Contribution of a player = the sum of `credit` shares from `Enemies.onKilled` over every `SurgeId` enemy, counted as above. Someone who only stood in the ring has 0.
-- Every player with contribution above 0 gets `minimum` (XP 60, gold 40) plus a share of the pool: `pool = perPlayerPool * participants` (XP 120, gold 80 each), split by `contribution / total`, one player's share capped at 50% of the pool (so an alt next to a strong player gains nothing extra, and a big group earns the same per head).
+- Every player with contribution above 0 gets `minimum` (XP 60, gold 40) plus a pool part of at most `poolXp` XP and `poolGold` gold (120 / 80): `part = min(contribution / total * participants, 1)`. A solo player earns `minimum + pool` (180 XP, 120 gold), an equal group earns the same per head, and an alt that lands one hit next to a strong player gains almost nothing and never raises that player's pay.
 - Material chance per participant, from the `Waves` table (`material = { item, chance, min, max }`), added through `Inventory.add`. XP and gold go through `Progression.grant(player, xp, gold, "GateSurge", items)`. One payout per player per surge, even if they leave and rejoin the ring.
 - Players who left the server get nothing (no save).
 - A win also warms the forge (`ForgeCold` false) and clears the plaza damage.

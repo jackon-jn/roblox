@@ -271,7 +271,9 @@ local function tick()
 	elseif state == "active" then
 		for model, at in current.alive do
 			local part = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if part and planarDistance(part.Position, edge.Position) > radius() + EDGE_SLACK then
+			if model.Parent == nil then
+				current.alive[model] = nil -- removed without dying (void, another script): the wave must still advance
+			elseif part and planarDistance(part.Position, edge.Position) > radius() + EDGE_SLACK then
 				model:PivotTo(at)
 			end
 		end

@@ -16,7 +16,9 @@ function Rules.healthMult(wave: Waves.Wave, players: number): number
 	return scaled * (wave.healthBase or 1)
 end
 
--- Everyone with contribution above 0 gets the minimum plus a pool share (one player at most `maxShare` of the pool).
+-- Everyone with contribution above 0 gets the minimum plus up to one full pool part. The part is scaled by
+-- value / total * count and capped at 1, so a solo player and an equal group member earn the same, and extra
+-- one-hit alts never raise what a strong player gets.
 function Rules.payouts<K>(contribution: { [K]: number }): { [K]: { xp: number, gold: number } }
 	local total, count = 0, 0
 	for _, value in contribution do
@@ -29,10 +31,10 @@ function Rules.payouts<K>(contribution: { [K]: number }): { [K]: { xp: number, g
 	local reward = Waves.reward
 	for key, value in contribution do
 		if value > 0 then
-			local share = math.min(value / total, reward.maxShare)
+			local part = math.min(value / total * count, 1)
 			out[key] = {
-				xp = math.floor(reward.minXp + reward.poolXp * count * share),
-				gold = math.floor(reward.minGold + reward.poolGold * count * share),
+				xp = math.floor(reward.minXp + reward.poolXp * part),
+				gold = math.floor(reward.minGold + reward.poolGold * part),
 			}
 		end
 	end

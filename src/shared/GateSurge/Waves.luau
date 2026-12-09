@@ -24,6 +24,6 @@ return {
 		{ kind = "Bandit", base = 10, perPlayer = 2, cap = 24, level = 7, healthPerPlayer = 0.5 },
 		{ kind = "Bandit", base = 1, perPlayer = 0, cap = 1, level = 10, healthPerPlayer = 0.5, healthBase = 10 },
 	} :: { Wave },
-	reward = { minXp = 60, minGold = 40, poolXp = 120, poolGold = 80, maxShare = 0.5 },
+	reward = { minXp = 60, minGold = 40, poolXp = 120, poolGold = 80 },
 	material = { item = "iron_ore", chance = 0.5, min = 1, max = 3 },
 }
