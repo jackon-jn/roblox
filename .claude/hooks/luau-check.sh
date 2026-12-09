@@ -1,7 +1,8 @@
 #!/bin/sh
 # PostToolUse on Edit|Write: format, lint and type-check the edited Luau file.
 # Problems go to stderr with exit 2, so Claude sees and fixes them at once.
-f=$(jq -r '.tool_input.file_path // empty')
+# Windows sends C:\...\x.luau; turn \ into / so the skip patterns below match there too.
+f=$(jq -r '.tool_input.file_path // empty' | tr '\\' /)
 case "$f" in */Packages/* | */.lune/*) exit 0 ;; *.lua | *.luau) ;; *) exit 0 ;; esac
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 b="$HOME/.rokit/bin"
