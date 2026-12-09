@@ -134,6 +134,8 @@ function Progression.onLevelChanged(callback: (player: Player) -> ())
 	table.insert(levelUpCallbacks, callback)
 end
 
+local FADE_PER_LEVEL = 0.25 -- share of a reward lost per level above its `fadeAbove`
+
 local function onKilled(kind: string, model: Model, credit: { [Player]: number })
 	local reward = Rewards[kind]
 	if reward == nil then
@@ -144,7 +146,13 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 	for player, share in credit do
 		if player.Parent == Players and type(share) == "number" and share > 0 then
 			local fraction = math.min(share, 1)
-			Progression.grant(player, reward.xp * fraction, gold * fraction, `kill:{kind}`)
+			if reward.fadeAbove then
+				fraction *= math.max(0, 1 - FADE_PER_LEVEL * (Progression.level(player) - reward.fadeAbove))
+			end
+			local xpGain, goldGain = math.floor(reward.xp * fraction), math.floor(gold * fraction)
+			if xpGain > 0 or goldGain > 0 then
+				Progression.grant(player, xpGain, goldGain, `kill:{kind}`)
+			end
 		end
 	end
 end
