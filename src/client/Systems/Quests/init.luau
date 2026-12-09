@@ -21,6 +21,7 @@ type Sync = { active: { [string]: { progress: number, goal: number } }, availabl
 
 local PROMPT_NAME = "QuestPrompt"
 local ROW_HEIGHT = 64
+local OFFER_HEIGHT = 80 -- an Available card has one more line (the objective)
 local CLOSE_RANGE = QuestData.BOARD_RANGE + 8 -- the board screen closes this far from every board
 -- Theme has no danger colour for text (Theme.color.health is too dark to read on the card), so Abandon's red lives here
 local DANGER_TEXT = Color3.fromRGB(240, 110, 100)
@@ -33,6 +34,18 @@ local function rewardText(rewards: { xp: number, gold: number, items: { [string]
 	return text
 end
 
+-- One short line of what to do, from the quest data (rules: server Systems/Quests/Encounters). No description field exists.
+local function objectiveText(quest: QuestData.Quest): string
+	if quest.type == "Bounty" then
+		return `Hunt down {quest.target or "the target"}`
+	elseif quest.type == "Survival" then
+		return `Defeat {quest.goal} {quest.kind}s in waves`
+	elseif quest.type == "Rescue" then
+		return `Defeat {quest.goal - 1} guards, then free the captive`
+	end
+	return quest.type
+end
+
 -- One quest card: a gold edge (bright = open, dim = in progress), the name, a reward line or a progress bar,
 -- and one button on the right. `progress` is 0..1 for an active quest; `primary` is the gold Accept, else a quiet red Abandon.
 local function row(
@@ -43,10 +56,11 @@ local function row(
 	button: string,
 	primary: boolean,
 	progress: number?,
+	objective: string?,
 	onPress: () -> ()
 )
 	local card = Theme.panel(parent, {
-		Size = UDim2.new(1, -8, 0, ROW_HEIGHT),
+		Size = UDim2.new(1, -8, 0, if objective then OFFER_HEIGHT else ROW_HEIGHT),
 		LayoutOrder = order,
 		BackgroundColor3 = Theme.color.ink,
 	})
@@ -77,12 +91,24 @@ local function row(
 		})
 	else
 		Theme.label(body, detail, {
-			Position = UDim2.fromOffset(0, 32),
-			Size = UDim2.new(1, 0, 0, 22),
+			Position = UDim2.fromOffset(0, if objective then 54 else 32),
+			Size = UDim2.new(1, 0, 0, 20),
 			TextSize = 15,
 			TextColor3 = Theme.color.gold,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Top,
+		})
+	end
+	if objective then
+		Theme.label(body, objective, {
+			Position = UDim2.fromOffset(0, 32),
+			Size = UDim2.new(1, 0, 0, 20),
+			TextSize = 15,
+			TextColor3 = Theme.color.muted,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextTruncate = Enum.TextTruncate.AtEnd, -- a long line must not wrap onto the reward line
+			TextWrapped = false,
 		})
 	end
 	local press = Theme.button(card, button, {
@@ -199,6 +225,7 @@ function Quests.start()
 					"Abandon",
 					false,
 					state.progress / math.max(state.goal, 1),
+					nil,
 					function()
 						Net.fireServer("Quests.Abandon", id)
 					end
@@ -227,6 +254,7 @@ function Quests.start()
 				"Accept",
 				true,
 				nil,
+				objectiveText(quest),
 				function()
 					Net.fireServer("Quests.Accept", id)
 				end
