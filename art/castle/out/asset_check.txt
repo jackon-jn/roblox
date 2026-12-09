@@ -1,0 +1,139 @@
+FAIL Keep: 4052 tris (max 3000)
+PASS Keep: max influences 0 (max 0)
+PASS Keep: non-manifold edges 0
+PASS Keep: loose verts 0
+PASS Keep: object scale/rotation applied
+PASS Keep: UV layers 1 (max 1)
+PASS Keep: UV loops outside 0..1: 0
+FAIL total 4052 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z -0.000
+FAIL height 109.42 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS GateHouse: 2062 tris (max 3000)
+PASS GateHouse: max influences 0 (max 0)
+PASS GateHouse: non-manifold edges 0
+PASS GateHouse: loose verts 0
+PASS GateHouse: object scale/rotation applied
+PASS GateHouse: UV layers 1 (max 1)
+PASS GateHouse: UV loops outside 0..1: 0
+PASS GateHouse_Gate: 192 tris (max 3000)
+PASS GateHouse_Gate: max influences 0 (max 0)
+PASS GateHouse_Gate: non-manifold edges 0
+PASS GateHouse_Gate: loose verts 0
+PASS GateHouse_Gate: object scale/rotation applied
+PASS GateHouse_Gate: UV layers 1 (max 1)
+PASS GateHouse_Gate: UV loops outside 0..1: 0
+PASS total 2254 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z -0.000
+FAIL height 40.40 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS TowerIntact: 868 tris (max 3000)
+PASS TowerIntact: max influences 0 (max 0)
+PASS TowerIntact: non-manifold edges 0
+PASS TowerIntact: loose verts 0
+PASS TowerIntact: object scale/rotation applied
+PASS TowerIntact: UV layers 1 (max 1)
+PASS TowerIntact: UV loops outside 0..1: 0
+PASS total 868 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z 0.000
+FAIL height 52.00 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS TowerBroken: 1378 tris (max 3000)
+PASS TowerBroken: max influences 0 (max 0)
+PASS TowerBroken: non-manifold edges 0
+PASS TowerBroken: loose verts 0
+PASS TowerBroken: object scale/rotation applied
+PASS TowerBroken: UV layers 1 (max 1)
+PASS TowerBroken: UV loops outside 0..1: 0
+PASS total 1378 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z 0.000
+FAIL height 42.66 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS WallRun_Intact: 234 tris (max 3000)
+PASS WallRun_Intact: max influences 0 (max 0)
+PASS WallRun_Intact: non-manifold edges 0
+PASS WallRun_Intact: loose verts 0
+PASS WallRun_Intact: object scale/rotation applied
+PASS WallRun_Intact: UV layers 1 (max 1)
+PASS WallRun_Intact: UV loops outside 0..1: 0
+PASS total 234 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z -0.000
+PASS height 18.00 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS WallRun_Broken: 726 tris (max 3000)
+PASS WallRun_Broken: max influences 0 (max 0)
+PASS WallRun_Broken: non-manifold edges 0
+PASS WallRun_Broken: loose verts 0
+PASS WallRun_Broken: object scale/rotation applied
+PASS WallRun_Broken: UV layers 1 (max 1)
+PASS WallRun_Broken: UV loops outside 0..1: 0
+PASS total 726 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z -0.000
+PASS height 18.00 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS WallRun_Collapsed: 1094 tris (max 3000)
+PASS WallRun_Collapsed: max influences 0 (max 0)
+PASS WallRun_Collapsed: non-manifold edges 0
+PASS WallRun_Collapsed: loose verts 0
+PASS WallRun_Collapsed: object scale/rotation applied
+PASS WallRun_Collapsed: UV layers 1 (max 1)
+PASS WallRun_Collapsed: UV loops outside 0..1: 0
+PASS total 1094 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z 0.000
+PASS height 8.68 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS GatePosts: 680 tris (max 3000)
+PASS GatePosts: max influences 0 (max 0)
+PASS GatePosts: non-manifold edges 0
+PASS GatePosts: loose verts 0
+PASS GatePosts: object scale/rotation applied
+PASS GatePosts: UV layers 1 (max 1)
+PASS GatePosts: UV loops outside 0..1: 0
+PASS total 680 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z 0.000
+FAIL height 25.07 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS RetainWall_Straight: 120 tris (max 3000)
+PASS RetainWall_Straight: max influences 0 (max 0)
+PASS RetainWall_Straight: non-manifold edges 0
+PASS RetainWall_Straight: loose verts 0
+PASS RetainWall_Straight: object scale/rotation applied
+PASS RetainWall_Straight: UV layers 1 (max 1)
+PASS RetainWall_Straight: UV loops outside 0..1: 0
+PASS total 120 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z 0.000
+PASS height 16.03 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS HouseIntact: 376 tris (max 3000)
+PASS HouseIntact: max influences 0 (max 0)
+PASS HouseIntact: non-manifold edges 0
+PASS HouseIntact: loose verts 0
+PASS HouseIntact: object scale/rotation applied
+PASS HouseIntact: UV layers 1 (max 1)
+PASS HouseIntact: UV loops outside 0..1: 0
+PASS total 376 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z -0.000
+PASS height 16.20 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
+PASS HouseRuin: 684 tris (max 3000)
+PASS HouseRuin: max influences 0 (max 0)
+PASS HouseRuin: non-manifold edges 0
+PASS HouseRuin: loose verts 0
+PASS HouseRuin: object scale/rotation applied
+PASS HouseRuin: UV layers 1 (max 1)
+PASS HouseRuin: UV loops outside 0..1: 0
+PASS total 684 tris (max 3000)
+PASS bones 0 (max 0)
+PASS feet on z=0: min z -0.000
+PASS height 8.84 (range (1, 25))
+FAIL textures [('atlas.png', 1024)] (max 512 px)
