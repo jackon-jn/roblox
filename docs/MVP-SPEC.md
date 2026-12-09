@@ -665,8 +665,8 @@ Pure functions: `Weather.pickNext(last, rand01)`, `Weather.gap(rand01, first)`, 
 
 - **Who rolls:** in `Inventory`'s existing kill path, each player in the `credit` table with share above 0 and still in game rolls on their own, the same as normal loot. Only when `workspace.WeatherPhase == "active"`, the enemy model has no `RunId`, and the kind has a `Rewards` row and is not `Dummy`.
 - **Dungeon marker:** dungeon enemies carry the attribute `RunId` (from `Enemies.spawn` in #97; `Inventory.onKilled` already uses it to send their loot to the run bag). The weather roll skips any model with `RunId`. Director events (Breach, Storm, camps) carry `EventId`, not `RunId`, so they count as outdoors.
-- **Common material** (one per type: `storm_shard`, `mist_pearl`, `tide_wisp`): **20% per contributor per kill, 1-2.** `Boss` kind: **100%, 2-4.**
-- **Rare gear** (one weapon and one armour per type, each rolled separately): **0.5% per contributor per kill; bosses 5%.**
+- **Common material** (one per type: `storm_shard`, `mist_pearl`, `tide_wisp`): **20% per contributor per kill, 1-2.** Boss rows below apply to a real boss only (#68); today's stationary `Boss` dummy uses the normal rates (see Forge hooks).
+- **Rare gear** (one weapon and one armour per type, each rolled separately): **0.5% per contributor per kill; real bosses 5%.**
 - LiveConfig `dropMult` multiplies the chances at the moment of use, capped at 1.
 - Dev only: attribute `WeatherDropBoost` (number, default 1) multiplies the chances in dev places so a test kill can prove a drop. Test and the live game ignore it.
 
@@ -694,9 +694,12 @@ Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If 
 - The server takes it from the player's weather materials, largest stack first, in the same all-or-nothing check as the other costs.
 - Because any type counts, no single weather is a must-not-miss.
 
-### Forge chance hook (built after #107 merges; a marked stub until then)
+### Forge hooks (decided by lead 2026-12-10, against the merged `Forge.luau`)
 
-Against `Forge.chance(reach, bonus, charm)` in #107's `src/shared/Items/Forge.luau`: a player may add **one weather material** (any type) to an attempt, like the charm: **+0.05 chance, still capped at `CHANCE_CAP` (0.95)**, consumed when the attempt begins, not used on a guaranteed (pity) attempt. Proposal: a second boolean on the `Forge.Begin` payload, checked by the same `check` and paid by the server. Until #107 merges, the hook is `Weather.forgeBonus(): number` returning 0 with a `-- STUB` comment. **Open question for lead:** a second boolean on `Forge.Begin`, or a separate crafted "forge essence" item?
+- **Cost.** `nextCost` (Inventory) also returns `anyWeather = item.upgrade.anyWeather * max(0, target - 3)`. `Forge.Begin` takes that many weather materials in any mix, most plentiful stack first, in the same step as the other materials.
+- **Chance bonus.** `Forge.Begin` gets a 4th argument `weatherMaterials`, an **integer 0-4** (nil = 0), checked in the same `check`. The player must own that many weather materials beyond the cost. Each adds `Forge.WEATHER_BONUS = 0.05` inside the existing `CHANCE_CAP` (0.95): `Forge.chance(reach, bonus, charm, weatherMaterials)`. Taken most plentiful first, consumed with the attempt and lost on a failure like the other materials. On a pity (guaranteed) attempt they are **not consumed** (the server ignores the count). The panel gets a small 0-4 stepper in `Theme` style; the shown chance already comes from `Forge.chance`.
+- Files touched: `src/shared/Items/Forge.luau` (+spec), `src/server/Systems/Inventory/Forge.luau`, `src/server/Systems/Inventory/init.luau`, `src/client/Systems/Inventory/ForgePanel.luau` (lead OK'd the panel).
+- **Boss (until a real boss roster exists, #68):** the stationary `Boss` dummy rolls the normal enemy weather rates (material 20%, 1-2; gear 0.5%), not the boss rates above. The `boss` rows stay in the table, unused, for #68.
 
 ### WorldDirector change
 
