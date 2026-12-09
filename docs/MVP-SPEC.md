@@ -111,3 +111,116 @@ Templates live in `ReplicatedStorage.CharacterKit` in each place (installed by `
 - kit pieces (hair styles, signature pieces).
 
 The server clones them, because scripts cannot set SurfaceAppearance maps. Robux items: none until both developers agree; if ever, only fixed-price, previewed, permanent, non-random cosmetics.
+
+## Progression, items, quests, dungeon (issues #52-#56, owner jackon-jn)
+
+Decided by jackon-jn on 2026-12-09. omivie keeps the ability side. These four parts are built in parallel against this contract.
+- **Gear:** gives stats only, no new moves.
+- **Death:** costs nothing in the open world. In the dungeon it costs the run's unbanked gold and items; XP is kept.
+- **Levels:** small stat growth, a level gate on gear, and skill points. The skill tree (omivie, not built) spends the points.
+- **Players:** no trading between players. Killing a player (duel, PvP toggle) gives nothing.
+- **Numbers:** values in the data tables are starting proposals.
+
+### Systems and owners
+
+| Side | System | Issue | Job |
+|---|---|---|---|
+| server | `Progression` | #52 | XP, level, gold, skill points; XP and gold for kills |
+| server | `Stats` | #52 | level and gear bonuses, as `Combat/Core` `Stats` fractions |
+| server | `Inventory` | #53 | items, equip, upgrade at a forge, item drops for kills |
+| server | `Quests` | #54 | quest board; Bounty, Survival and Rescue quests; the bandit raid event |
+| server | `Dungeon` | #55 | endless floors, the run bag, bank or lose |
+| client | `Progression`, `Inventory`, `Quests`, `Dungeon` | same as server | each feature's own screen, built from `Theme.luau` and checked at phone size; no edits to `Hud` |
+| shared | `Progression/*`, `Items/*`, `Quests/*`, `Dungeon/*` | same | code-free data tables with specs |
+
+### Server functions between systems
+
+A caller whose callee has not merged yet uses a stub with the same signature.
+
+- `Progression.addXp(player, amount: number, source: string)`, `Progression.addGold(player, amount: number, source: string)`, `Progression.spendGold(player, amount: number, reason: string): boolean`. `spendGold` returns false when the player is short; gold never goes negative.
+- `Progression.level(player): number`, `Progression.spendSkillPoint(player): boolean` (for the skill tree).
+- `Inventory.add(player, itemId: string, count: number): boolean` (false for an unknown id or a full stack), `Inventory.remove(player, itemId, count): boolean` (false if short; takes nothing then), `Inventory.count(player, itemId): number`.
+- `Inventory.rollLoot(kind: string, luck: number?): { [string]: number }`: a pure roll on the loot table, with no side effects.
+- `Inventory.bonuses(player)`: the equipped gear's stats, upgrades included.
+- `Stats.bonuses(player): { [string]: number }`: level growth plus `Inventory.bonuses`. Keys are `Combat/Core` `Stats` keys; values are fractions added to the affinity's own.
+- `Stats.onChanged(callback: (player) -> ())`: fires on a level-up or an equip change.
+- `Dungeon.inRun(player): boolean`.
+- `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
+
+### Hooks in omivie's systems (#56; omivie adds them or reviews a small PR)
+
+1. `PlayerData` TEMPLATE gets the four saved-data keys below.
+2. `Enemies.spawn(kind: string, at: CFrame, opts: { respawn: boolean?, level: number?, attributes: { [string]: any }? }): Model?`: a one-off enemy for quests and dungeon floors, scaled by `level`.
+3. `Enemies.onKilled(callback: (kind: string, model: Model, credit: { [Player]: number }) -> ())`. `credit` is each player's share (0-1) of the damage dealt to that enemy. With no damage tracking, the last hitter gets 1.
+4. `Affinity` adds `Stats.bonuses(player)` to the stats it passes to `Combat.applyStats`, and rebuilds them on `Stats.onChanged`.
+5. `Test` gets a map area for jackon-jn's world objects: quest board, forge, dungeon entrance, quest sites. Its name is agreed with omivie.
+
+### Saved data (one key per system)
+
+- `Progression = { Xp = 0, Level = 1, Gold = 0, SkillPoints = 0 }`
+- `Inventory = { Items = { [itemId] = count }, Equipped = { Weapon = "", Armor = "", Relic = "" }, Upgrades = { [itemId] = level } }`
+- `Quests = { Active = { [questId] = progress }, Done = { [questId] = completion os.time() } }`
+- `Dungeon = { BestFloor = 0 }`
+
+### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Inventory.Equip` | `itemId: string` | known gear id; owned (count at least 1); level at least the item's level; alive; not in combat | 3 |
+| `Inventory.Unequip` | `slot: string` | `"Weapon"`, `"Armor"` or `"Relic"`; alive; not in combat | 3 |
+| `Inventory.Upgrade` | `itemId: string` | owned gear; below its max upgrade; within 12 studs of a `Forge`. Checks the gold and the materials first, then takes both; never part of the cost | 2 |
+| `Quests.Accept` | `questId: string` | known id; within 12 studs of a `QuestBoard`; level at least the quest's level; not already active; at most 3 active; repeat cooldown passed (from the saved `Done` time) | 2 |
+| `Quests.Abandon` | `questId: string` | active | 2 |
+| `Dungeon.Enter` | (none) | within 12 studs of a `DungeonEntrance`; alive; not in combat, a duel or a run | 1 |
+| `Dungeon.Continue` | (none) | in a run; the current floor is cleared | 1 |
+| `Dungeon.Leave` | (none) | in a run; the current floor is cleared. Banks the bag (`Progression.addGold`, `Inventory.add`) and returns the player to the entrance | 1 |
+
+### Server to client
+
+| Remote | Payload | Meaning |
+|---|---|---|
+| `Progression.Reward` | `{ xp: number, gold: number, items: { [string]: number }?, levelUp: number? }` | reward popup |
+| `Inventory.Sync` | `{ items, equipped, upgrades }` | full snapshot after any change and on join |
+| `Quests.Sync` | `{ active = { [questId] = { progress, goal } }, available = { questId } }` | after any change and on join |
+| `Dungeon.State` | `{ floor, cleared: boolean, bag = { gold, items } }` or `nil` | run state; `nil` means no run |
+
+Player attributes (read-only for clients): `Level`, `Xp`, `Gold`, `SkillPoints`, `InDungeon`.
+
+### World tags
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `QuestBoard` | Quests | quests are offered here (ProximityPrompt) |
+| `BountySpawn` | Quests | a named bounty target can appear here |
+| `SurvivalArena` | Quests | centre of a survival-waves quest |
+| `RescueSite` | Quests | a captive guarded by bandits; free them with a ProximityPrompt once the guards are down |
+| `RaidPoint` | Quests | a village the bandit raid event attacks every few minutes |
+| `Forge` | Inventory | the upgrade station |
+| `DungeonEntrance` | Dungeon | entry to the endless dungeon |
+
+Dungeon floors are built by code in a region far from the map (greybox for now), so they need no map edits beyond the entrance.
+
+### Data tables (shared, code-free, checked by specs)
+
+- `Progression/Levels`:
+  - `xpToNext` list per level, with `MAX_LEVEL`
+  - `growth = { <stat key> = fraction per level }`
+  - `skillPointsPerLevel`
+- `Progression/Rewards`: per enemy kind, `{ xp, gold = { min, max } }`.
+- `Items/Items`: `list` of entries `{ id, name, slot = "Weapon"|"Armor"|"Relic"|"Material", level, stats = { <stat key> = fraction }, maxUpgrade, upgrade = { gold, materials = { [itemId] = n } }, maxStack }`.
+  - Stat keys come from `Items/StatKeys`, which matches `Combat/Core` `Stats`.
+- `Items/Loot`: per enemy kind, a list of `{ item, chance, min, max }`.
+- `Quests/Quests`: `list` of entries `{ id, name, type = "Bounty"|"Survival"|"Rescue", level, goal, rewards = { xp, gold, items }, repeatAfter }`.
+- `Dungeon/Floors`: per floor range,
+  - enemy kinds and count
+  - the enemy level per floor
+  - the loot `luck` per floor
+
+### How a cheater would try it, and the answer
+
+- **Amounts:** every amount comes from a data table on the server. The client sends only ids and intent.
+- **Gold:** gold changes only through `Progression`; it never goes negative and is capped at 1e9.
+- **Kill rewards:** nothing for killing players or for enemies the player did not damage.
+- **Dungeon:** one run per player. Banking happens only between floors. Death or leaving the game mid-run loses the bag.
+- **Quests:** one reward per completion. The repeat cooldown is saved, so rejoining does not reset it.
+- **Upgrades:** check every cost first, then take it all; no partial take on failure.
