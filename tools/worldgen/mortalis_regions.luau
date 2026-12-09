@@ -600,7 +600,8 @@ local function rawHeight(x, z)
 end
 
 -- the old square edge hill climbs 12 studs per 8 at the heartland edge (N side): outside the edge the ground may
--- rise at most 5 per 8 from the edge height, so a walker meets no step above 8 at the seam
+-- rise at most 5 per 8 from the edge height (the cap limits height above the edge, not slope: a few outward steps
+-- reach 8.9, see MORTALIS-REGIONS.md "Known items")
 local SEAM_RISE, SEAM_REACH, EDGE_BLEND = 5 / 8, 60, 40
 -- Built heartland edge heights (edge_heights.luau, sampled by ray): the heartland never matches T.height exactly at |768|.
 local EDGE = _G.MortalisEdge or require(game:GetService("ServerStorage").MortalisEdge)

@@ -4,6 +4,9 @@
 -- r=776 height, only along edge segments whose step (744..776, per 8 studs) was > 6; the weight tapers to 0
 -- over 16 studs along the edge. Outside |768| stays flat to r=776 (R.height already blends there).
 -- Run for N (many segments) and E (s = -760); S x=-96 sits beside the Plaza and W was already <= 6, so both were skipped.
+-- Not repeatable as is: only runN is kept (the N segment list was the s values with step > 6 measured by ray, 100
+-- of them; E ran with badS = {-760}). A ray miss returns 0 and would pull a column to y=0: check the list first.
+-- IgnoreWater is false here, so a bad segment beside the Silverrun stream (N, x 164..204) may have lowered water voxels.
 -- Result: E and W <= 6 per 8 over 752..776; S one point 7.4; N still 10-13 per 8 inside (the Greyspine foot is a
 -- real slope of 30+ studs that a 24-stud band cannot absorb); N outside 768..776 4.3.
 local T = workspace.Terrain
