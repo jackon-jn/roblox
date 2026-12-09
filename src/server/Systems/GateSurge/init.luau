@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Enemies = require(script.Parent.Enemies)
+local Inventory = require(script.Parent.Inventory)
 local Progression = require(script.Parent.Progression)
 local Rules = require(ReplicatedStorage.Shared.GateSurge.Rules)
 local Waves = require(ReplicatedStorage.Shared.GateSurge.Waves)
@@ -132,12 +133,8 @@ local function finish(won: boolean)
 				end
 				Progression.grant(player, pay.xp, pay.gold, "GateSurge", items)
 				if items then
-					-- shortcut: Inventory is not merged yet (#69); a player attribute stands in for the stack
 					for id, amount in items do
-						player:SetAttribute(
-							"StubItem_" .. id,
-							((player:GetAttribute("StubItem_" .. id) :: number?) or 0) + amount
-						)
+						Inventory.add(player, id, amount)
 					end
 				end
 			end
