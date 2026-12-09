@@ -744,6 +744,7 @@ end
 -- A move this client started itself (the predicted dodge) gets the same dressing.
 Fx.dashed = onMove
 Fx.SkyAim = SkyAim -- Hud aims and sends Sky Strike's dive through it
+Fx.chaseCue = Interact.chaseCue -- Hud flies a chase at once on the click (prediction)
 
 local function stepGlows(now: number)
 	for model, glow in glows do

@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
 local Domains = require(ReplicatedStorage.Shared.Abilities.Domains)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local Predict = require(ReplicatedStorage.Shared.Abilities.Predict)
 local Fx = require(script.Parent.Fx)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -400,6 +401,10 @@ local function chargingSlot(): number?
 	return nil
 end
 
+local predictMove: (slot: number, useMouse: boolean) -> boolean -- defined with the movement code below
+local predictChase: () -> boolean
+local skyPredictedAt = 0 -- when this client last started Sky Strike on its own (a refusal also ends its aim view)
+
 local function cast(slot: number, useMouse: boolean)
 	local view = slots[slot]
 	if view.latchedUntil > os.clock() then
@@ -413,7 +418,9 @@ local function cast(slot: number, useMouse: boolean)
 		casts += 1
 		refreshHint()
 	end
-	Net.fireServer("Combat.Cast", slot, aimPoint(useMouse))
+	local aimed = aimPoint(useMouse)
+	local predicted = predictMove(slot, useMouse) -- a movement technique starts on this screen at once
+	Net.fireServer("Combat.Cast", slot, aimed, if predicted then true else nil)
 	if view.technique ~= "" and view.technique == Fx.SkyAim.technique() then
 		Fx.SkyAim.dived() -- that press was the dive
 	end
@@ -461,6 +468,10 @@ local function basic(useMouse: boolean)
 		cast(skySlot, useMouse) -- aiming from the sky: a click dives
 		return
 	end
+	if predictChase() then
+		Net.fireServer("Combat.Basic", aimPoint(useMouse), true)
+		return
+	end
 	Net.fireServer("Combat.Basic", aimPoint(useMouse))
 end
 
@@ -469,6 +480,92 @@ local current: Attachment? = nil -- the move running now (a new one replaces it)
 local predicted: Attachment? = nil -- the dodge this client started itself (Combat.Halt stops it)
 local DODGE_LOCKOUT = 0.6 -- same as the server's; a press inside it is not predicted
 local dodgeReady = 0
+
+--[[
+	Movement techniques start on this client at once (like the dodge) when this screen says they may: off
+	cooldown, enough energy, and for a dive the open window. Sky Strike's rise and hover and its dive, and the
+	Fuse sprint. The server runs the same move from Shared.Abilities.Predict without moving the body again, and
+	sends Combat.Halt if it refused, which stops the predicted move. Returns true if it started one.
+]]
+function predictMove(slot: number, useMouse: boolean): boolean
+	local view = slots[slot]
+	local technique = Techniques.byId[view.technique]
+	local mechanic = view.mechanic
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if technique == nil or mechanic == nil or root == nil or not root:IsA("BasePart") then
+		return false
+	end
+	local now = os.clock()
+	local open = view.recastFinish > now
+	local energy = character and character:GetAttribute("Energy")
+	local ready = view.finish <= now
+		and not open
+		and type(energy) == "number"
+		and energy >= Frames.byId[technique.frame].energy
+	if mechanic.id == "SkyDrop" then
+		local sky = Predict.SkyDrop
+		if open then
+			-- the dive: at the circle, clamped to the reach like the server does
+			local point = Fx.SkyAim.point() or aimPoint(useMouse)
+			local flat = (point - root.Position) * Vector3.new(1, 0, 1)
+			if flat.Magnitude > sky.reach then
+				point = Vector3.new(root.Position.X, point.Y, root.Position.Z) + flat.Unit * sky.reach
+			end
+			local dive = point + Vector3.new(0, sky.stand, 0) - root.Position
+			move(dive.Unit, dive.Magnitude, math.clamp(dive.Magnitude / sky.diveSpeed, 0.15, 0.5), false)
+			predicted = current
+			return true
+		elseif ready then
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { character :: Instance }
+			local ceiling = workspace:Raycast(root.Position, Vector3.new(0, sky.up + 3, 0), params)
+			local up = if ceiling then math.max(ceiling.Distance - 4, 0) else sky.up
+			move(Vector3.yAxis, up, sky.time, false, true)
+			predicted = current
+			skyPredictedAt = now
+			Fx.SkyAim.aim(technique.id, root, sky.time, sky.hover, sky.reach, 9)
+			task.delay(sky.time, function()
+				if Fx.SkyAim.technique() == technique.id then
+					move(Vector3.yAxis, 0.01, sky.hover, false) -- hang in the sky while aiming
+					predicted = current
+				end
+			end)
+			return true
+		end
+	elseif mechanic.id == "Fuse" and ready then
+		local fuse = Predict.Fuse
+		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+		move(if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis, fuse.speed * fuse.run, fuse.run, true)
+		predicted = current
+		return true
+	end
+	return false
+end
+
+-- A launched enemy in reach of the chase: fly at it now; the server grabs it (or halts the flight).
+function predictChase(): boolean
+	local target = Fx.chaseCue()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local targetRoot = target and target:FindFirstChild("HumanoidRootPart")
+	if
+		target == nil
+		or root == nil
+		or not root:IsA("BasePart")
+		or targetRoot == nil
+		or not targetRoot:IsA("BasePart")
+	then
+		return false
+	end
+	local chase = Predict.Chase
+	local offset = targetRoot.Position + Vector3.new(0, chase.lift, 0) - root.Position
+	local flight = math.clamp(offset.Magnitude / chase.speed, chase.minFlight, chase.maxFlight)
+	move(offset.Unit, math.max(offset.Magnitude - chase.short, 0), flight, false, true)
+	predicted = current
+	return true
+end
 
 -- Shift: the dodge starts on this client at once (no wait for the server); the server pays for it and sends
 -- Combat.Halt if it refuses, which stops it.
@@ -1227,6 +1324,10 @@ function Hud.start()
 		end
 	end
 	Net.onClient("Combat.Halt", function()
+		if os.clock() - skyPredictedAt < 1 then
+			Fx.SkyAim.stop() -- the server refused the Sky Strike this client started
+			skyPredictedAt = 0
+		end
 		-- the server refused a dodge: stop the dodge this client predicted, never a glide, dive or dash
 		local dodging = predicted
 		predicted = nil

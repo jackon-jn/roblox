@@ -45,6 +45,7 @@ end
 
 local handlers: { [string]: (fx: any, color: Color3) -> () } = {}
 local hidePrompt: () -> () = function() end
+local chaseCue: { target: Model, expires: number }? = nil -- the launched body this player may chase now
 
 -- The chase: the chaser streaks up at the launched target (for `flight` seconds), grabs it with a flash and a
 -- freeze of both bodies, and hoists it over their head; the Throw follows.
@@ -95,6 +96,7 @@ function handlers.Chase(fx, color)
 	end
 	if mine(caster) then
 		hidePrompt()
+		chaseCue = nil
 		Feel.speedLines(flight + 0.25, 0.9, color)
 		task.delay(flight, Feel.zoomKick, 8, 0.35) -- the grab punches in
 	end
@@ -491,10 +493,17 @@ hidePrompt = function()
 	end
 end
 
+-- The chase this player can start now (Combat.Chase), for Hud to fly it at once on the click.
+function Interact.chaseCue(): Model?
+	local cue = chaseCue
+	return if cue and os.clock() < cue.expires and cue.target.Parent then cue.target else nil
+end
+
 local function onChase(target: any, seconds: any)
 	if typeof(target) ~= "Instance" or not target:IsA("Model") or type(seconds) ~= "number" then
 		return
 	end
+	chaseCue = { target = target, expires = os.clock() + seconds - 0.05 }
 	local root = rootOf(target)
 	if root == nil then
 		return
