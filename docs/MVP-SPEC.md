@@ -233,14 +233,14 @@ Replaces the always-succeeds `Inventory.Upgrade` of #53 (that remote and its row
 
 ### How an attempt runs
 
-1. **Begin.** The player at a forge picks an item (and optionally one essence and/or one charm). The server checks everything, takes the whole cost at once (gold, materials, essence, charm) and starts the attempt. The cost of reaching level N is the #53 cost: `upgrade.gold * N` gold and `materials * N` of each material.
+1. **Begin.** The player at a forge picks an item (and optionally one essence and/or one charm). The server checks everything, takes the whole cost at once (gold, materials, essence, charm), adds 1 to the item's pity bar in that same step (so an autosave can never hold "materials gone, pity unchanged"), and starts the attempt. Whether the bar was already full is read just before the +1 and kept with the attempt. The cost of reaching level N is the #53 cost: `upgrade.gold * N` gold and `materials * N` of each material.
 2. **Heat.** The server runs a heat clock on its own time (`workspace:GetServerTimeNow()`): heat falls from 1 to 0 over `HEAT_SECONDS = 8`. The hot window is heat at least 0.35, about the first 5.2 s. Every bellows pump slows cooling (see below).
-3. **Strike.** The client sends `Forge.Strike` with no timing; the server judges it by its own clock. Beats fall every `BEAT = 0.9` s from the start. A strike within `PERFECT = 0.12` s of a beat is Perfect (+3% success), within `GOOD = 0.25` s is Good (+1.5%), anything else, or any strike after the hot window, is a Miss (+0%). The strike bonus is capped at +15% in total.
+3. **Strike.** The client sends `Forge.Strike` with no timing; the server judges it by its own clock, at `receiveTime - min(ping, 0.1)` s, where `ping = player:GetNetworkPing()` (round-trip seconds per the Roblox docs, read in a `pcall`; 0 if it errors). This gives phone players at 150-200 ms back most of the Perfect window; a macro gains at most what the +15% cap allows. Beats fall every `BEAT = 0.9` s from the start. A strike within `PERFECT = 0.12` s of a beat is Perfect (+3% success), within `GOOD = 0.25` s is Good (+1.5%), anything else, or any strike after the hot window, is a Miss (+0%). The strike bonus is capped at +15% in total.
 4. **Crack.** The first `SAFE_STRIKES = 3` strikes can never crack the metal. From the 4th strike on, each strike rolls a crack: `6% * (strikes - 3)`, plus 4% more on a Miss. A crack ends the attempt at once as a failure. A charm lowers every crack chance by a quarter. The server shows the current crack chance after every strike, so the push-your-luck choice is visible.
-5. **Quench.** The player can quench at any time. The server rolls once: success chance = `min(0.95, base + strike bonus + charm)`, or 1.0 when the pity bar is full. A base of 100% (+1) stays 100%. At most `MAX_STRIKES = 12` strikes count; a 13th is dropped.
+5. **Quench.** The player can quench at any time. The server rolls once: success chance = `min(0.95, base + strike bonus + charm)`, or 1.0 when the bar was full at Begin. A base of 100% (+1) stays 100%. At most `MAX_STRIKES = 12` strikes count; a 13th is dropped.
 6. **Timeout.** 20 s after Begin the server quenches for the player. Moving more than 12 studs from the forge, dying, or leaving the game does the same (it resolves, it does not cancel; walking away is never a way to dodge a loss).
 
-On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar for it resets, and `Inventory.Sync` and the stat rebuild run as in #53. On a failure (roll lost or crack) the item stays at its level and the pity bar fills by one.
+On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar for it resets, and `Inventory.Sync` and the stat rebuild run as in #53. On a failure (roll lost or crack) the item stays at its level; the pity bar already took its +1 at Begin.
 
 ### Odds and pity
 
@@ -249,7 +249,7 @@ On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar
 | Base chance | 100% | 95% | 90% | 80% | 70% | 60% | 50% | 40% | 30% | 20% |
 | Failures for a guaranteed next try | 0 | 2 | 2 | 2 | 2 | 2 | 2 | 3 | 4 | 5 |
 
-- Pity: `needed = if base >= 1 then 0 else max(2, ceil(1 / base))`. The bar is per item id and counts failures at the item's next level; a success resets it to 0. When `fails >= needed` the next quench succeeds (a crack still fails: strike carefully on a full bar and quench early).
+- Pity: `needed = if base >= 1 then 0 else max(2, ceil(1 / base))`. The bar is per item id and counts attempts at the item's next level since the last success; `Begin` adds 1, a success resets it to 0. When `fails >= needed` at Begin the attempt's quench succeeds (a crack still fails: strike carefully on a full bar and quench early).
 - The client sees the exact chance (`base + bonus + charm`, capped) and the bar before and during every attempt.
 - `maxUpgrade` per item still applies, at most 10.
 
@@ -263,7 +263,7 @@ On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar
 
 ### Saved data (under the existing `Inventory` key, written only by `Inventory`)
 
-`Inventory.Upgrades = { [itemId] = level }` (unchanged) and new `Inventory.Forge = { Pity = { [itemId] = failures }, History = { [itemId] = { Attempts, Best } }, Elements = { [itemId] = element } }`. The attempt in progress (heat, strikes) is never saved. Missing keys read as empty, so older saves load.
+`Inventory.Upgrades = { [itemId] = level }` (unchanged) and new `Inventory.Forge = { Pity = { [itemId] = attempts since the last success }, History = { [itemId] = { Attempts, Best } }, Elements = { [itemId] = element } }`. The attempt in progress (heat, strikes) is never saved. Missing keys read as empty, so older saves load.
 
 ### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
 
@@ -288,12 +288,12 @@ Player attributes are unchanged. Inventory screens keep reading `Inventory.Sync`
 ### How a cheater would try it, and the answer
 
 - **Strike spam or macro timing:** the client sends no timing; the server uses its own clock and a 0.25 s minimum gap. Spam beyond that is dropped and changes nothing. Past the safe strikes every strike raises the crack chance, so spam makes failure more likely. The total bonus is capped at +15%.
-- **High latency or lag:** the Perfect and Good windows are judged on the server's receive time. A player with high ping lands later and gets worse quality; there is no grace beyond the windows. The 20 s timeout is counted from the server, not the client.
-- **Leaving mid-attempt:** the server resolves the attempt (a quench roll) before the profile is released, so a disconnect is never a free reroll. If the server itself crashes, the data returns to the last autosave: the materials may come back, but so does the item level (nothing is duplicated).
+- **High latency or lag:** the Perfect and Good windows are judged on the server's receive time. Each strike is judged at receive time minus `min(ping, 0.1)` s (ping measured by the server), so a phone at 150-200 ms still lands Perfects; beyond 0.1 s a slower player gets worse quality. The 20 s timeout is counted from the server, not the client.
+- **Leaving mid-attempt:** the server resolves the attempt (a quench roll) before the profile is released, so a disconnect is never a free reroll. If the server itself crashes, the data returns to the last autosave. The cost and the pity +1 are taken together at Begin, so a save never holds one without the other: either the attempt never happened, or the materials are gone and the bar is filled (never worse than a plain failure). Nothing is duplicated.
 - **Two attempts at once:** one attempt per player (a second `Begin` is dropped). Two clients of a hacker cannot split one inventory: the take is done on the server in one step.
 - **Reconnect:** the attempt was resolved on leave, so a rejoining player gets the saved result and `Forge.State = nil`. Pity, history and elements are saved and survive.
 - **Forged inputs:** item, essence and station are checked by id on the server; the odds, caps and costs come from the data table only. The client cannot send a chance, a timing, a quality or a result.
-- **Pity abuse:** the bar is per item and per level and written only by the forge. A crack or a lost roll fills it once. It cannot be filled by `Begin` followed by leaving, because leaving resolves the attempt like any other.
+- **Pity abuse:** the bar is per item and per level and written only by the forge. `Begin` fills it by one and costs the whole attempt, so it is never free; leaving resolves the attempt like any other.
 - **Bellows farming:** XP is paid once per attempt to the helper and the owner, the attempt costs real materials, and the owner cannot be their own helper. A bot pair gains nothing a player does not.
 - **Refunds:** there are none. A failure keeps the item and loses the attempt's materials, gold, essence and charm. A cheater cannot cancel to get them back: `Forge.Quench` is the only way out and it rolls.
 
