@@ -147,7 +147,7 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 		if player.Parent == Players and type(share) == "number" and share > 0 then
 			local fraction = math.min(share, 1)
 			if reward.fadeAbove then
-				fraction *= math.max(0, 1 - FADE_PER_LEVEL * (Progression.level(player) - reward.fadeAbove))
+				fraction *= math.clamp(1 - FADE_PER_LEVEL * (Progression.level(player) - reward.fadeAbove), 0, 1)
 			end
 			local xpGain, goldGain = math.floor(reward.xp * fraction), math.floor(gold * fraction)
 			if xpGain > 0 or goldGain > 0 then
