@@ -113,11 +113,13 @@ function handlers.Chase(fx, color)
 		if mine(caster) then
 			local fromSun = (sun.at - targetRoot.Position) * Vector3.new(1, 0, 1)
 			local away = if fromSun.Magnitude > 0.5 then -fromSun.Unit else Vector3.xAxis
-			local low = targetRoot.Position - UP * 14 + away * 10
+			local low = targetRoot.Position - UP * 22 + away * 16
 			local t0 = workspace:GetServerTimeNow()
+			-- from far below and off to the side: both bodies small and black on the disc, never filling the screen
+			local side = away:Cross(UP)
 			Choreo.shot({
-				{ t = 0, eye = root.Position - unit * 8 + UP * 2, focus = targetRoot.Position, fov = 72 },
-				{ t = flight, eye = low, focus = sun.at:Lerp(targetRoot.Position, 0.5), fov = 64 },
+				{ t = 0, eye = root.Position + side * 14 + away * 6 + UP * 1, focus = targetRoot.Position, fov = 72 },
+				{ t = flight, eye = low + side * 6, focus = sun.at:Lerp(targetRoot.Position, 0.5), fov = 64 },
 				{ t = flight + 0.6, eye = low + UP * 2, focus = sun.at:Lerp(targetRoot.Position, 0.4), fov = 60 },
 			}, t0, flight + 0.7)
 		end

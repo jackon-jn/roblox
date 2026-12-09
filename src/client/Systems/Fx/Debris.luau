@@ -49,10 +49,15 @@ local function takeRock(): Part?
 	return part
 end
 
+-- Torn ground reads as rock, never as a plastic toy brick: a plastic floor gives slate, and no face shows studs.
+local PLASTIC = { [Enum.Material.Plastic] = true, [Enum.Material.SmoothPlastic] = true }
 local function dress(part: Part, floor: Floor, size: Vector3)
 	part.Size = size
 	part.Color = floor.color:Lerp(Color3.new(), math.random() * 0.25)
-	part.Material = floor.material
+	part.Material = if PLASTIC[floor.material] then Enum.Material.Slate else floor.material
+	part.TopSurface, part.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+	part.FrontSurface, part.BackSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+	part.LeftSurface, part.RightSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 	part.Transparency = 0
 end
 

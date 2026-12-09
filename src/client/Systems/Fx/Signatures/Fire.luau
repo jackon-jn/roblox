@@ -1045,13 +1045,14 @@ local function secondSun(at: Vector3)
 	local corona = Pool.part("SunCorona")
 	corona.Shape = Enum.PartType.Ball
 	corona.Material = Enum.Material.Neon
-	corona.Color = ORANGE
-	corona.Transparency = 0.45
+	corona.Color = YELLOW
+	corona.Material = Enum.Material.ForceField
+	corona.Transparency = 0
 	local halo = Pool.part("SunHalo")
 	halo.Shape = Enum.PartType.Cylinder
-	halo.Material = Enum.Material.Neon
-	halo.Color = YELLOW
-	halo.Transparency = 0.3
+	halo.Material = Enum.Material.ForceField
+	halo.Color = ORANGE
+	halo.Transparency = 0
 	local parts: { BasePart } = { core, corona, halo }
 	local light = Instance.new("PointLight")
 	light.Color = YELLOW
@@ -1077,11 +1078,11 @@ local function secondSun(at: Vector3)
 		local size = 13 * pop * fade * (1 + 0.04 * math.sin(age * 14))
 		local camera = workspace.CurrentCamera
 		local facing = if camera then CFrame.lookAt(at, camera.CFrame.Position) else CFrame.new(at)
-		core.Size = Vector3.one * size * 0.55
+		core.Size = Vector3.one * size * 0.7
 		core.CFrame = CFrame.new(at)
-		corona.Size = Vector3.one * size
+		corona.Size = Vector3.one * size * 0.95
 		corona.CFrame = CFrame.new(at)
-		halo.Size = Vector3.new(0.3, size * 1.6, size * 1.6)
+		halo.Size = Vector3.new(0.2, size * 1.45, size * 1.45)
 		halo.CFrame = facing * CFrame.Angles(0, math.pi / 2, age * 0.8)
 	end)
 end
