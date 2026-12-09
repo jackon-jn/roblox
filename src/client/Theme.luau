@@ -2,6 +2,7 @@
 -- Design tokens (colours, fonts, sizes) and the small UI helpers every client screen is built from.
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 local Theme = {}
 
@@ -18,8 +19,8 @@ Theme.color = {
 	muted = Color3.fromRGB(168, 153, 128), -- secondary text
 	health = Color3.fromRGB(190, 52, 46),
 	shield = Color3.fromRGB(226, 232, 244),
-	energy = Color3.fromRGB(72, 142, 224),
-	stamina = Color3.fromRGB(126, 190, 92),
+	energy = Color3.fromRGB(70, 120, 190), -- bars other than health are muted so health reads first
+	stamina = Color3.fromRGB(120, 165, 95),
 	stagger = Color3.fromRGB(240, 200, 90),
 }
 
@@ -37,6 +38,27 @@ Theme.size = {
 	corner = 4,
 	gap = 6,
 	row = 36, -- height of a button row; big enough for a thumb
+}
+
+-- Named text sizes (px), phone-safe. Use these for new text; `size` above is what older screens use.
+Theme.type = {
+	title = 30,
+	heading = 20,
+	body = 16,
+	hud = 14, -- numbers on bars and slots
+	caption = 12, -- the floor
+}
+
+-- Border thickness (px).
+Theme.line = {
+	thin = 1,
+	normal = 2,
+	strong = 3,
+}
+
+Theme.gradient = {
+	-- multiplies the fill: top as is, bottom about 13% darker
+	panel = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(222, 222, 222)),
 }
 
 local function apply(instance: Instance, props: Props?, parent: Instance?)
@@ -74,6 +96,14 @@ function Theme.stroke(parent: Instance, color: Color3?, thickness: number?): UIS
 	return stroke
 end
 
+-- The one UI tween: Quad Out, started at once. Fades use it so they all feel alike.
+function Theme.tween(instance: Instance, seconds: number, goal: Props): Tween
+	local info = TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local tween = TweenService:Create(instance, info, goal)
+	tween:Play()
+	return tween
+end
+
 function Theme.pad(parent: Instance, pixels: number)
 	local padding = Instance.new("UIPadding")
 	local inset = UDim.new(0, pixels)
@@ -95,7 +125,11 @@ function Theme.panel(parent: Instance?, props: Props?): Frame
 	frame.BackgroundColor3 = Theme.color.panel
 	frame.BorderSizePixel = 0
 	Theme.corner(frame)
-	Theme.stroke(frame)
+	Theme.stroke(frame, nil, Theme.line.normal)
+	local shade = Instance.new("UIGradient")
+	shade.Color = Theme.gradient.panel
+	shade.Rotation = 90
+	shade.Parent = frame
 	apply(frame, props, parent)
 	return frame
 end
@@ -164,7 +198,7 @@ function Theme.bar(parent: Instance?, color: Color3, props: Props?): (Frame, Fra
 	back.BorderSizePixel = 0
 	back.ClipsDescendants = true
 	Theme.corner(back, 3)
-	Theme.stroke(back)
+	Theme.stroke(back, nil, Theme.line.normal)
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
 	fill.BackgroundColor3 = color
