@@ -1,6 +1,7 @@
 --!strict
 -- Test enemies: training dummies, a boss dummy and simple bandits that chase and hit players. Spawn points are
 -- found by CollectionService tag (TrainingDummySpawn, BossDummySpawn, BanditSpawn, BanditCamp). One AI loop.
+-- Other systems use `spawn` (one-off enemies) and `onKilled` (death callbacks with each player's credit).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -10,7 +11,17 @@ local Combat = require(script.Parent.Combat)
 local Core = Combat.Core
 
 type Kind = "Dummy" | "Boss" | "Bandit"
-type Enemy = { model: Model, kind: Kind, home: CFrame, nextAttack: number, lastHurt: number, lastHealth: number }
+type Enemy = {
+	model: Model,
+	kind: Kind,
+	home: CFrame,
+	nextAttack: number,
+	lastHurt: number,
+	lastHealth: number,
+	level: number,
+}
+export type SpawnOptions = { respawn: boolean?, level: number?, attributes: { [string]: any }? }
+export type KilledCallback = (kind: string, model: Model, credit: { [Player]: number }) -> ()
 
 local Enemies = {}
 
@@ -24,6 +35,8 @@ local BANDIT_DAMAGE = 30
 local BANDIT_ATTACK_TIME = 1.5
 local BANDITS_PER_CAMP = 3
 local MAX_ENEMIES = 40
+local MAX_LEVEL = 100
+local LEVEL_SCALE = 0.2 -- health and damage added per level above 1
 
 local SETTINGS: { [Kind]: { health: number, speed: number, name: string, skin: Color3, shirt: Color3, pants: Color3 } } =
 	{
@@ -54,8 +67,9 @@ local SETTINGS: { [Kind]: { health: number, speed: number, name: string, skin: C
 	}
 
 local enemies: { Enemy } = {}
+local killedCallbacks: { KilledCallback } = {}
 
-local function build(kind: Kind, at: CFrame): Model?
+local function build(kind: Kind, at: CFrame, level: number): Model?
 	local settings = SETTINGS[kind]
 	local description = Instance.new("HumanoidDescription")
 	description.HeadColor = settings.skin
@@ -73,12 +87,14 @@ local function build(kind: Kind, at: CFrame): Model?
 	end
 	model.Name = settings.name
 	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
-	humanoid.MaxHealth = settings.health
-	humanoid.Health = settings.health
+	local health = settings.health * (1 + LEVEL_SCALE * (level - 1))
+	humanoid.MaxHealth = health
+	humanoid.Health = health
 	humanoid.WalkSpeed = settings.speed
 	humanoid.DisplayName = settings.name
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
 	humanoid.BreakJointsOnDeath = false
+	model:SetAttribute("Level", level)
 	model:SetAttribute("BaseSpeed", settings.speed)
 	model:SetAttribute("Statuses", "")
 	model:SetAttribute("Stagger", 0)
@@ -97,30 +113,59 @@ local function build(kind: Kind, at: CFrame): Model?
 	return model
 end
 
-local function spawnEnemy(kind: Kind, at: CFrame): boolean
-	if #enemies >= MAX_ENEMIES then
-		return false
+-- Last hitter takes the whole credit: Combat does not track damage per player (shortcut: upgrade when it does).
+local function creditFor(model: Model): { [Player]: number }
+	local last = Core.state(model).lastAttacker
+	if last and last.Parent == Players then
+		return { [last] = 1 }
 	end
-	local model = build(kind, at)
+	return {}
+end
+
+local function spawnEnemy(kind: Kind, at: CFrame, opts: SpawnOptions?): Model?
+	if #enemies >= MAX_ENEMIES then
+		return nil
+	end
+	local level = if opts and opts.level then math.clamp(math.floor(opts.level), 1, MAX_LEVEL) else 1
+	local model = build(kind, at, level)
 	if model == nil then
-		return false
+		return nil
+	end
+	if opts and opts.attributes then
+		for name, value in opts.attributes do
+			model:SetAttribute(name, value)
+		end
 	end
 	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
-	local enemy: Enemy =
-		{ model = model, kind = kind, home = at, nextAttack = 0, lastHurt = 0, lastHealth = humanoid.Health }
+	local enemy: Enemy = {
+		model = model,
+		kind = kind,
+		home = at,
+		nextAttack = 0,
+		lastHurt = 0,
+		lastHealth = humanoid.Health,
+		level = level,
+	}
 	table.insert(enemies, enemy)
 	humanoid.Died:Once(function()
+		local credit = creditFor(model)
+		for _, callback in killedCallbacks do
+			task.spawn(callback, kind, model, credit)
+		end
 		task.wait(RESPAWN_TIME)
 		local index = table.find(enemies, enemy)
 		if index then
 			table.remove(enemies, index)
 		end
 		model:Destroy()
-		while not spawnEnemy(kind, at) do
+		if opts and opts.respawn == false then
+			return
+		end
+		while spawnEnemy(kind, at, opts) == nil do
 			task.wait(RESPAWN_TIME)
 		end
 	end)
-	return true
+	return model
 end
 
 local function nearestTarget(enemy: Enemy, position: Vector3): (Model?, Vector3?)
@@ -170,7 +215,7 @@ local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now
 		})
 		local miss = if Combat.Status.has(enemy.model, "Disoriented") then 0.1 else 0
 		if math.random() >= miss then
-			Combat.enemyHit(enemy.model, target, BANDIT_DAMAGE)
+			Combat.enemyHit(enemy.model, target, BANDIT_DAMAGE * (1 + LEVEL_SCALE * (enemy.level - 1)))
 		end
 	end
 end
@@ -220,6 +265,29 @@ local function spawnFromTag(tag: string, kind: Kind)
 		task.spawn(onTagged, instance)
 	end
 	CollectionService:GetInstanceAddedSignal(tag):Connect(onTagged)
+end
+
+--[[
+	A one-off enemy for quests and dungeon floors (no respawn unless `opts.respawn` is true), scaled by `opts.level`.
+	Returns nil for an unknown kind or when the enemy cap is reached.
+]]
+function Enemies.spawn(kind: string, at: CFrame, opts: SpawnOptions?): Model?
+	if SETTINGS[kind :: Kind] == nil then
+		return nil
+	end
+	local options: SpawnOptions = opts or {}
+	return spawnEnemy(kind :: Kind, at, {
+		respawn = options.respawn == true,
+		level = options.level,
+		attributes = options.attributes,
+	})
+end
+
+--[[
+	Calls `callback(kind, model, credit)` once per enemy death; `credit` maps each player to a 0-1 share.
+]]
+function Enemies.onKilled(callback: KilledCallback)
+	table.insert(killedCallbacks, callback)
 end
 
 function Enemies.start()
