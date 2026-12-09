@@ -32,6 +32,12 @@ local function publish(player: Player)
 	end
 end
 
+local function fireLevelChanged(player: Player)
+	for _, callback in levelUpCallbacks do
+		task.spawn(callback, player)
+	end
+end
+
 -- A whole number of at least 1, or nil: every amount a caller passes is checked here.
 local function wholeAmount(amount: number): number?
 	if type(amount) ~= "number" or amount ~= amount or amount < 1 or amount == math.huge then
@@ -70,9 +76,7 @@ function Progression.addXp(player: Player, amount: number, _source: string): num
 	end
 	publish(player)
 	if gained > 0 then
-		for _, callback in levelUpCallbacks do
-			task.spawn(callback, player)
-		end
+		fireLevelChanged(player)
 	end
 	return gained
 end
@@ -150,6 +154,7 @@ function Progression.start()
 	local function onPlayer(player: Player)
 		if PlayerData.whenLoaded(player) then
 			publish(player)
+			fireLevelChanged(player) -- a saved level-10 player gets level-10 stats from the first build
 		end
 	end
 	Players.PlayerAdded:Connect(onPlayer)
