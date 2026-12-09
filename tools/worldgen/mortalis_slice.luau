@@ -386,6 +386,136 @@ function M.breakup(parent)
 	out.Parent = parent
 end
 
+-- Look pass, steps 2 and 3: warm spot-lit lantern posts between the plaza and the south gate (inside the SafeZone,
+-- radius 240 around -60,380; none beyond it), a cold glow at the cave mouth, two threshold pillars at the zone line.
+function M.road(parent)
+	local WOODC = Color3.fromRGB(60, 44, 32)
+	local lanterns = Instance.new("Model")
+	lanterns.Name = "RoadLanterns"
+	lanterns.Parent = parent
+	for _, z in { 574, 600 } do
+		for _, x in { -66, -54 } do
+			local y, side = gy(x, z), x < -60 and 1 or -1
+			part(lanterns, "Post", Vector3.new(0.5, 9, 0.5), CFrame.new(x, y + 4.5, z), "oak", WOODC)
+			part(lanterns, "Arm", Vector3.new(0.4, 0.4, 1.6), CFrame.new(x, y + 8.6, z + 0.8 * side), "oak", WOODC)
+			local g = part(
+				lanterns,
+				"LanternGlow",
+				Vector3.new(0.8, 1.2, 0.8),
+				CFrame.new(x, y + 8, z + 1.6 * side),
+				Enum.Material.Neon,
+				Color3.fromRGB(255, 190, 110)
+			)
+			g.Transparency = 0.15
+			for _, c in { { "LanternCap", 0.8 }, { "LanternBase", -0.8 } } do
+				part(
+					lanterns,
+					c[1],
+					Vector3.new(1.3, 0.25, 1.3),
+					g.CFrame * CFrame.new(0, c[2], 0),
+					Enum.Material.Metal,
+					IRON
+				)
+			end
+			local s = Instance.new("SpotLight")
+			s.Face, s.Angle, s.Range, s.Brightness, s.Color, s.Shadows = Enum.NormalId.Bottom, 120, 26, 2.5, WARM, false
+			s.Parent = g
+		end
+	end
+	local cave = Instance.new("Model")
+	cave.Name = "CaveGlow"
+	cave.Parent = parent
+	local pane = part(
+		cave,
+		"ColdPane",
+		Vector3.new(4, 3.5, 0.3),
+		CFrame.new(-130, 33.4, 673.4),
+		Enum.Material.Neon,
+		Color3.fromRGB(30, 110, 95)
+	)
+	pane.Transparency = 0.3
+	local sl = Instance.new("SurfaceLight")
+	sl.Face, sl.Angle, sl.Range, sl.Brightness, sl.Color, sl.Shadows =
+		Enum.NormalId.Front, 140, 30, 3, Color3.fromRGB(80, 220, 190), false
+	sl.Parent = pane
+	local thr = Instance.new("Model")
+	thr.Name = "Threshold"
+	thr.Parent = parent
+	for _, x in { -75, -45 } do
+		local y = gy(x, 622)
+		local p = part(thr, "Pillar", Vector3.new(3, 10, 3), CFrame.new(x, y + 5, 622), "stone", DARKSTONE)
+		part(
+			thr,
+			"PillarCap",
+			Vector3.new(4, 1, 4),
+			CFrame.new(x, y + 10.5, 622),
+			"stone",
+			Color3.fromRGB(110, 102, 92)
+		)
+		for _, f in { { Enum.NormalId.Back, "Havenrest" }, { Enum.NormalId.Front, "The Wild" } } do
+			local gui = Instance.new("SurfaceGui")
+			gui.Face, gui.CanvasSize, gui.LightInfluence = f[1], Vector2.new(120, 200), 0.4
+			gui.Parent = p
+			local t = Instance.new("TextLabel")
+			t.Size, t.BackgroundTransparency, t.Text = UDim2.fromScale(1, 1), 1, f[2]
+			t.Font, t.TextColor3, t.TextScaled = Enum.Font.Fondamento, Color3.fromRGB(240, 220, 170), true
+			t.Parent = gui
+		end
+	end
+end
+
+-- Look pass, step 5: LimestoneBrick on every Limestone part of Town.Walls and Town.Castle (555 parts on 2026-12-10).
+-- Originals are kept in attributes OrigMaterial, OrigVariant, OrigColor; revert with M.revertWalls().
+-- Value varies by up to 5% per wall segment (8 degrees around the town centre) or per castle block, never one colour per wall.
+-- No MaterialService override: only these parts get the variant.
+function M.walls()
+	local centre = Vector3.new(-60, 0, 380)
+	local mult = {}
+	local function factor(key)
+		if not mult[key] then
+			mult[key] = 1
+				+ Random.new(#key * 131 + string.byte(key, #key) * 7 + string.byte(key, 2)):NextNumber(-0.05, 0.05)
+		end
+		return mult[key]
+	end
+	local n = 0
+	for _, g in { "Walls", "Castle" } do
+		for _, d in root.Town[g]:GetDescendants() do
+			if d:IsA("BasePart") and d.Material == Enum.Material.Limestone and d.MaterialVariant == "" then
+				if d:GetAttribute("OrigMaterial") == nil then
+					d:SetAttribute("OrigMaterial", d.Material.Name)
+					d:SetAttribute("OrigVariant", d.MaterialVariant)
+					d:SetAttribute("OrigColor", d.Color)
+				end
+				local key
+				if g == "Walls" then
+					local v = d.Position - centre
+					key = "W" .. math.floor((math.deg(math.atan2(v.Z, v.X)) + 360) % 360 / 8)
+				else
+					local m = d:FindFirstAncestorOfClass("Model")
+					key = "C" .. (m and m.Name or "x") .. math.floor(d.Position.X / 20) .. math.floor(d.Position.Z / 20)
+				end
+				local h, s, v = d.Color:ToHSV()
+				d.Color = Color3.fromHSV(h, s, math.clamp(v * factor(key), 0, 1))
+				d.MaterialVariant = "LimestoneBrick"
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
+function M.revertWalls()
+	for _, d in root.Town:GetDescendants() do
+		if d:IsA("BasePart") and d:GetAttribute("OrigMaterial") ~= nil then
+			d.Material = Enum.Material[d:GetAttribute("OrigMaterial")]
+			d.MaterialVariant = d:GetAttribute("OrigVariant")
+			d.Color = d:GetAttribute("OrigColor")
+			d:SetAttribute("OrigMaterial", nil)
+		end
+	end
+end
+
 function M.run()
 	assert(game.PlaceId == 119765752663302, "run this in Test")
 	assert(root:GetAttribute("Owner") == "jackon-jn", "Mortalis Owner is not jackon-jn")
@@ -413,6 +543,7 @@ function M.run()
 	signpost(folder, -60, 546)
 	castleFront(folder)
 	M.breakup(folder)
+	M.road(folder)
 	return "slice built"
 end
 
