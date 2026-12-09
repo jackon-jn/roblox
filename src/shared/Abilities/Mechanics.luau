@@ -164,7 +164,8 @@ local LIST: { Mechanic } = {
 		"A rain of meteors for 5 s on a circle that follows the caster's pointer"
 	),
 	m("Storm", "Field", 0.5, 0.4, "Outwalk it", "Moving area that drifts toward the aim"),
-	m("Aura", "Field", 0.3, 0.3, "Keep distance", "Area that follows the caster"),
+	-- Aura's 0.7 s windup is Char Mantle's implosion (0.5 s) and the silence before the snap (0.2 s)
+	m("Aura", "Field", 0.7, 0.3, "Keep distance; interrupt the implosion", "Area that follows the caster"),
 	m("Cloud", "Field", 0.4, 0.3, "Fight outside it", "Blocks targeting through it"),
 	m("Cage", "Field", 0.7, 0.5, "Leave before it closes", "Ring wall that keeps enemies in"),
 	m("Gates", "Field", 0.4, 0.3, "Camp the exit", "Linked gates"),
