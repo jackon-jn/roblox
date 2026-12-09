@@ -24,6 +24,7 @@ local TEMPLATE = {
 	},
 	Quests = { Active = {} :: { [string]: number }, Done = {} :: { [string]: number } },
 	Dungeon = { BestFloor = 0 },
+	Audio = { Master = 1, Music = 1, Effects = 1 },
 }
 
 export type Data = typeof(TEMPLATE)
