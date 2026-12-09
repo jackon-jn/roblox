@@ -545,35 +545,34 @@ The server picks living-world events on a timer, so every session's world differ
 | Event | What happens | Why in v1 |
 |---|---|---|
 | **Raid** | Bandits attack a village (`RaidPoint`) for a few minutes. | Cheapest: Bandit exists and #62 already proved the loop. The director takes over its scheduling (open fork). |
-| **Growing camp** | A `GrowCamp` site counts the time since it was last cleared. Each 5 minutes left alone adds one enemy (up to a cap). Clearing it pays a reward and resets it. | "Ignore it and it gets worse" with no new enemy kind; sends players back to the wild. |
-| **Storm** | Weather for about 4 minutes (`workspace` attribute; the client tints the sky). Extra Scrappers appear around `StormSite` parts and pay a little more while it lasts. | The no-night replacement for night-only enemies. The look is client-only; the enemies are existing kinds. |
+| **Growing camp** | A `GrowCamp` site starts with 2 enemies and gains one every 150 s while the event lasts (up to 12). Clearing them all pays the reward. | "Ignore it and it gets worse" with no new enemy kind; sends players back to the wild. |
+| **Storm** | Weather for up to 4 minutes (`workspace` attribute `Weather`; no sky tint in this PR). Extra Scrappers appear around `StormSite` parts. | The no-night replacement for night-only enemies. The look is client-only; the enemies are existing kinds. |
 | **Breach** | Dungeon-range enemies spill out around a `BreachSite` (outside the safe zone) for about 5 minutes; anyone can fight them. | Already promised in "Dungeon and open world bridges". Sigil drops arrive when sigils exist; until then it pays XP and gold only. |
 
-Deferred, with the reason: **wandering boss** needs a mobile boss kind (roster issue #68; `Boss` is a stationary dummy). **Caravan ambush** needs an escort or path NPC that does not exist. **Rifts** (a temporary `DungeonEntrance`) need the Dungeon floors follow-up.
+Deferred, with the reason: **wandering boss** needs a mobile boss kind (roster issue #68; `Boss` is a stationary dummy). **Caravan ambush** needs an escort or path NPC that does not exist. **Rifts** (a temporary `DungeonEntrance`) need the Dungeon floors follow-up. Tracked in #110 (wandering boss and caravan ambush).
 
 ### Scheduling (server only, not saved)
 
 - One loop, every 10 s. It does nothing while no player is online, and starts nothing in a server's first 3 minutes.
-- At most **1 big event at a time** (Breach, Storm) plus at most **1 small event** (Raid, Growing camp reward). Gate Surge (#91) is a separate system: while a surge is `warning` or `active` the director starts nothing and only finishes what is already on.
+- At most **1 big event at a time** (Breach, Storm) plus at most **1 small event** (Raid, Growing camp). Gate Surge (#91) is a separate system: while a surge is `warning` or `active` the director starts nothing and only finishes what is already on.
 - Start: when the global gap (random 6-10 minutes after the last start) has passed, pick by weight among events whose own cooldown has passed (Raid 8 min, Breach 20 min, Storm 25 min) and whose site tag has at least one part. A tag with no part means that event is never picked (one console warning).
 - The same event never runs twice in a row. Each event has a hard `duration`; leftovers are destroyed when it ends.
-- Dev places (matched by `PlaceId`, never `IsStudio`) also run an event when the `workspace` attribute `DirectorTrigger` is set to an event id from a server-side `execute_luau`. The server clears it. Test and the live game ignore it.
+- Dev places (matched by `PlaceId`, never `IsStudio`) also run an event when the `workspace` attribute `DirectorTrigger` is set to an event id from a server-side `execute_luau`. The server clears it. In dev places the attribute `DirectorGap` (seconds) also drops the warm-up and shortens the next gap to that value, so a test need not wait minutes; it is never in data. Test and the live game ignore it.
 - Later LiveConfig (#104) keys: `WorldDirector.enabled`, `.intervalMult`, `.rewardMult`, read at the moment of use, never mid-event.
 
 ### How it uses what exists
 
 - **Spawning:** `Enemies.spawn(kind, cframe, { respawn = false, level = L, attributes = { EventId = <id> } })`. A `nil` return (cap of 40 or unknown kind) means that enemy does not exist. An event that spawned none is skipped and its cooldown is not used. The director never edits Enemies or Combat.
-- **Scaling:** `n` = players whose root is within 150 studs of the site when the event starts (0 counts as 1). Count = `min(cap, count + perPlayer * (n - 1))`, at most 12 per event. A solo player can win. No health scaling in v1.
+- **Scaling:** `n` = players whose root is within 150 studs of the site when the event starts (0 counts as 1). Count = `min(cap, count + perPlayer * (n - 1))`, at most 12 per event. A solo player can win. Every event enemy carries the attributes `EventId` and `EventRun`; other systems that scale enemy health by nearby players (`coop`) must skip enemies with `EventId`, because event counts already scale with players.
 - **Kills:** one `Enemies.onKilled` subscription adds `credit` shares of `EventId` enemies to that event's contribution table. Normal kill XP and gold come from Progression's own kill path, unchanged.
-- **Event reward (win only):** each player with contribution above 0 gets one `Progression.grant(player, xp, gold, "WorldEvent:<id>", items)` from the event's `reward` row (Growing camp pays more for each growth step it reached). Same pool maths as Gate Surge: `part = min(contribution / total * participants, 1)`. Items later through `Inventory.add`.
+- **Event reward (win only):** each player with contribution above 0 gets one `Progression.grant(player, xp, gold, "WorldEvent:<id>", items)` from the event's `reward` row . Same pool maths as Gate Surge: `part = min(contribution / total * participants, 1)`. Items later through `Inventory.add`.
 - **Contribution counts only** while the player's root is within the event's `Radius + 10` when the enemy dies, so ranged hits from the safe zone count nothing.
-- **Safe zone:** a site inside a `SafeZone` part is refused at start (read from the part, not by name). Enemies have no leash yet, so every 1 s an event enemy found inside the safe zone is moved back to its spawn point. `shortcut: manual move-back, replace with the Enemies leash option when it exists.`
+- **Safe zone:** a site inside a `SafeZone` is refused (round: distance on the ground from the part to its `Radius` attribute, 240 when missing) at start (read from the part, not by name). Enemies have no leash yet, so every 1 s an event enemy found inside the safe zone is moved back to its spawn point. `shortcut: manual move-back, replace with the Enemies leash option when it exists.`
 
 ### Remotes and replicated state
 
-- **No client-to-server remote.** Clients cannot start, skip or influence an event, so no `Net.on` check exists in v1. A future one must check types, ranges and ownership like every other remote.
-- Server to client, through Net: `WorldDirector.Announce(eventId, phase, endsAt)` to all; `phase` is `"start" | "end"`, `endsAt` from `workspace:GetServerTimeNow()`. Late joiners read the attributes.
-- Attributes on `workspace` (read-only for clients): `DirectorEvent` (event id or `""`), `DirectorEndsAt`, `Weather` (`"clear" | "storm"`). The client `Ambience` system adds the storm tint from `Weather` (a separate small change by the Ambience owner).
+- **No client-to-server remote.** Clients cannot start, skip or influence an event, so no `Net.on` check exists in v1. A future one must check types, ranges and ownership like every other remote. No `Net.fire` either: the banner reads the attributes.
+- Attributes on `workspace` (read-only for clients): `DirectorEvent` (event id or `""`), `DirectorEndsAt`, `Weather` (`"clear" | "storm"`). The storm sky tint in the client `Ambience` system is a separate small PR after the story builder's Ambience change lands; until then a storm is extra Scrappers and the banner only.
 
 ### World tags
 
@@ -587,9 +586,9 @@ Deferred, with the reason: **wandering boss** needs a mobile boss kind (roster i
 
 ### Edge cases
 
-- **No players near** at the start: pick another site; none left means the event is skipped. If everyone leaves mid-event it runs to its end and is destroyed, and nothing is paid to absent players.
+- **No players near** at the start: pick another site; none left means the event is skipped. If every player near it leaves but others stay on the server, it runs to its end and is destroyed; nothing is paid to absent players.
 - **Player leaves mid-event:** their contribution stays in the pool maths but the payout is skipped. Rejoining does not restore it.
-- **Server empty:** the loop pauses and open events are destroyed.
+- **Server empty (0 players on the server):** open events are destroyed at once, unpaid, and nothing starts.
 - **Enemy cap (40, shared with every system):** check the `nil` return; never retry in a loop.
 - **Two systems, one tag:** `RaidPoint` is also read by the #62 raid. Only one of them may run the raid (open fork).
 - **Shutdown mid-event:** nothing is saved, so nothing is lost.
