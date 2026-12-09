@@ -1,6 +1,6 @@
 --!nonstrict
 -- Headless dry run of mortalis_regions: counts voxels per chunk without Studio.
--- Run: lune run regions_dryrun [first] [last]   (from tools/worldgen)
+-- Run: lune run regions_dryrun [first] [last] [shell]   (from tools/worldgen)
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
@@ -49,6 +49,7 @@ local R = load("mortalis_regions.luau")
 
 local list = R.chunks()
 local first, last = tonumber(process.args[1]) or 1, tonumber(process.args[2]) or #list
+R.SHELL = tonumber(process.args[3]) or R.SHELL -- skin thickness under the surface, studs
 local total, t0 = 0, os.clock()
 for k = first, math.min(last, #list) do
 	local n = R.buildChunk(list[k], true)

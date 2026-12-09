@@ -49,30 +49,23 @@ local R = load("mortalis_regions.luau")
 
 -- ---------------------------------------------------------------- plan data (docs/worlds/MORTALIS-REGIONS.md)
 local PLAZA = { x = -35, z = 716, eye = 35 }
--- N: number on the map. kind: L landmark, W waystone, M major POI, m medium POI, R reveal point
+-- kind: L landmark (numbered 1-4 = the exit landmarks), W waystone, M major POI, m medium POI, s minor POI
 local MARKS = {
 	{ 1, "L", 360, -1800, "Crown" },
 	{ 2, "L", 1280, 880, "Sunspire" },
 	{ 3, "L", 150, 1650, "Temple" },
 	{ 4, "L", -1800, 640, "Lighthouse" },
-	{ 5, "R", 1400, -40, "Desert ridge reveal" },
-	{ 6, "R", 210, 1250, "Jungle dog-leg reveal" },
-	{ 7, "R", -1330, 200, "Coast bluff reveal" },
-	{ 8, "R", 260, -1450, "Peaks shoulder reveal" },
-	{ 9, "W", 1400, -40, "Ridge waystone" },
-	{ 10, "W", 1500, 100, "Oasis waystone" },
-	{ 11, "W", 160, 1450, "Settlement waystone" },
-	{ 12, "W", -1500, 120, "Harbour waystone" },
-	{ 13, "W", 260, -1650, "Cirque waystone" },
-	{ 14, "W", -1640, 600, "Lighthouse waystone" },
-	{ 15, "W", 1830, -210, "Statue waystone" },
-	{ 16, "M", 1900, -250, "Half-buried statue" },
-	{ 17, "M", -1650, -100, "Shipwreck" },
-	{ 18, "M", 1050, -1500, "NE badlands arch" },
-	{ 19, "M", 1000, 1500, "SE savanna baobab grove" },
-	{ 20, "M", -1000, 1500, "SW mangrove stilt village" },
-	{ 21, "M", -900, -1500, "NW fjord ice cave" },
 }
+for _, w in R.WAYSTONES do
+	table.insert(MARKS, { 0, "W", w[2], w[3], w[1] })
+end
+for _, m in R.MAJOR do
+	table.insert(MARKS, { 0, "M", m[2], m[3], m[1] })
+end
+local POIS = R.pois()
+for _, p in POIS do
+	table.insert(MARKS, { 0, if p[1] == "medium" then "m" else "s", p[2], p[3], p[4] })
+end
 local KEEP = { -- keep-out circles: x, z, r
 	{ -60, 380, 260 }, -- SafeZone + 20
 	{ -130, 670, 40 }, -- dungeon mouth
@@ -121,19 +114,26 @@ end
 local function lerp(a, b, t)
 	return a + (b - a) * t
 end
-local function ramp(h)
+local TINT = { -- base colour per region; height lightens it, snow above 300
+	H = { 120, 160, 85 },
+	D = { 215, 170, 100 },
+	J = { 40, 120, 60 },
+	C = { 200, 190, 130 },
+	P = { 125, 120, 130 },
+}
+local function ramp(h, region)
 	if h < 18 then -- water
 		local t = math.clamp((h + 20) / 38, 0, 1)
 		return lerp(12, 60, t), lerp(40, 120, t), lerp(90, 170, t)
-	elseif h < 60 then
-		local t = (h - 18) / 42
-		return lerp(110, 150, t), lerp(150, 160, t), lerp(80, 90, t)
-	elseif h < 160 then
-		local t = (h - 60) / 100
-		return lerp(150, 140, t), lerp(160, 120, t), lerp(90, 100, t)
 	end
-	local t = math.clamp((h - 160) / 280, 0, 1)
-	return lerp(140, 245, t), lerp(120, 245, t), lerp(100, 250, t)
+	local c = TINT[region]
+	local k = 0.85 + math.clamp((h - 18) / 300, 0, 0.5)
+	local r, g, b = c[1] * k, c[2] * k, c[3] * k
+	if h > 320 then
+		local t = math.clamp((h - 320) / 120, 0, 1)
+		return lerp(r, 245, t), lerp(g, 245, t), lerp(b, 250, t)
+	end
+	return r, g, b
 end
 local function H(i, j)
 	return hm[(math.clamp(j, 1, SIZE) - 1) * SIZE + math.clamp(i, 1, SIZE)]
@@ -141,7 +141,7 @@ end
 for j = 1, SIZE do
 	for i = 1, SIZE do
 		local h = H(i, j)
-		local r, g, b = ramp(h)
+		local r, g, b = ramp(h, R.region(wx(i), wx(j)))
 		-- hillshade, light from the north-west
 		local dx, dz = (H(i + 1, j) - H(i - 1, j)) / (2 * STEP), (H(i, j + 1) - H(i, j - 1)) / (2 * STEP)
 		local shade = math.clamp(1 + (-dx - dz) * 1.4, 0.55, 1.45)
@@ -212,11 +212,6 @@ for g = -1536, 1536, 512 do
 	line(g, -HALF, g, HALF, 255, 255, 255)
 	line(-HALF, g, HALF, g, 255, 255, 255)
 end
--- heartland square and biome borders (thin white-ish dashes are the grid; red = heartland edge |e| 1024)
-line(-1024, -1024, 1024, -1024, 200, 60, 60)
-line(1024, -1024, 1024, 1024, 200, 60, 60)
-line(1024, 1024, -1024, 1024, 200, 60, 60)
-line(-1024, 1024, -1024, -1024, 200, 60, 60)
 for _, k in KEEP do
 	ring(k[1], k[2], k[3], 255, 60, 220)
 end
@@ -227,21 +222,54 @@ for _, pts in R.ROADS do
 	end
 end
 -- plaza and its four exit sightlines (dashed)
+local eyeY = R.height(PLAZA.x, PLAZA.z) + 5.2 -- plaza paving top 29.8 plus eye height
+local function blockedAt(x, z, extra)
+	local topY = R.height(x, z) + extra
+	local dx, dz = x - PLAZA.x, z - PLAZA.z
+	local d = math.sqrt(dx * dx + dz * dz)
+	for t = 20, d - 30, 8 do
+		local f = t / d
+		if R.height(PLAZA.x + dx * f, PLAZA.z + dz * f) > lerp(eyeY, topY, f) then
+			return t, d, topY
+		end
+	end
+	return nil, d, topY
+end
 disc(PLAZA.x, PLAZA.z, 4, 255, 255, 0)
-for _, a in { 318, 8, 90, 175 } do
-	local rad = math.rad(a)
-	for t = 80, 2600, 60 do
-		local i, j = toPx(PLAZA.x + math.cos(rad) * t, PLAZA.z + math.sin(rad) * t)
-		put(i, j, 255, 255, 0)
+for _, m in MARKS do
+	if m[2] == "L" then
+		local blocked = blockedAt(m[3], m[4], TOPS[m[5]])
+		local n = math.floor(math.sqrt((m[3] - PLAZA.x) ^ 2 + (m[4] - PLAZA.z) ^ 2) / 40)
+		for k = 0, n, 2 do -- dashed, green = clear, red = blocked
+			local t = k / n
+			local i, j = toPx(lerp(PLAZA.x, m[3], t), lerp(PLAZA.z, m[4], t))
+			for d = 0, 1 do
+				if blocked then
+					put(i + d, j, 255, 40, 40)
+					put(i, j + d, 255, 40, 40)
+				else
+					put(i + d, j, 60, 255, 60)
+					put(i, j + d, 60, 255, 60)
+				end
+			end
+		end
 	end
 end
-local COL = { L = { 255, 40, 40 }, W = { 40, 220, 255 }, M = { 255, 150, 0 }, R = { 255, 0, 255 } }
+local COL = {
+	L = { 255, 40, 40 },
+	W = { 40, 220, 255 },
+	M = { 255, 150, 0 },
+	m = { 255, 255, 255 },
+	s = { 230, 60, 230 },
+}
+local RAD = { L = 7, W = 4, M = 5, m = 3, s = 2 }
 for _, m in MARKS do
 	local c = COL[m[2]]
-	local rad = if m[2] == "L" then 7 else 5
-	disc(m[3], m[4], rad, c[1], c[2], c[3])
-	local ci, cj = toPx(m[3], m[4])
-	text(tostring(m[1]), ci + rad + 2, cj - 5, 2, 255, 255, 255)
+	disc(m[3], m[4], RAD[m[2]], c[1], c[2], c[3])
+	if m[1] > 0 then
+		local ci, cj = toPx(m[3], m[4])
+		text(tostring(m[1]), ci + 9, cj - 5, 2, 255, 255, 255)
+	end
 end
 
 -- ---------------------------------------------------------------- PNG (stored deflate through lune serde)
@@ -283,20 +311,8 @@ print(`wrote {OUT} {SIZE}x{SIZE}, {STEP} studs/px, {#png} bytes`)
 
 -- ---------------------------------------------------------------- terrain-only sightlines from the plaza eye
 print("sightlines from the plaza (terrain only, no haze):")
-local eyeY = R.height(PLAZA.x, PLAZA.z) + 5.2 -- plaza paving top 29.8 plus eye height
 local function sight(name, x, z, extra)
-	local ground = R.height(x, z)
-	local topY = ground + extra
-	local dx, dz = x - PLAZA.x, z - PLAZA.z
-	local d = math.sqrt(dx * dx + dz * dz)
-	local blocked
-	for t = 20, d - 30, 8 do
-		local f = t / d
-		if R.height(PLAZA.x + dx * f, PLAZA.z + dz * f) > lerp(eyeY, topY, f) then
-			blocked = t
-			break
-		end
-	end
+	local blocked, d, topY = blockedAt(x, z, extra)
 	local ang = math.deg(math.atan2(topY - eyeY, d))
 	print(
 		`{name}: dist {math.floor(d)} top y {math.floor(topY)} elev {math.floor(ang * 10) / 10} deg {if blocked
@@ -308,3 +324,58 @@ sight("Crown", 360, -1800, TOPS.Crown)
 sight("Sunspire", 1280, 880, 0)
 sight("Temple", 150, 1650, TOPS.Temple)
 sight("Lighthouse", -1800, 640, TOPS.Lighthouse)
+
+-- reveal layers per road: walking each road, how often does the view 250 studs ahead go from blocked to open
+print("reveal layers per road (blocked -> open transitions of the view 140 studs ahead, eye +5):")
+local names = {}
+for name in R.ROADS do
+	table.insert(names, name)
+end
+table.sort(names)
+for _, name in names do
+	local pts = R.ROADS[name]
+	local pos, total = {}, 0
+	for k = 1, #pts - 1 do
+		local seg = (pts[k + 1] - pts[k]).Magnitude
+		for s = 0, seg - 1, 10 do
+			local f = s / seg
+			table.insert(pos, { lerp(pts[k].X, pts[k + 1].X, f), lerp(pts[k].Y, pts[k + 1].Y, f) })
+		end
+		total += seg
+	end
+	local layers, was = 0, false
+	for idx = 1, #pos - 14 do
+		local a, b = pos[idx], pos[idx + 14]
+		local ay = R.height(a[1], a[2]) + 5
+		local by = R.height(b[1], b[2]) + 5
+		local blocked = false
+		for q = 1, 12 do
+			local f = q / 13
+			if R.height(lerp(a[1], b[1], f), lerp(a[2], b[2], f)) > lerp(ay, by, f) then
+				blocked = true
+				break
+			end
+		end
+		if was and not blocked then
+			layers += 1
+		end
+		was = blocked
+	end
+	print(`{name}: length {math.floor(total)}, reveal layers {layers}`)
+end
+
+-- POI density per region (generated POIs plus majors and waystones)
+local dens = {}
+local function bump(region, tier)
+	dens[region] = dens[region] or {}
+	dens[region][tier] = (dens[region][tier] or 0) + 1
+end
+for _, m in MARKS do
+	if m[2] ~= "L" then
+		bump(R.region(m[3], m[4]), m[2])
+	end
+end
+print("POIs per region (W waystone, M major, m medium, s minor):")
+for region, t in dens do
+	print(`{region}: W {t.W or 0} M {t.M or 0} m {t.m or 0} s {t.s or 0}`)
+end

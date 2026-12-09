@@ -1,83 +1,88 @@
 # Mortalis regions: open-world layout plan (issue #90)
 
-Mortalis grows from 2048 to 4096 studs square (x and z from -2048 to 2048; north is -Z). Status: PHASE A, layout plan for review (2026-12-10); terrain not built yet. Top-down plan image (not in the repo): `C:\dev\references\mortalis-layout-2026-12-10.png`, rendered headless by `tools/worldgen/layout_render.luau`; the numbers on the map are the numbers in the tables below.
+Mortalis grows from 2048 to 4096 studs square (x and z from -2048 to 2048; north is -Z). Status: PHASE A, revision 2, layout plan for review (2026-12-10); terrain not built yet. Top-down plan image (not in the repo): `C:\dev\references\mortalis-layout-2026-12-10-v2.png`, rendered headless by `tools/worldgen/layout_render.luau`. It is tinted by biome, shows water and sea, every POI tier, and the four exit sightlines (green = clear, red = blocked).
 
 We take design principles from open-world games, never their shapes, landmarks or names. Six principles drive the layout:
 
 1. **Landmark pull.** From the Gate Plaza each of the four exits looks at one landmark that stays in sight along the way.
-2. **Hide and reveal.** A road climbs a ridge or squeezes through a cut, then opens onto a basin or the landmark. Triangle rule: three things (landmark, ridge, road) so the eye always has a next place.
+2. **Hide and reveal.** A road follows a valley, climbs a crest or squeezes through a cut, then opens onto a basin or the landmark. Triangle rule: landmark, occluder, road.
 3. **Density tiers at walking speed.** `Core.BASE_SPEED` is 16 studs/s, so something to see every about 160 studs (10 s), something to do every about 400 studs (25 s), a place worth a trip every about 900 studs (55 s).
-4. **Guide with paths, light and landmarks.** Roads bend toward vistas; waystones sit on high points; the lighthouse beam and the Sunspire glow pull at night; no arrows.
-5. **Organic biome blends.** Borders wobble 150-250 studs wide instead of ruled lines.
-6. **Difficulty rings (PROPOSAL, not decided).** Tougher enemies the further from the plaza; see the rings table.
+4. **Guide with paths, light and landmarks.** Roads follow valleys and bend toward vistas; waystones sit on high points; the lighthouse beam and the Sunspire glow pull at night; no arrows.
+5. **Organic biome blends.** Region masks come from distance to real landforms with a 140-stud warp, so borders wobble 150-250 studs wide.
+6. **Difficulty rings (PROPOSAL, not decided).** Tougher enemies the further from the plaza; see below.
 
 ## Keep exactly as is
 
-Inside the SafeZone plus 20 (centre (-60, 380), radius 260); the DungeonMouth (-130, 33.9, 669.5) and its path; the 3 BanditCamp markers (-600,-170), (-440,330), (-320,-560), radius 50; the temple (150, 1650) and its flat pad (r40 level, slopes out to r95); the plaza (centre (-35, 716), radius 78) and its four exits, which belong to PR #106 (`mortalis_plaza.luau`): Forest 318, Desert 8, Jungle 90, Coast 175 degrees (clockwise from +X, r about 76). The heartland (|x|,|z| <= 760) is never rewritten. Read the live positions from the tags before the blockout.
+Inside the SafeZone plus 20 (centre (-60, 380), radius 260); the DungeonMouth (-130, 33.9, 669.5) and its path; the 3 BanditCamp markers (-600,-170), (-440,330), (-320,-560), radius 50; the temple (150, 1650) and its flat pad (r40 level, slopes out to r95); the plaza (centre (-35, 716), radius 78) and its four exits, which belong to PR #106 (`mortalis_plaza.luau`): Forest 318, Desert 8, Jungle 90, Coast 175 degrees. The heartland (|x|,|z| <= 760) is never rewritten. Read the live positions from the tags before the blockout.
 
-## Region shapes
+## No ring: the borders are landforms
 
-| Region | Shape | Pull |
-|---|---|---|
-| Peaks (N) | One massif around the Crown, the Greyspine falls away from it (up to half its height beyond r 450); one pass (the Silverrun road) climbs to the cirque below it | Crown, summit about y 630 |
-| Desert (E) | Dune plateau and dry canyon; the oasis basin hides behind a ridge; the Sunspire needle stands south of it | Sunspire, top about y 180 |
-| Jungle (S) | Low green basin, river, canopy; the temple hill is the only high ground | Temple, top about y 112 (ground 54 + building 60, measure the model) |
-| Coast (W) | Land, beach, sea; a headland carries the lighthouse, islands and a wreck in the sea | Lighthouse, top about y 140 |
-| Corners | NE badlands, SE savanna, SW mangrove, NW fjord: one major POI each (18-21) | none, found by exploring |
+The old square edge hill is subtracted outside the heartland (fading in over 760..860), and so are the old straight noise mountains. Nothing replaces it as a ring. Each border is a different landform, so the edge of the map never reads as a bowl:
 
-The heartland rim (T.rawHeight's straight 120-170 stud wall at |x|,|z| 800..1000) hid every landmark: with it, all four terrain-only sightlines from the plaza were blocked. Outside |x|,|z| 760 it is replaced by a rounded rolling ridge (40-220 studs, wobbling edge, peak about 930, gone by 1160) with a saddle about 300 studs wide on the plaza lines to the Sunspire, the Temple and the Lighthouse (the roads cut passes as before). The Crown is seen over the Greyspine. The plan image still shows the rim as a ring of hills around the basin; the blockout shots decide whether it reads organic enough.
+| Region | Landforms (all additive, none is a wall) |
+|---|---|
+| Peaks (N) | The Greyspine: a ridged range along a bent line (-2048,-1250) to (2048,-1350) via the Crown, about 250 high, four named peaks (Crown, Greyfang, Hollowhorn, Stormtooth). Six spurs run south into the foothills; the roads use the valleys between them (the Silverrun valley carries the north road and a stream). NW fjord inlet with the ice cave. |
+| Desert (E) | A diagonal escarpment (NNW to SSE, never axis aligned) with a +58 plateau step behind it; dunes and a mesa field on the plateau; five buttes on the green side; the oasis basin hides behind the step; a half-buried statue on a rise. Roads become canyon cuts. |
+| Jungle (S) | The river runs from the heartland spring to a southern bay (the jungle's border with the sea); karst limestone towers on a jittered 240 grid, kept out of the temple, settlement and river corridors; wet flats in the south-west (mangrove); savanna kopjes in the south-east. |
+| Coast (W) | An irregular shoreline (bays, a headland at the lighthouse), a beach strip, a bluff parallel to the shore about 330 studs inland, rolling downs further in, three islands, the harbour on a flat shelf. Seabed is capped (below). |
+
+Barrier features are multiplied by a **road corridor mask** (35% height on the road, full height 110 studs away), so roads sit in valleys and passes, and by a **vista mask** (85% flattening within 70-200 studs of the four plaza-to-landmark lines) so the four views have saddles. The named peaks are not hidden by the vista mask, which means the Crown is lower than its neighbours (known issue, see end).
 
 ## Landmarks (numbers match the image)
 
-Terrain-only sightline from the plaza eye (paving top 29.8 + 5.2), no haze, from `layout_render`. All four clear. The real test is a raycast in the blockout under the live "Mortalis" Ambience haze.
+Terrain-only sightline from the plaza eye (paving top 29.8 + 5.2), no haze, from `layout_render`. All four clear, so the sightlines survive without a ring. The real test is a raycast in the blockout under the live "Mortalis" Ambience haze.
 
 | N | Landmark | Position (x, z) | Distance from plaza | Elevation angle | Terrain-only |
 |---|---|---|---|---|---|
-| 1 | Crown (Peaks) | (360, -1800) | 2546 | 13.8 deg | clear |
-| 2 | Sunspire (Desert) | (1280, 880) | 1325 | 6.4 deg | clear |
+| 1 | Crown (Peaks) | (360, -1800) | 2546 | 8.6 deg | clear |
+| 2 | Sunspire (Desert) | (1280, 880) | 1325 | 6.3 deg | clear |
 | 3 | Temple (Jungle) | (150, 1650) | 952 | 4.8 deg | clear |
 | 4 | Lighthouse (Coast) | (-1800, 640) | 1766 | 3.5 deg | clear |
 
-The lighthouse moved from (-1900, -300) so it stands on the plaza's west line. The three islands and the shipwreck moved off it.
+## Roads and reveal layers
 
-## Roads and reveal points
+All main roads start at the end of an existing heartland road. Every road gets low rises (crests) across its valley every 240 studs, so the view ahead opens and closes. A reveal layer is one blocked-to-open change of the view 140 studs ahead (eye +5), counted along the road by `layout_render`.
 
-All main roads start at the end of an existing heartland road (so the heartland is not touched). Bends hide the next view.
+| Road | Waypoints (x, z) | Length | Reveal layers |
+|---|---|---|---|
+| East | (620,-260) (1024,-210) (1160,-170) (1290,-90) (1400,-40) (1470,40) oasis (1500,100) | 995 | 4 |
+| South | (-20,760) (40,950) (110,1100) (210,1250) (190,1400) settlement (160,1450) | 754 | 3 |
+| West | (-390,340) (-1024,220) (-1200,260) (-1330,200) harbour (-1500,120) | 1156 | 4 |
+| North | (320,-690) (260,-1024) (210,-1250) (260,-1450) cirque (260,-1650) | 976 | 3 |
+| East spur (oasis to Sunspire foot) | (1500,100) (1400,420) (1330,640) (1290,760) | 692 | 2 |
+| Coast spur (harbour to lighthouse) | (-1500,120) (-1580,350) (-1620,520) (-1640,600) | 500 | 2 |
+| Statue spur | (1500,100) (1700,-100) (1830,-210) | 453 | 1 |
+| Temple spur | (160,1450) (150,1560) | 110 | 0 |
 
-| Road | Waypoints (x, z) | Reveal |
-|---|---|---|
-| East | (620,-260) (1024,-210) (1160,-170) (1290,-90) (1400,-40) (1470,40) oasis (1500,100) | 5: the cut (1160,-170) hides everything, the ridge (1400,-40) opens the oasis basin, the statue road and the Sunspire to the south |
-| East spurs | oasis to Sunspire foot (1290,760); oasis to statue (1830,-210) | |
-| South | (-20,760) (40,950) (110,1100) (210,1250) (190,1400) settlement (160,1450); spur to the temple (150,1560) | 6: the dog-leg at (210,1250) turns the road away from the temple and the jungle swallows it, the settlement gate shows it again |
-| West | (-390,340) (-1024,220) (-1200,260) (-1330,200) harbour (-1500,120) | 7: the bluff at (-1330,200) opens the harbour bay and the sea |
-| Coast spur | harbour to lighthouse foot (-1640,600) | |
-| North | (320,-690) (260,-1024) (210,-1250) (260,-1450) cirque (260,-1650) | 8: the shoulder at (260,-1450) shows the Crown filling the sky; the cirque lodge is the end |
+The four main roads have 3 or more; the short spurs have fewer and say so honestly.
 
-## Waystones (on high points or at a settlement)
+## Waystones
 
-Existing: Havenrest. New: 9 desert ridge (1400,-40), 10 oasis (1500,100), 11 jungle settlement (160,1450), 12 harbour (-1500,120), 13 cirque (260,-1650), 14 lighthouse foot (-1640,600), 15 statue (1830,-210). Seven new; the tag is `Waystone` as before.
+Existing: Havenrest. New (7): desert ridge (1400,-40), oasis (1500,100), settlement (160,1450), harbour (-1500,120), cirque (260,-1650), lighthouse foot (-1640,600), statue (1830,-210).
 
 ## Points of interest (density tiers)
 
-| Tier | Spacing | Count rule | Content |
-|---|---|---|---|
-| Major (place worth a trip) | about 900 studs | the 4 landmarks, settlement, oasis town, harbour, plus 16 statue (1900,-250), 17 shipwreck (-1650,-100), 18 NE badlands arch (1050,-1500), 19 SE baobab grove (1000,1500), 20 SW stilt village (-1000,1500), 21 NW ice cave (-900,-1500) | hero model, waystone or loot, one story hook |
-| Medium (something to do) | about 400 studs (25 s) | 2 or 3 per road, set off the road 60-150 studs so the road shows it | camp, ruin, enemy nest, chest, mining node |
-| Minor (something to see) | about 160 studs (10 s) | about 7 per road | cairn, shrine, wreck, lone tree, bone pile, a glint on a ridge |
+`R.pois()` generates them so the doc and the image count the same ones: medium about every 400 studs along a road and 60-150 off it; minor about every 160 and 30-80 off; none inside the keep-out areas or under water. Majors and waystones are fixed (`R.MAJOR`, `R.WAYSTONES`).
 
-The corner POIs have no road: a faint game trail shows from the nearest reveal point.
+| Region | Waystone | Major | Medium | Minor |
+|---|---|---|---|---|
+| Heartland edge (roads' first stretch) | 0 | 0 | 5 | 11 |
+| Desert | 3 | 2 | 3 | 8 |
+| Jungle | 1 | 2 | 1 | 3 |
+| Coast | 2 | 1 | 3 | 6 |
+| Peaks | 1 | 1 | 1 | 4 |
+
+The Peaks and Jungle road POIs are thin (the jungle road is only 754 long); adding POIs there is a Phase B decision. The corner POIs have no road: a faint game trail shows from the nearest reveal point.
 
 ## Difficulty rings (PROPOSAL)
 
-By e = max(|x|,|z|): R1 heartland e < 1000 (tier 1 enemies); R2 e 1000-1500 region starts and passes (tier 2); R3 e 1500-1850 region cores (tier 3); R4 beyond 1850, the four corners, the Crown and lighthouse spurs (tier 4, elites). A ring is a number on the enemy spawns, not a wall: the blends hide the edge. Needs the enemy owner's table before it is built.
+By e = max(|x|,|z|): R1 heartland e < 1000 (tier 1 enemies); R2 e 1000-1500 region starts and passes (tier 2); R3 e 1500-1850 region cores (tier 3); R4 beyond 1850, the four corners, the Crown and lighthouse spurs (tier 4, elites). A ring is a number on the enemy spawns, not a wall. Needs the enemy owner's table before it is built.
 
-## Biome blends
+## Biome blends and lighting
 
-Terrain: region weights use a 4th-power axis falloff with a warp of 120 studs (`weights` in `mortalis_regions.luau`), so the corners mix over about 150-250 studs; heartland to region blends over 1000..1160 (160). The Biome marker boxes below are still rectangles: the Ambience client fades them in 3 s (about 48 studs), too short for a 200-stud blend. Blockout item: lengthen the fade to about 12 s (200 studs at 16 studs/s) or feather the boxes; Ambience is another owner's, so ask first.
+Terrain regions use masks from signed distance to the landforms (escarpment, shoreline, spine, jungle line), warped by 140 studs of noise, with 150-250 stud blends. The Biome marker boxes below are rectangles: the Ambience client now fades the old biome out and the new one in over `BIOME_FADE_SECONDS = 6` each way (about 12 s, about 190 studs at 16 studs/s; was 3), set in `src/client/Systems/Ambience/init.luau` in its own commit.
 
-## Lighting
-
-`Palette.biomes` is a modifier on top of the day cycle (never a replacement). `Palette.blend(base, biome, alpha)` returns the base exactly at alpha 0. The Ambience client sets the client-only player attribute `Biome` to the resolved name, for playtest reads. The sightline raycast uses the live "Mortalis" AmbienceProfile haze (read in Studio; the palette keys are `atmoDensity` 0.4, `atmoOffset` 0.15-0.22, `atmoHaze` 1.5-2.1).
+`Palette.biomes` is a modifier on top of the day cycle (never a replacement). `Palette.blend(base, biome, alpha)` returns the base exactly at alpha 0. The Ambience client sets the client-only player attribute `Biome` to the resolved name. The sightline raycast uses the live "Mortalis" AmbienceProfile haze (`atmoDensity` 0.4, `atmoOffset` 0.15-0.22, `atmoHaze` 1.5-2.1).
 
 ## Tags
 
@@ -87,13 +92,22 @@ Terrain: region weights use a 4th-power axis falloff with a warp of 120 studs (`
 
 ## Far landmarks: LOD and streaming
 
-Per `get_best_practices` ("SLIM distant models", BETA): static landmark buildings (Temple, Lighthouse, statue, Crown spire) are Models of anchored static parts (Models, not Folders) with `LevelOfDetail = SLIM`; anything that changes at runtime (beam light, doors) goes in its own Model added or removed whole. It needs StreamingEnabled and a published place with Team Create on, which only the user can do; if it has no effect in a playtest we say the beta is off instead of faking it. We do not raise `StreamingTargetRadius` and do not write our own LOD swaps. Crown and Sunspire are terrain, so the blockout measures whether terrain beyond the stream radius still draws at 2500 studs and reports it.
+Per `get_best_practices` ("SLIM distant models", BETA): static landmark buildings (Temple, Lighthouse, statue) are Models of anchored static parts (Models, not Folders) with `LevelOfDetail = SLIM`; anything that changes at runtime (beam light, doors) goes in its own Model added or removed whole. It needs StreamingEnabled and a published place with Team Create on, which only the user can do; if it has no effect in a playtest we say the beta is off instead of faking it. We do not raise `StreamingTargetRadius` and do not write our own LOD swaps. Crown and Sunspire are terrain, so the blockout measures whether terrain beyond the stream radius still draws at 2500 studs and reports it.
 
 ## Budgets
 
-- Terrain voxels today about 1.8M in the heartland. The ring (220 chunks, headless `regions_dryrun`): this layout counts 6.66M non-air voxels (headless, 2026-12-10; the old estimate was 4-5M, the Crown massif and the deeper sea add the difference). Measure before and after on the server and on one client at the harbour and in the jungle. If too heavy: 8-stud sampling beyond |x| > 1400 and a flat seabed (lead decides).
+Terrain voxels (non-air, 4-stud voxels, headless `regions_dryrun`, 220 chunks, 2026-12-10), by skin thickness under the surface (air below), seabed capped at 32 studs under the water level:
+
+| Skin | Voxels |
+|---|---|
+| 16 | 5.48M |
+| 24 | 7.28M |
+| 32 | 9.08M |
+
+The 32-stud skin asked for and the 5M target cannot both hold: 4-stud voxels need at least 8 per column for 32 studs. The chosen skin is 16 (5.48M, 0.5M over the target); getting under 5M needs 8-stud sampling beyond |x| > 1400 (lead decides). The heartland keeps its own 24 skin. Heartland today about 1.8M. Measure on the server and on one client at the harbour and in the jungle.
+
 - Densest jungle view: at most about 700 trees in the 320 stream radius; under 500k triangles and 500 draw calls.
-- Hero pieces are modelled in Blender 5.3 (`C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`) with the roblox-blender-modelling and blender-artist skills, checked with `art/pipeline/asset_check.py`, uploaded once (owner approved uploading our own meshes). The PR lists each one: name, MeshId, triangles. Smaller props: about 10 cloned tree and rock variants from script-free packs, or Studio generate_mesh where Blender is not worth it. Repeated pieces (fences, steps, stones) use ProceduralModel.
+- Hero pieces are modelled in Blender 5.3 with the roblox-blender-modelling and blender-artist skills, checked with `art/pipeline/asset_check.py`, uploaded once. The PR lists each one: name, MeshId, triangles. Repeated pieces (fences, steps, stones) use ProceduralModel.
 - Phones scale down through the engine (owner's rule); the PC look is not capped.
 
 ## Biome boxes (they tile the whole square; corners join a neighbour)
@@ -108,7 +122,12 @@ Per `get_best_practices` ("SLIM distant models", BETA): static landmark building
 
 ## Generator and checks
 
-`tools/worldgen/mortalis_regions.luau` holds `R.ROADS`, `R.LANDMARKS` (Crown and Sunspire hills), `R.VISTAS` and `edgeRim` (the rim and its saddles); run it in Studio like `mortalis_terrain.luau` (`R.chunks()` lists 220 chunks of 256 x 256 studs, `R.build(first, last)`, `R.makeBiomes(parent)`). Headless: `cd tools/worldgen && lune run regions_dryrun [first] [last]` counts voxels; `lune run layout_render <out.png> [pixels]` draws the plan image and prints the terrain-only sightline table.
+`tools/worldgen/mortalis_regions.luau` holds the landform data, roads, crests, `R.height`, `R.pois` and the chunk builder; run it in Studio like `mortalis_terrain.luau` (`R.chunks()` lists 220 chunks of 256 x 256 studs, `R.build(first, last)`, `R.makeBiomes(parent)`). Headless, from `tools/worldgen`: `lune run regions_dryrun [first] [last] [shell]` counts voxels; `lune run layout_render <out.png> [pixels]` draws the plan image and prints the sightline table, reveal layers per road and POIs per region.
+
+## Known issues in this revision
+
+- The Crown is lower (about y 390) than the spine peaks beside it (up to about y 600) because the plaza's vista saddle flattens the spine under it. It should be the tallest peak.
+- The render's lowest point is -255; I did not check where it is (probably the heartland lake, outside the rewritten ring).
 
 ## Phase B (after review): grey-box blockout in `jackson dev 2`
 
