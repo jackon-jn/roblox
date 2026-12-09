@@ -234,7 +234,7 @@ function Quests.start()
 				)
 			end
 		end
-		heading("Available")
+		heading("Side quests")
 		local offers = {}
 		for _, id in sync.available do
 			local quest = Rules.find(id)
