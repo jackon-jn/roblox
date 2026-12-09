@@ -32,6 +32,27 @@ return function()
 		last = c
 	end
 
+	-- zones: inside a safe area is warmer than outside, and the fog never thickens
+	for i = 0, 4 do
+		local base = Palette.at(i / 4)
+		local inside, outside = Palette.zone(base, 1), Palette.zone(base, 0)
+		assert(
+			inside.atmoColor == base.atmoColor and inside.saturation == base.saturation,
+			"inside keeps the base look"
+		)
+		assert(inside.tint.B < outside.tint.B and inside.tint.R > outside.tint.R, "inside is warmer than outside")
+		assert(outside.saturation < base.saturation, "outside is a little drabber")
+		assert(outside.atmoDensity == base.atmoDensity and outside.atmoHaze == base.atmoHaze, "zone never adds fog")
+		assert(outside.clockTime == base.clockTime and Palette.zone(base, -3).tint == outside.tint, "clamped")
+	end
+
+	-- the baseline stays thin: no weather state or biome pushes the atmosphere past a heavy fog
+	for i = 0, 4 do
+		for name in Palette.biomes do
+			assert(Palette.blend(Palette.at(i / 4), name, 1).atmoDensity <= 0.65, `{name} density stays readable`)
+		end
+	end
+
 	-- biomes: alpha 0 is the base exactly; every blended field stays in range
 	for i = 0, 4 do
 		local base = Palette.at(i / 4)

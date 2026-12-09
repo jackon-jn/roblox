@@ -35,24 +35,25 @@ local function rgb(r: number, g: number, b: number): Color3
 	return Color3.fromRGB(r, g, b)
 end
 
--- Golden afternoon: low sun behind warm haze, far hills fade to gold (tuned against the user's screenshots).
+-- Fallen-kingdom dusk, start of the cycle: faded gold, hazy, a little desaturated, thin haze (no heavy global fog,
+-- the top player complaint in the 2026-12-10 look research). Atmosphere/grade/bloom from lead's tone sheet.
 local AFTERNOON: Values = {
-	clockTime = 16.9,
+	clockTime = 16.5,
 	brightness = 2.1,
 	exposure = -0.15,
 	ambient = rgb(96, 82, 66),
 	outdoorAmbient = rgb(128, 112, 88),
-	atmoDensity = 0.4,
-	atmoOffset = 0.22,
-	atmoColor = rgb(236, 196, 140),
-	atmoDecay = rgb(190, 132, 74),
-	atmoGlare = 1.6,
-	atmoHaze = 2.1,
+	atmoDensity = 0.32,
+	atmoOffset = 0.12,
+	atmoColor = rgb(214, 196, 166),
+	atmoDecay = rgb(150, 110, 90),
+	atmoGlare = 0.5,
+	atmoHaze = 2.2,
 	tint = rgb(255, 245, 235), -- near-neutral grade: a strong orange tint flattened every material into one brown (owner, 2026-12-10)
-	saturation = -0.1,
-	contrast = 0.2,
+	saturation = -0.12,
+	contrast = 0.08,
 	ccBrightness = -0.02,
-	bloom = 0.5,
+	bloom = 0.3,
 	sunRays = 0.12,
 	cloudCover = 0.55,
 	cloudDensity = 0.7,
@@ -60,24 +61,24 @@ local AFTERNOON: Values = {
 	fireflies = 0,
 }
 
--- Warm dusk: sun just under the horizon, deep amber-brown sky.
+-- End of the cycle: the sun sinks toward the horizon, the gold deepens, the haze stays thin.
 local DUSK: Values = {
-	clockTime = 18.25,
-	brightness = 1.3,
+	clockTime = 17.5,
+	brightness = 1.5,
 	exposure = -0.15, -- was 0.35: with bloom 0.8 it clipped the sunlit plaster and the player to white at dusk (#135)
 	ambient = rgb(96, 70, 50),
 	outdoorAmbient = rgb(170, 124, 80),
-	atmoDensity = 0.4,
-	atmoOffset = 0.15,
-	atmoColor = rgb(176, 112, 66),
-	atmoDecay = rgb(88, 50, 30),
-	atmoGlare = 0.6,
-	atmoHaze = 1.5,
+	atmoDensity = 0.34,
+	atmoOffset = 0.12,
+	atmoColor = rgb(196, 160, 118),
+	atmoDecay = rgb(124, 84, 62),
+	atmoGlare = 0.4,
+	atmoHaze = 2.2,
 	tint = rgb(255, 232, 216),
-	saturation = -0.16,
-	contrast = 0.2,
+	saturation = -0.14,
+	contrast = 0.08,
 	ccBrightness = 0,
-	bloom = 0.45,
+	bloom = 0.3,
 	sunRays = 0.2,
 	cloudCover = 0.7,
 	cloudDensity = 0.6,
@@ -200,7 +201,7 @@ Palette.biomes = {
 		tintMul = rgb(170, 185, 215),
 		atmoColor = rgb(78, 90, 108),
 		atmoWeight = 0.75,
-		densityAdd = 0.25,
+		densityAdd = 0.18,
 		hazeAdd = 1.5,
 		saturationAdd = -0.2,
 		cloudCoverAdd = 0.45,
@@ -212,8 +213,8 @@ Palette.biomes = {
 		tintMul = rgb(215, 225, 235),
 		atmoColor = rgb(170, 185, 198),
 		atmoWeight = 0.85,
-		densityAdd = 0.5,
-		hazeAdd = 3.5,
+		densityAdd = 0.26,
+		hazeAdd = 2.5,
 		saturationAdd = -0.22,
 		cloudCoverAdd = 0.2,
 		fireflies = 0.3,
@@ -232,6 +233,13 @@ Palette.biomes = {
 		exposureAdd = 0.1,
 	},
 } :: { [string]: Biome }
+
+-- Safe areas (SafeZone tag) glow warm gold; the wilds outside go cooler and drabber with a teal accent.
+local SAFE_TINT = rgb(255, 238, 205)
+local DANGER_TINT = rgb(222, 238, 238)
+local DANGER_ATMO = rgb(120, 160, 156)
+local DANGER_WEIGHT = 0.3
+local DANGER_SATURATION = -0.06
 
 local function mul(a: Color3, b: Color3): Color3
 	return Color3.new(a.R * b.R, a.G * b.G, a.B * b.B)
@@ -259,6 +267,20 @@ function Palette.blend(base: Values, biomeName: string, alpha: number): Values
 	v.fireflies = base.fireflies * mix(1, biome.fireflies, a)
 	v.brightness = base.brightness * mix(1, biome.brightnessMul or 1, a)
 	v.exposure = base.exposure + (biome.exposureAdd or 0) * a
+	return v
+end
+
+--[[
+	The look inside or outside a safe area: `safe` 1 = fully inside (warm gold grade, base atmosphere), 0 = fully
+	outside (cool grade, teal-leaning atmosphere, a little less colour). Density and haze are never raised.
+]]
+function Palette.zone(base: Values, safe: number): Values
+	local danger = 1 - math.clamp(safe, 0, 1)
+	local v = table.clone(base)
+	v.tint = mul(base.tint, SAFE_TINT:Lerp(DANGER_TINT, danger))
+	v.atmoColor = base.atmoColor:Lerp(DANGER_ATMO, DANGER_WEIGHT * danger)
+	v.atmoDecay = base.atmoDecay:Lerp(DANGER_ATMO, DANGER_WEIGHT * danger * 0.5)
+	v.saturation = math.clamp(base.saturation + DANGER_SATURATION * danger, -1, 1)
 	return v
 end
 
