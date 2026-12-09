@@ -81,13 +81,13 @@ class Asset:
         wr = random.Random(sum(map(ord, self.name)))
         for m, b in self.bms.items():
             bmesh.ops.remove_doubles(b, verts=b.verts, dist=0.001)
-            if m in WEAR:  # worn look: chamfered edges, then chipped and uneven corners
+            if m in WEAR and m != "Moss":  # worn look: two-step chamfer that catches light, then chipped corners
                 es = [e for e in b.edges if e.calc_length() > 0.8 and len(e.link_faces) == 2]
-                bmesh.ops.bevel(b, geom=es, offset=0.22, offset_type="OFFSET", segments=1, affect="EDGES")
+                bmesh.ops.bevel(b, geom=es, offset=0.13, offset_type="OFFSET", segments=1, affect="EDGES")
             if m in WEAR or m in ("Timber", "Wood", "Roof", "RoofDark"):
                 for v in b.verts:
                     k = wr.random()
-                    amt = wr.uniform(0.25, 0.6) if (k < 0.05 and m in WEAR) else 0.06
+                    amt = wr.uniform(0.25, 0.6) if (k < 0.05 and m in WEAR and m != "Moss") else (0.02 if m == "Moss" else 0.04)
                     v.co += mathutils.Vector((wr.uniform(-1, 1), wr.uniform(-1, 1), wr.uniform(-1, 1))) * amt
             for v in b.verts:
                 v.co.z = max(v.co.z, 0.0)  # jitter must not sink below the ground plane
@@ -191,23 +191,44 @@ def gate():
         a.box("Stone", (sx * 14.5, 0, 2.0), (9, 9, 4.0), taper=0.9)
         a.box("StoneDark", (sx * 14.5, 0, 4.5), (7, 7, 1.0))
     a.box("Stone", (0, 0, 2.6), (11, 8, 4.0), taper=0.88)  # foot the ring sits in
-    a.cyl("StoneDark", (0, 0, 0.45), 27, 0.9, seg=24)
-    a.cyl("StoneWorn", (0, 0, 1.35), 24, 0.9, seg=24)
-    a.cyl("Stone", (0, 0, 2.25), 21, 0.9, seg=24)
+    a.cyl("StoneDark", (0, 0, 0.45), 27, 0.9, seg=20)
+    a.cyl("StoneWorn", (0, 0, 1.35), 24, 0.9, seg=20)
+    a.cyl("Stone", (0, 0, 2.25), 21, 0.9, seg=20)
     for sgn in (-1, 1):
         for i, (yy, top) in enumerate(((7.2, 3.1), (6.0, 3.5), (4.8, 3.9))):
             a.box("StoneWorn" if i % 2 else "Stone", (rnd.uniform(-0.3, 0.3), sgn * yy, top / 2 + 0.6), (10 - i, 1.15, top - 1.2 + 0.0))
-    # moss only in crevices: small flat pads on the lowest dais tier and at the foot of the flanking plinths
+    # moss only where surfaces meet, as irregular blobs of mixed size: tier steps, plinth feet, ring foot corners
     mr = random.Random(11)
-    for _ in range(7):
-        t = mr.uniform(0, math.tau)
-        a.box("Moss", (25.5 * math.cos(t), 25.5 * math.sin(t), 0.92), (mr.uniform(2.5, 4.5), mr.uniform(2.0, 3.5), 0.18), rz=t)
-    for sgn in (-1, 1):
-        for sx in (-1, 1):
-            a.box("Moss", (sx * 14.5 + mr.uniform(-1, 1), sgn * 3.2, 4.0), (mr.uniform(2.0, 3.0), 1.4, 0.25))
+
+    def blob(cx, cy, z, r, rot=0.0, n=7):
+        b = a.bm("Moss")
+        top, bot = [], []
+        for i in range(n):
+            t = rot + i / n * math.tau + mr.uniform(-0.2, 0.2)
+            rr = r * mr.uniform(0.45, 1.0) * (1.0 if i % 2 else 0.7)
+            x, y = cx + rr * math.cos(t) * 1.4, cy + rr * math.sin(t) * 0.8
+            top.append(b.verts.new((x, y, z + 0.14)))
+            bot.append(b.verts.new((x, y, z)))
+        b.faces.new(top)
+        b.faces.new(bot[::-1])
+        for i in range(n):
+            j = (i + 1) % n
+            b.faces.new((bot[i], bot[j], top[j], top[i]))
+
+    for rad, z, cnt in ((24.5, 0.9, 6), (21.5, 1.8, 4)):  # where each dais tier steps up
+        for k in range(cnt):
+            t = (k + mr.uniform(0.0, 0.8)) / cnt * math.tau
+            blob(rad * math.cos(t), rad * math.sin(t), z, mr.choice((0.9, 1.4, 2.0)), rot=t)
+    for sx in (-1, 1):  # plinth feet, on the inner tier next to the stone
+        for sy in (-1, 1):
+            blob(sx * 14.5 + sx * mr.uniform(-4.4, -3.0), sy * 4.9, 2.7, mr.choice((0.8, 1.2)))
+            blob(sx * 14.5 + sx * 5.0, sy * mr.uniform(0, 3), 2.7, mr.choice((0.7, 1.1)))
+    for sx in (-1, 1):  # ring foot corners
+        blob(sx * 6.0, -4.8, 2.7, 1.0)
+        blob(sx * 6.2, 4.8, 2.7, 0.8)
     # the rift surface: a separate mesh so the game can animate / recolour it
     b = a.bm("Rift")
-    cone = bmesh.ops.create_cone(b, cap_ends=True, segments=36, radius1=R_in - 0.4, radius2=R_in - 0.4, depth=0.3)
+    cone = bmesh.ops.create_cone(b, cap_ends=True, segments=28, radius1=R_in - 0.4, radius2=R_in - 0.4, depth=0.3)
     bmesh.ops.rotate(b, cent=(0, 0, 0), matrix=mathutils.Matrix.Rotation(math.pi / 2, 3, "X"), verts=cone["verts"])
     bmesh.ops.translate(b, vec=(0, 0, cz), verts=cone["verts"])
     a.finish()

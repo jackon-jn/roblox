@@ -97,10 +97,28 @@ function M.run()
 
 	-- paving: wide cobble disc, limestone inner floor, dark fight-ring band, kerb blocks
 	disc(folder, "Paving", R, TOP, 3, "cobble", Color3.fromRGB(150, 138, 120), true)
-	disc(folder, "InnerFloor", 44, TOP + 0.15, 3, "stone", Color3.fromRGB(186, 174, 150), true)
-	disc(folder, "FightRingBand", M.GATE_R + 0.7, TOP + 0.3, 3, "slate", Color3.fromRGB(70, 66, 64), true)
-	disc(folder, "FightRingInner", M.GATE_R - 0.7, TOP + 0.45, 3, "stone", Color3.fromRGB(176, 164, 140), true)
-	disc(folder, "GateDais", 27, TOP + 0.9, 3, "slate", Color3.fromRGB(88, 82, 78), true)
+	-- inner floors sit 0.45 higher than first built so the dais and the inner kerb stand clear of them
+	disc(folder, "InnerFloor", 44, TOP + 0.6, 3, "stone", Color3.fromRGB(186, 174, 150), true)
+	disc(folder, "FightRingBand", M.GATE_R + 0.7, TOP + 0.75, 3, "slate", Color3.fromRGB(70, 66, 64), true)
+	disc(folder, "FightRingInner", M.GATE_R - 0.7, TOP + 0.9, 3, "stone", Color3.fromRGB(176, 164, 140), true)
+	disc(folder, "GateDais", 27, TOP + 1.35, 3, "slate", Color3.fromRGB(110, 104, 96), true)
+	-- inner kerb: 56 thin limestone blocks round the inner floor edge, 1.0 high, 1.5 wide
+	local innerKerb = Instance.new("Folder")
+	innerKerb.Name, innerKerb.Parent = "InnerKerb", folder
+	for i = 0, 55 do
+		local th = i / 56 * 360
+		local p = at(th, 44.4, TOP + 0.45)
+		local blk = part(
+			innerKerb,
+			"InnerKerbBlock",
+			Vector3.new(1.5, 1, 2 * math.pi * 44.4 / 56 * 1.02),
+			p * CFrame.Angles(0, math.pi / 2, 0),
+			"stone",
+			Color3.fromRGB(130, 120, 108),
+			true
+		)
+		blk.MaterialVariant = "LimestoneBrick"
+	end
 	for i = 0, 63 do
 		local th = i / 64 * 360
 		local p = at(th, R + 0.8, TOP + 0.5)
@@ -240,7 +258,7 @@ function M.run()
 	local gate = marker(
 		folder,
 		"WorldGate",
-		Vector3.new(C.X, TOP + 3, C.Z),
+		Vector3.new(C.X, TOP + 3.45, C.Z),
 		"WorldGate",
 		{ Radius = M.GATE_R, PlazaRadius = R, Damaged = false }
 	)
@@ -248,7 +266,7 @@ function M.run()
 	local rifts = Instance.new("Folder")
 	rifts.Name, rifts.Parent = "RiftSpawns", folder
 	for i = 0, 7 do
-		marker(rifts, "RiftSpawn" .. (i + 1), pol(i * 45 + 22.5, 24) + Vector3.new(0, TOP + 1, 0), "RiftSpawn")
+		marker(rifts, "RiftSpawn" .. (i + 1), pol(i * 45 + 22.5, 24) + Vector3.new(0, TOP + 1.45, 0), "RiftSpawn")
 	end
 	local repairs = Instance.new("Folder")
 	repairs.Name, repairs.Parent = "RepairPoints", folder
