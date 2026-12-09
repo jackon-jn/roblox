@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Banners = require(script.Parent.Banners)
@@ -20,6 +21,11 @@ local TYPE_SPEED = 45 -- characters per second
 local BUTTON_HEIGHT = 44 -- a thumb-sized target
 local LAST_LINE_BUTTON = "I'll go"
 local WALK_AWAY = 20 -- studs from where the talk began before the panel closes
+local ATTACK_HINTS: { [Enum.PreferredInput]: string } = {
+	[Enum.PreferredInput.KeyboardAndMouse] = "Click to attack.",
+	[Enum.PreferredInput.Touch] = "Tap Attack.",
+	[Enum.PreferredInput.Gamepad] = "Press RT.",
+}
 
 function Story.start()
 	local player = Players.LocalPlayer
@@ -242,6 +248,12 @@ function Story.start()
 		local text = state.text
 		if type(state.goal) == "number" and state.goal > 1 and type(state.count) == "number" then
 			text = `{text} ({state.count}/{state.goal})`
+		end
+		if state.event == "kill" then
+			local hint = ATTACK_HINTS[UserInputService.PreferredInput]
+			if hint then
+				text = `{text} {hint}`
+			end
 		end
 		objectiveText.Text = text
 		hasObjective = true

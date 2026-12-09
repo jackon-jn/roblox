@@ -75,6 +75,7 @@ local function sendState(player: Player, dialogue: { Chapters.Line }?)
 		chapter = chapter.id,
 		step = story.Step,
 		text = step.text,
+		event = step.event,
 		count = story.Count,
 		goal = if step.event == "level" then 1 else step.count,
 		dialogue = dialogue,
