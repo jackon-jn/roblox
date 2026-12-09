@@ -774,16 +774,29 @@ function R.makeBiomes(parent)
 	local model = Instance.new("Model")
 	model.Name = "Biomes"
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
-	for _, b in R.BIOMES do
+	-- A Part is at most 2048 studs on a side, so a longer box is two halves with the same Biome attribute.
+	local function add(name, suffix, x, z, sx, sz)
 		local p = Instance.new("Part")
-		p.Name = b[1]
+		p.Name = name .. suffix
 		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
 		p.Transparency = 1
-		p.Size = Vector3.new(b[4], 2000, b[5])
-		p.Position = Vector3.new(b[2], 0, b[3])
-		p:SetAttribute("Biome", b[1])
+		p.Size = Vector3.new(sx, 2000, sz)
+		p.Position = Vector3.new(x, 0, z)
+		p:SetAttribute("Biome", name)
 		CS:AddTag(p, "Biome")
 		p.Parent = model
+	end
+	for _, b in R.BIOMES do
+		local name, x, z, sx, sz = table.unpack(b)
+		if sx > 2048 then
+			add(name, "1", x - sx / 4, z, sx / 2, sz)
+			add(name, "2", x + sx / 4, z, sx / 2, sz)
+		elseif sz > 2048 then
+			add(name, "1", x, z - sz / 4, sx, sz / 2)
+			add(name, "2", x, z + sz / 4, sx, sz / 2)
+		else
+			add(name, "", x, z, sx, sz)
+		end
 	end
 	model.Parent = parent
 	return model
