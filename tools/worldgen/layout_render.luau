@@ -45,6 +45,7 @@ local function load(name)
 	return luau.load(fs.readFile(name), { environment = env, debugName = name })()
 end
 env.MortalisT = load("mortalis_terrain.luau")
+env.MortalisEdge = load("edge_heights.luau")
 local R = load("mortalis_regions.luau")
 
 -- ---------------------------------------------------------------- plan data (docs/worlds/MORTALIS-REGIONS.md)
