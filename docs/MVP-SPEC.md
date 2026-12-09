@@ -554,11 +554,11 @@ Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` req
 - **Invite:** only the leader (or a player with no party, who becomes leader on the first accept) can invite. The target must be in the same server, not in a party, and not the inviter. An invite expires after 60 s. A target holds at most 5 pending invites and an inviter has at most one per target.
 - **Accept** needs a live invite from that player and room in the party. **Leave** works any time; a party left with one member dissolves.
 - **Roblox Party auto-join:** the server reads `Player.PartyId` (server only) on join and when it changes. Players in this server with the same non-empty `PartyId` (`SocialService:GetPlayersByPartyId`) are put in one in-game party, up to the cap; extra players stay out. Leaving the in-game party by hand sets an opt-out that lasts until that player's `PartyId` changes. Auto-join never kicks anyone.
-- **Not covered here:** teleporting a Roblox party between servers, and a shared dungeon run (see Open points).
+- **Not covered here:** teleporting a Roblox party between servers. Dungeon runs stay solo (see Open points).
 
 ### Downed and revive
 
-- **When a player is downed:** an enemy hit would take a player to 0 health, the player is not in a duel, is not PvP-flagged, the lethal hit is not from another player, the player was not revived within `REDOWN_PROTECT`, and at least one other party member is alive, not downed, and within `TEAM_RANGE = 80` studs. Otherwise the player dies exactly as today (open-world death costs nothing; a dungeon death still loses the run bag). Existing death-defy effects (`preventDeath`) run first and win.
+- **When a player is downed:** an enemy hit would take a player to 0 health, the player is not in a duel, is not PvP-flagged, is not in a dungeon run (`InDungeon`), the lethal hit is not from another player, the player was not revived within `REDOWN_PROTECT`, and at least one other party member is alive, not downed, and within `TEAM_RANGE = 80` studs. Otherwise the player dies exactly as today (open-world death costs nothing). Existing death-defy effects (`preventDeath`) run first and win.
 - **While downed** (`DOWN_TIME = 20` s): health is 1, the character has an invisible `ForceField` (Combat already ignores damage on a `ForceField`), walk speed 4, attribute `Downed = true` and `DownedUntil` (server time), and every cast is refused by a `Core.castChecks` entry. Enemies skip a downed player when picking a target.
 - **Revive:** a party member who is alive and not downed, within `REVIVE_RANGE = 8` studs, holds for `REVIVE_TIME = 3` s. One reviver per downed player at a time. The hold breaks if the reviver takes damage, moves beyond `REVIVE_RANGE + 2`, is downed or dies, the target dies or leaves, or the reviver cancels. The server re-checks every 0.2 s.
 - **Revived:** health is `REVIVE_HEALTH = 30%` of max, the `ForceField` stays 3 s, and the player cannot be downed again for `REDOWN_PROTECT = 10` s (a lethal hit then kills as in solo).
@@ -569,10 +569,10 @@ Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` req
 
 ### Enemy health scaling
 
-- `healthMult = 1 + HEALTH_PER_EXTRA * (n - 1)` with `HEALTH_PER_EXTRA = 0.6`, where `n` is the number of alive, not-downed players within `SCALE_RADIUS = 60` studs of the enemy, capped at `SCALE_MAX = 4`, and at least 1. An enemy is never below its solo health. Enemy damage is not scaled.
+- `healthMult = 1 + HEALTH_PER_EXTRA * (n - 1)` with `HEALTH_PER_EXTRA = 0.6`, where `n` is the number of players within `SCALE_RADIUS = 60` studs of the enemy who are alive, not downed and in combat (`Combat.inCombat`), capped at `SCALE_MAX = 4`, and at least 1. An enemy is never below its solo health. Enemy damage is not scaled.
 - Recomputed on each Enemies AI tick (0.2 s) for every kind except `Dummy`, and never for an enemy with the attribute `EventId` (world-director event enemies already scale by count with nearby players; scaling them again would double it). `MaxHealth` becomes `baseMax * healthMult` and `Health` keeps the same fraction, so walking in or out cannot heal or shrink an enemy.
 - `baseMax` is the `MaxHealth` at spawn (level scaling included), so `Enemies.healthMult` from LiveConfig stays a spawn-time factor and the two multiply.
-- Anyone nearby counts, party or not.
+- Anyone nearby who is fighting counts, party or not. An idle stranger or alt standing near does not.
 - Two players face 1.6x health, so each needs 0.8x the time of solo: company helps without trivialising.
 
 ### Together bonus
@@ -583,8 +583,7 @@ Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` req
 
 ### Server functions between systems
 
-- `Party.members(player): { Player }`: the party, the player included; `{ player }` when solo. For `Dungeon` and `GateSurge` later.
-- `Party.bonusFor(player, position): number`; `Party.isDowned(player): boolean`.
+- `Party.members(player): { Player }`: the party, the player included; `{ player }` when solo.- `Party.bonusFor(player, position): number`; `Party.isDowned(player): boolean`.
 
 ### Hooks in omivie's systems (small separate PRs; jackon-jn works alone for now)
 
@@ -616,13 +615,13 @@ Character attributes (read-only for clients): `Downed`, `DownedUntil`. `PartyId`
 
 - **Alt accounts farming the bonus:** capped at +30%, and each teammate must be alive, within 40 studs and in combat. The 0.6 health added per extra player roughly cancels it, so a party of alts earns about what the main would alone. Reviving and being revived pay nothing.
 - **Revive spam or infinite lives:** a revive takes 3 s with an unhurt reviver in range, one reviver per target, and the revived player cannot be downed for 10 s, so a loop cannot hold a fight. Downing needs real enemy damage.
-- **Fake proximity:** the client sends only a user id. Distances, membership and damage come from server-side state. A teleporting exploiter next to a teammate gets at most the capped bonus a walker would, and only makes enemies tougher.
+- **Fake proximity:** the client sends only a user id. Distances, membership and damage come from server-side state. A teleporting exploiter next to a teammate gets at most the capped bonus a walker would, and only makes enemies tougher, and only while in combat.
+- **Idle bystander or alt toughening a solo player's enemies:** only players in combat count for scaling, so standing nearby does nothing. An alt must fight to count, and then it fights for you.
 - **Invite spam:** leader-only, 2 calls/s, one pending per target, 5 pending cap, 60 s expiry, same server only.
 - **Spoofed `PartyId`:** read on the server only, set by Roblox.
 - **Forged downed state:** `Downed`, `DownedUntil`, health and the `ForceField` are set by the server only.
 - **Leaving while downed:** the player just leaves; nothing is paid or lost differently from leaving mid-fight today.
 
-### Open points (decided with the owner before code)
+### Open points
 
-- Shared dungeon run: `Dungeon` (#55, PR #97) runs per player. Entering together is its own change after #97 merges; `Party.members` is the hook.
-- Downed in the dungeon follows the same rules; the run bag is lost only when the player actually dies.
+- Dungeon runs stay solo (owner decision 2026-12-10); `Party.members` is not used by `Dungeon`. A friend must not clear floors or earn loot for a run owner. A player in a run (`InDungeon`) is never downed, so no downed state exists inside a run.
