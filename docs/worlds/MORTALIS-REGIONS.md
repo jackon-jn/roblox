@@ -138,7 +138,7 @@ Open: the Phase B measurements (terrain memory, frame time) below.
 
 ## Phase B (after review): grey-box blockout in `jackson dev 2`
 
-Macro terrain, roads, landmarks as grey blocks at true size. Evidence: top-down shot, 4 exit views from the plaza, 4 pass-reveal shots, sightline raycast table under the real haze, voxels, client memory and FPS at 2 spots, a fresh reviewer given the shots and the six principles. Nothing goes in `Test` until the blockout is accepted.
+Macro terrain, roads, landmarks as grey blocks at true size. Evidence: top-down shot, 4 exit views from the plaza, 4 pass-reveal shots, sightline raycast table under the real haze, voxels, client memory and FPS at 2 spots, a fresh reviewer given the shots and the six principles. The blockout went into `Test` on 2026-12-10 (terrain only, 220 chunks, 5,425,582 voxels; backup of the old terrain in ServerStorage.MapBackup until the map is accepted). `R.buildChunk` clears the whole column (y -64..448) before writing, because older ring terrain left floating slabs under the new skin (shot: art/mortalis/regions_test_shots). Seam steps over 8 studs at the heartland edge: W 6.8, E 1.3, N 14.3, S 9.1.
 
 ### Measured so far (jackson dev 2, Edit mode, 2026-12-10)
 

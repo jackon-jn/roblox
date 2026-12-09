@@ -741,6 +741,12 @@ function R.buildChunk(c, dry)
 	end
 	if not dry then
 		local minV = Vector3.new(x0, y0, z0)
+		-- clear older terrain of this column first (y -64..448), else old floors stay as slabs under the new skin
+		workspace.Terrain:FillBlock(
+			CFrame.new(x0 + CH * RES / 2, 192, z0 + CH * RES / 2),
+			Vector3.new(CH * RES, 512, CH * RES),
+			E.Air
+		)
 		workspace.Terrain:WriteVoxels(
 			Region3.new(minV, minV + Vector3.new(CH * RES, ny * RES, CH * RES)),
 			RES,
