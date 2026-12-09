@@ -393,6 +393,57 @@ The map builder places the chapter 1 tags in `Test`. To test in a dev place, pla
 | `BreachSite` | World director | where Breach enemies appear, near the cave mouth |
 | `RiftSite` | World director | places a rift entrance may open (wild only, outside the safe zone) |
 
+### Gate Surge (issue #91, owner jackon-jn)
+
+A server-wide co-op defence. The dormant World Gate in the plaza surges and a rift spills monsters. Only the gate's ring is a combat area; the rest of the plaza stays safe, so a new player is never attacked at spawn. Not the same as the Breach and Rift events above. Owner decisions 2026-12-10: on failure nobody loses anything, and no reward is exclusive or time-limited. Numbers are proposals.
+
+**Parts and files.** Server system `GateSurge` (state machine, spawns, rewards), client system `GateSurge` (a small banner from `Theme`), shared `GateSurge/Waves` (code-free table) and `GateSurge/Rules` (pure scaling and reward maths), both with a lune spec. There is **no remote**: clients only read attributes.
+
+**Server function:** `GateSurge.isForgeCold(): boolean` (for the forge, #92). The forge also reads the `ForgeCold` attribute.
+
+**State machine** (server only, not saved): `idle` -> `warning` (60 s) -> `active` (at most 360 s) -> back to `idle` (won) or `failed` (lost).
+- A surge starts at a random 40-60 minute interval while at least one player is online. One at a time. The timer restarts after each surge.
+- Dev places (`PlaceId` in the dev list used by `PlayerData`) also start one when the `WorldGate` attribute `SurgeTrigger` is set to `true` from a server-side `execute_luau`. The server clears it. Test and the live game ignore it.
+
+**Fight.**
+- Three waves, then a rift guardian as wave 4. The next wave starts when the last enemy of the current one dies, and enemies come from `Enemies.spawn` at `RiftSpawn` parts (spread round-robin).
+- `Waves` data per wave: `kind`, `base` count, `perPlayer` extra count, `cap`, `level`, `healthPerPlayer`. Starting values: Bandit 6 / 8 / 10 (+2 per extra player, cap 24), guardian x1 with 10 times the health.
+- Scaling reads `n` = players inside `WorldGate.Radius` at the start of each wave (alive, Humanoid root inside the ring): count `min(cap, base + perPlayer * (n - 1))`; health multiplier `1 + healthPerPlayer * (n - 1)` capped at 3 (guardian base multiplier on top). A solo player (`n = 1`) gets the base numbers and can win. `n = 0` counts as 1.
+- The server sets the multiplier on the spawned model's Humanoid `MaxHealth` and `Health`.
+- Enemies carry the attribute `SurgeId`. Enemies the server cannot spawn (cap of 40) do not count toward a wave; a wave with none spawned is skipped.
+- The surge is won when all four waves are down within the time limit; when the time runs out it is lost. Leftover enemies are destroyed at the end either way.
+
+**Safe edge (server checks).**
+- **Need from `Enemies` (owner omivie, #11): `Enemies.spawn` option `leash: { center: Vector3, radius: number }?`.** An enemy with a leash picks targets only inside the circle, never moves outside it, and `Combat.enemyHit` refuses a target outside it. GateSurge passes the `WorldGate` position and `Radius`.
+- Belt and braces in GateSurge: once a second, a `SurgeId` enemy outside `Radius + 5` is moved back to its spawn marker.
+- Contribution only counts while the damaging player's root is inside the ring (`Radius + 10`) when the enemy dies, so a ranged hit from the safe plaza earns nothing.
+
+**Rewards (win only, computed on the server).**
+- Contribution of a player = the sum of `credit` shares from `Enemies.onKilled` over every `SurgeId` enemy, counted as above. Someone who only stood in the ring has 0.
+- Every player with contribution above 0 gets `minimum` (XP 60, gold 40) plus a share of the pool: `pool = perPlayerPool * participants` (XP 120, gold 80 each), split by `contribution / total`, one player's share capped at 50% of the pool (so an alt next to a strong player gains nothing extra, and a big group earns the same per head).
+- Material chance per participant, from the `Waves` table (`material = { item, chance, min, max }`), added through `Inventory.add`. XP and gold go through `Progression.grant(player, xp, gold, "GateSurge", items)`. One payout per player per surge, even if they leave and rejoin the ring.
+- Players who left the server get nothing (no save).
+- A win also warms the forge (`ForgeCold` false) and clears the plaza damage.
+
+**Failure.** Nobody loses gold, items or XP. `SurgeState = "failed"`: the server sets `Damaged = true` on every `PlazaDamage` part and `ForgeCold` on the `WorldGate` becomes true. The server turns each `RepairPoint` into a repair station (a server `ProximityPrompt`; progress is the total seconds players hold it, `PromptButtonHoldBegan` and `Ended` on the server, summed over all holders, a point needs 20 s in total). When all 3 points are done, or the next surge is won, or 30 minutes pass, damage and cold end and the state returns to `idle`. A new surge can start while the forge is still cold; the cold state is kept until one of those three things.
+
+**Attributes on the `WorldGate` part (read-only for clients).** `SurgeState` (`"idle" | "warning" | "active" | "failed"`), `SurgeWave` (0-4), `SurgeEndsAt` (`workspace:GetServerTimeNow()` of the current phase end; 0 when idle), `ForgeCold` (boolean). On `PlazaDamage` parts: `Damaged` (boolean); the client shows the part only while it is true. On `RepairPoint` parts: `RepairLeft` (seconds still needed).
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `WorldGate` | GateSurge | the gate; attributes `Radius` (the fight ring), `PlazaRadius` (the safe plaza, for the client's banner) |
+| `RiftSpawn` | GateSurge | where surge enemies appear (inside the ring) |
+| `PlazaDamage` | GateSurge, client | decoration that appears while the plaza is damaged; built by the map builder, no collision needed |
+| `RepairPoint` | GateSurge | a repair station (3 of them) |
+
+**How a cheater would try it.**
+- **Reward without a hit:** nothing is paid without contribution above 0 from `onKilled` credit.
+- **Damage from outside the ring:** counts nothing (checked when the enemy dies).
+- **Pulling enemies out of the ring:** leash plus the once-a-second return.
+- **AFK in the ring:** no hit, no reward. They also add to `n`, so a stack of idle alts only makes the fight harder; the cap (24 enemies, health x3) bounds it.
+- **Triggering a surge:** only the server timer, or the attribute in a dev place; no remote.
+- **Repair spam:** progress is summed from server hold events, capped per player and per point.
+
 ### How a cheater would try it, and the answer
 
 - **Sigils and rifts:**
