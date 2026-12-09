@@ -7,6 +7,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Dock = require(script.Parent.Inventory.Dock)
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -30,57 +31,129 @@ local function rewardText(rewards: { xp: number, gold: number, items: { [string]
 	return text
 end
 
--- One quest row: name and reward on the left, one button on the right.
-local function row(parent: Instance, order: number, title: string, detail: string, button: string, onPress: () -> ())
-	local card = Theme.panel(parent, { Size = UDim2.new(1, -8, 0, ROW_HEIGHT), LayoutOrder = order })
-	Theme.pad(card, 6)
-	Theme.label(card, title, {
-		Size = UDim2.new(1, -92, 0, 22),
-		FontFace = Theme.font.bold,
+-- One quest card: a gold edge (bright = open, dim = in progress), the name, a reward line or a progress bar,
+-- and one button on the right. `progress` is 0..1 for an active quest; `primary` is the gold Accept, else a quiet red Abandon.
+local function row(
+	parent: Instance,
+	order: number,
+	title: string,
+	detail: string,
+	button: string,
+	primary: boolean,
+	progress: number?,
+	onPress: () -> ()
+)
+	local card = Theme.panel(parent, {
+		Size = UDim2.new(1, -8, 0, ROW_HEIGHT),
+		LayoutOrder = order,
+		BackgroundColor3 = Theme.color.ink,
+	})
+	Theme.box(card, {
+		Size = UDim2.new(0, 4, 1, 0),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = if progress then Theme.color.mutedGold else Theme.color.gold,
+	})
+	local body = Theme.box(card, { Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -108, 1, 0) })
+	Theme.label(body, title, {
+		Position = UDim2.fromOffset(0, 8),
+		Size = UDim2.new(1, 0, 0, 22),
+		FontFace = Theme.font.title, -- the fantasy serif for names; the sans stays for numbers
+		TextSize = 21,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
-	Theme.label(card, detail, {
-		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(1, -92, 1, -22),
-		TextSize = Theme.size.small,
-		TextColor3 = Theme.color.muted,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top,
-	})
+	if progress then
+		local back, fill = Theme.bar(body, Theme.color.mutedGold, {
+			Position = UDim2.fromOffset(0, 34),
+			Size = UDim2.new(1, -8, 0, 20),
+		})
+		fill.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
+		Theme.label(back, detail, {
+			Size = UDim2.fromScale(1, 1),
+			TextSize = 15,
+			FontFace = Theme.font.bold,
+			ZIndex = 3,
+		})
+	else
+		Theme.label(body, detail, {
+			Position = UDim2.fromOffset(0, 32),
+			Size = UDim2.new(1, 0, 0, 22),
+			TextSize = 15,
+			TextColor3 = Theme.color.gold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		})
+	end
 	local press = Theme.button(card, button, {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.fromScale(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
 		Size = UDim2.fromOffset(84, 44), -- a full thumb target
+		FontFace = Theme.font.bold,
+		-- Accept is the one filled gold button; Abandon is a quiet red outline
+		TextColor3 = if primary then Theme.color.ink else Color3.fromRGB(240, 110, 100),
+		BackgroundColor3 = if primary then Theme.color.gold else Theme.color.ink,
 	})
+	Theme.stroke(press, if primary then Theme.color.gold else Theme.color.stroke, 1)
 	press.Activated:Connect(onPress)
 	return press
 end
 
 function Quests.start()
-	local gui = Theme.screen("Quests", 4)
+	local gui = Theme.screen("Quests", 30) -- above every HUD panel: a modal
+	gui.ScreenInsets = Enum.ScreenInsets.None -- the scrim covers the whole screen, not just the safe area
+	-- a dark scrim behind the window; tapping it closes the window
+	local scrim = Instance.new("TextButton")
+	scrim.Name = "Scrim"
+	scrim.Text = ""
+	scrim.AutoButtonColor = false
+	scrim.BackgroundColor3 = Color3.new(0, 0, 0)
+	scrim.BackgroundTransparency = 0.3
+	scrim.BorderSizePixel = 0
+	scrim.Size = UDim2.fromScale(1, 1)
+	scrim.Visible = false
+	scrim.Parent = gui
 	local window = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.9, 0.8),
 		Visible = false,
 	})
+	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+		window.Size = UDim2.fromScale(0.9, 0.92) -- a phone is short: use the height, the scrim hides the HUD
+	end
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(440, 460)
 	limit.Parent = window
+	Theme.stroke(window, Theme.color.gold, Theme.line.normal)
 	Theme.pad(window, 10)
 	Theme.label(window, "Quest Board", {
-		Size = UDim2.new(1, -52, 0, 44),
+		Size = UDim2.new(1, -52, 0, 40),
 		FontFace = Theme.font.title,
-		TextSize = Theme.size.heading + 4,
+		TextSize = Theme.type.title,
+		TextColor3 = Theme.color.gold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
 	local close = Theme.button(window, "X", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
 		Size = UDim2.fromOffset(44, 44),
+		FontFace = Theme.font.bold,
+		TextSize = Theme.type.heading,
+		TextColor3 = Theme.color.text,
 	})
-	local list = Theme.scroll(window, { Position = UDim2.fromOffset(0, 52), Size = UDim2.new(1, 0, 1, -52) })
-	Theme.list(list, Enum.FillDirection.Vertical)
+	Theme.stroke(close)
+	Theme.box(window, {
+		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundTransparency = 0.4,
+		BackgroundColor3 = Theme.color.gold,
+	})
+	local list = Theme.scroll(window, {
+		Position = UDim2.fromOffset(0, 56),
+		Size = UDim2.new(1, 0, 1, -56),
+		ScrollBarThickness = 6,
+		VerticalScrollBarInset = Enum.ScrollBarInset.Always, -- the bar sits beside the cards, not over them
+	})
+	Theme.list(list, Enum.FillDirection.Vertical, 8)
 
 	local latest: Sync? = nil
 	local function render()
@@ -94,48 +167,75 @@ function Quests.start()
 		local function heading(text: string)
 			order += 1
 			Theme.label(list, text, {
-				Size = UDim2.new(1, 0, 0, 24),
+				Size = UDim2.new(1, 0, 0, 26),
 				LayoutOrder = order,
-				FontFace = Theme.font.bold,
+				FontFace = Theme.font.title,
+				TextSize = Theme.type.heading,
 				TextColor3 = Theme.color.gold,
 				TextXAlignment = Enum.TextXAlignment.Left,
 			})
 		end
-		heading("Active")
-		local anyActive = false
+		-- your own quests first: on a short phone screen the progress must show without scrolling
+		local headed = false
 		for id, state in sync.active do
 			local quest = Rules.find(id)
 			if quest then
-				anyActive = true
+				if not headed then
+					headed = true
+					heading("Active")
+				end
 				order += 1
-				row(list, order, quest.name, `{state.progress}/{state.goal} - {quest.type}`, "Abandon", function()
-					Net.fireServer("Quests.Abandon", id)
-				end)
+				row(
+					list,
+					order,
+					quest.name,
+					`{state.progress} / {state.goal}`,
+					"Abandon",
+					false,
+					state.progress / math.max(state.goal, 1),
+					function()
+						Net.fireServer("Quests.Abandon", id)
+					end
+				)
 			end
 		end
-		if not anyActive then
-			order += 1
-			Theme.label(list, "No active quests.", {
-				Size = UDim2.new(1, 0, 0, 24),
-				LayoutOrder = order,
-				TextColor3 = Theme.color.muted,
-				TextXAlignment = Enum.TextXAlignment.Left,
-			})
-		end
 		heading("Available")
+		local offers = {}
 		for _, id in sync.available do
 			local quest = Rules.find(id)
 			if quest then
-				order += 1
-				row(list, order, `{quest.name} (Lv {quest.level})`, rewardText(quest.rewards), "Accept", function()
-					Net.fireServer("Quests.Accept", id)
-				end)
+				table.insert(offers, { id = id, quest = quest })
 			end
+		end
+		table.sort(offers, function(a, b)
+			return a.quest.level < b.quest.level
+		end)
+		for _, offer in offers do
+			local id, quest = offer.id, offer.quest
+			order += 1
+			row(
+				list,
+				order,
+				`{quest.name} (Lv {quest.level})`,
+				rewardText(quest.rewards),
+				"Accept",
+				true,
+				nil,
+				function()
+					Net.fireServer("Quests.Accept", id)
+				end
+			)
 		end
 	end
 
 	close.Activated:Connect(function()
 		window.Visible = false
+	end)
+	scrim.Activated:Connect(function()
+		window.Visible = false
+	end)
+	window:GetPropertyChangedSignal("Visible"):Connect(function()
+		scrim.Visible = window.Visible
 	end)
 	Net.onClient("Quests.Sync", function(payload: any)
 		if type(payload) == "table" and type(payload.active) == "table" and type(payload.available) == "table" then
