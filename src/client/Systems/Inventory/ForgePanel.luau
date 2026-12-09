@@ -84,7 +84,7 @@ local function render()
 	end
 	local item = Items.byId[current.itemId]
 	title.Text = `Forging {if item then item.name else current.itemId} +{current.reach}`
-	info.Text = `Chance {math.floor(chance * 100 + 0.5)}%   Pity {current.pityFails}/{current.pityNeeded}`
+	info.Text = `Chance {math.floor(chance * 100 + 0.5)}%   Bonus luck {current.pityFails}/{current.pityNeeded}`
 		.. `   Strikes {strikes}   Crack {math.floor(crackChance * 100 + 0.5)}%`
 end
 
@@ -102,21 +102,32 @@ end
 function ForgePanel.start()
 	local gui = Theme.screen("Forge", 25)
 	panel = Theme.panel(gui, {
-		Size = UDim2.fromOffset(340, 190),
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -90),
+		Size = UDim2.fromOffset(320, 210),
+		-- under the objective banner, clear of the Story dialogue and objective at the bottom centre
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 104),
 		Visible = false,
 	})
 	Theme.pad(panel, 8)
 	Theme.list(panel, Enum.FillDirection.Vertical, 4)
 	title = Theme.label(panel, "", { Size = UDim2.new(1, 0, 0, 22), FontFace = Theme.font.bold })
+	Theme.label(panel, "Strike while it glows. Quench before it cracks.", {
+		Size = UDim2.new(1, 0, 0, 18),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.muted,
+	})
 	info = Theme.label(panel, "", { Size = UDim2.new(1, 0, 0, 18), TextSize = Theme.size.small })
 	local _, heat = Theme.bar(panel, Theme.color.health, { Size = UDim2.new(1, 0, 0, 14) })
 	heatFill = heat
 	local _, beat = Theme.bar(panel, Theme.color.gold, { Size = UDim2.new(1, 0, 0, 14) })
 	beatFill = beat
 	status = Theme.label(panel, "", { Size = UDim2.new(1, 0, 0, 18), TextSize = Theme.size.small })
-	local buttons = Theme.box(panel, { Size = UDim2.new(1, 0, 0, Theme.size.row) })
+	Theme.label(panel, "A failed or cracked forge loses the materials.", {
+		Size = UDim2.new(1, 0, 0, 18),
+		TextSize = Theme.size.small,
+		TextColor3 = Theme.color.muted,
+	})
+	local buttons = Theme.box(panel, { Size = UDim2.new(1, 0, 0, 44) }) -- 44 px: a thumb needs it
 	Theme.list(buttons, Enum.FillDirection.Horizontal)
 	local strike = Theme.button(buttons, "Strike", { Size = UDim2.new(0.5, -3, 1, 0) })
 	local quench = Theme.button(buttons, "Quench", { Size = UDim2.new(0.5, -3, 1, 0) })
@@ -129,15 +140,15 @@ function ForgePanel.start()
 
 	-- Someone else's attempt within 40 studs: a helper pumps the bellows (the server checks the 12 studs).
 	watchPanel = Theme.panel(gui, {
-		Size = UDim2.fromOffset(300, 84),
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -90),
+		Size = UDim2.fromOffset(300, 92),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 104),
 		Visible = false,
 	})
 	Theme.pad(watchPanel, 8)
 	Theme.list(watchPanel, Enum.FillDirection.Vertical, 4)
 	watchLabel = Theme.label(watchPanel, "", { Size = UDim2.new(1, 0, 0, 22), TextSize = Theme.size.small })
-	pumpButton = Theme.button(watchPanel, "Pump bellows", { Size = UDim2.new(1, 0, 0, Theme.size.row) })
+	pumpButton = Theme.button(watchPanel, "Pump bellows", { Size = UDim2.new(1, 0, 0, 44) })
 	pumpButton.Activated:Connect(function()
 		local watching = watchedNow()
 		if watching then
@@ -175,7 +186,7 @@ function ForgePanel.start()
 	end)
 	Net.onClient("Forge.Result", function(result: { success: boolean, reach: number, reason: string, pity: boolean })
 		status.Text = if result.success
-			then `Success: +{result.reach}{if result.pity then " (pity)" else ""}`
+			then `Success: +{result.reach}{if result.pity then " (bonus luck)" else ""}`
 			else if result.reason == "Crack"
 				then "The metal cracked. Materials lost."
 				else "Failed. Materials lost."
