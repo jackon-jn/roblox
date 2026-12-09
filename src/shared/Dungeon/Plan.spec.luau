@@ -28,6 +28,12 @@ return function()
 		assert(now.luck >= previous.luck, `floor {floor} luck never drops`)
 		previous = now
 	end
+	for floor = 1, 60 do
+		assert(
+			math.abs(Plan.forFloor(floor).luck - (1 + 0.1 * (floor - 1))) < 1e-9,
+			`floor {floor} luck is 1 + 0.1 per floor`
+		)
+	end
 	assert(Plan.forFloor(0).level == Plan.forFloor(1).level, "floor 0 is treated as floor 1")
 	assert(Plan.forFloor(10000).level > Plan.forFloor(100).level, "floors are endless")
 end

@@ -5,6 +5,7 @@ local Waves = require(script.Parent.Waves)
 
 return function()
 	assert(#Waves.waves == 4, "three waves and a guardian")
+	assert(Waves.firstMin <= Waves.firstMax and Waves.firstMax < Waves.intervalMin, "the first surge comes early")
 	assert(Waves.intervalMin <= Waves.intervalMax, "interval range")
 	for _, wave in Waves.waves do
 		assert(Rules.count(wave, 1) == wave.base, "a solo player gets the base count")
