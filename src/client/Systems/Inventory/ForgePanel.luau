@@ -32,6 +32,8 @@ type State = {
 
 local ForgePanel = {}
 
+local COST = "A failed or cracked forge loses the materials." -- the status line until a strike or result replaces it
+
 ForgePanel.charm = false
 ForgePanel.weather = 0 -- weather materials to add to the next attempt (0 to Weather.FORGE_MAX)
 ForgePanel.essence = nil :: string?
@@ -77,7 +79,7 @@ local function render()
 		pumpButton.AutoButtonColor = near
 		pumpButton.TextTransparency = if near then 0 else 0.6
 	end
-	panel.Visible = own ~= nil or status.Text ~= ""
+	panel.Visible = own ~= nil or status.Text ~= COST
 	local current = own
 	if current == nil then
 		return
@@ -102,10 +104,10 @@ end
 function ForgePanel.start()
 	local gui = Theme.screen("Forge", 25)
 	panel = Theme.panel(gui, {
-		Size = UDim2.fromOffset(320, 210),
+		Size = UDim2.fromOffset(300, 196),
 		-- under the objective banner, clear of the Story dialogue and objective at the bottom centre
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 104),
+		Position = UDim2.new(0.5, 0, 0, 94),
 		Visible = false,
 	})
 	Theme.pad(panel, 8)
@@ -121,12 +123,7 @@ function ForgePanel.start()
 	heatFill = heat
 	local _, beat = Theme.bar(panel, Theme.color.gold, { Size = UDim2.new(1, 0, 0, 14) })
 	beatFill = beat
-	status = Theme.label(panel, "", { Size = UDim2.new(1, 0, 0, 18), TextSize = Theme.size.small })
-	Theme.label(panel, "A failed or cracked forge loses the materials.", {
-		Size = UDim2.new(1, 0, 0, 18),
-		TextSize = Theme.size.small,
-		TextColor3 = Theme.color.muted,
-	})
+	status = Theme.label(panel, COST, { Size = UDim2.new(1, 0, 0, 18), TextSize = Theme.size.small })
 	local buttons = Theme.box(panel, { Size = UDim2.new(1, 0, 0, 44) }) -- 44 px: a thumb needs it
 	Theme.list(buttons, Enum.FillDirection.Horizontal)
 	local strike = Theme.button(buttons, "Strike", { Size = UDim2.new(0.5, -3, 1, 0) })
@@ -142,7 +139,7 @@ function ForgePanel.start()
 	watchPanel = Theme.panel(gui, {
 		Size = UDim2.fromOffset(300, 92),
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 104),
+		Position = UDim2.new(0.5, 0, 0, 94),
 		Visible = false,
 	})
 	Theme.pad(watchPanel, 8)
@@ -173,7 +170,7 @@ function ForgePanel.start()
 			if own == nil or own.startAt ~= data.startAt then
 				strikes, crackChance = 0, 0
 				chance = data.chance
-				status.Text = ""
+				status.Text = COST
 			end
 			own = data
 		end
@@ -193,7 +190,7 @@ function ForgePanel.start()
 		render()
 		task.delay(4, function()
 			if own == nil then
-				status.Text = ""
+				status.Text = COST
 				render()
 			end
 		end)
