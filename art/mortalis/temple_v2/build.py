@@ -276,10 +276,10 @@ tone = math_("FRACT", math_("MULTIPLY", math_("SINE", math_("MULTIPLY", block, 1
 stone = ramp(math_("ADD", noise(1.6, 7), math_("MULTIPLY", tone, 0.35)),
              [(0.25, (0.10, 0.09, 0.07, 1)), (0.55, (0.20, 0.18, 0.13, 1)), (0.8, (0.34, 0.30, 0.22, 1))])
 stone = mix(math_("MULTIPLY", seam, 0.85), stone, (0.02, 0.02, 0.015, 1))
-mossf = math_("ADD", math_("MULTIPLY", noise(0.7, 5), 1.0),
-              math_("ADD", math_("MULTIPLY", up, 0.5), math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", Z, 0.04)), 0.25)))
-mossmask = ramp(math_("SUBTRACT", mossf, 0.5), [(0.28, (0, 0, 0, 1)), (0.42, (1, 1, 1, 1))])
-moss = ramp(noise(5.0, 3), [(0.2, (0.03, 0.08, 0.02, 1)), (0.8, (0.08, 0.17, 0.04, 1))])
+mossf = math_("ADD", math_("MULTIPLY", noise(1.1, 5), 1.0),
+              math_("ADD", math_("ADD", math_("MULTIPLY", up, 0.1), math_("MULTIPLY", seam, 0.25)), math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", Z, 0.04)), 0.1)))
+mossmask = ramp(math_("SUBTRACT", mossf, 0.335), [(0.28, (0, 0, 0, 1)), (0.42, (1, 1, 1, 1))])
+moss = ramp(noise(5.0, 3), [(0.2, (0.061, 0.080, 0.026, 1)), (0.8, (0.114, 0.141, 0.045, 1))])
 col = mix(math_("MULTIPLY", mossmask, 0.9), stone, moss)
 grime = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", Z, 0.17)), 0.7, True)
 col = mix(grime, col, (0.07, 0.06, 0.04, 1))
