@@ -5,7 +5,9 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
+local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -43,19 +45,50 @@ local function itemText(items: { [string]: number }): string
 	table.sort(names)
 	local parts = {}
 	for _, id in names do
-		table.insert(parts, `{id} x{items[id]}`)
+		local item = Items.byId[id]
+		table.insert(parts, `{if item then item.name else id} x{items[id]}`)
 	end
 	return table.concat(parts, ", ")
 end
 
 function Dungeon.start()
-	local gui = Theme.screen("Dungeon", 4)
+	-- floor cleared: a modal in the middle with a dark scrim (the scrim covers the whole screen, Dock included)
+	local scrimGui = Theme.screen("DungeonScrim", 4)
+	scrimGui.ScreenInsets = Enum.ScreenInsets.None
+	local scrim = Instance.new("TextButton") -- no handler: it only keeps taps off what is behind it
+	scrim.Name = "Scrim"
+	scrim.Text = ""
+	scrim.AutoButtonColor = false
+	scrim.BackgroundColor3 = Color3.new(0, 0, 0)
+	scrim.BackgroundTransparency = 0.3
+	scrim.BorderSizePixel = 0
+	scrim.Size = UDim2.fromScale(1, 1)
+	scrim.Visible = false
+	scrim.Parent = scrimGui
+	local gui = Theme.screen("Dungeon", 5)
 	local panel = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 96 + Theme.size.row + 8), -- under the Bag button (Inventory: top right, y 96)
 		Size = UDim2.fromOffset(210, 150),
 		Visible = false,
 	})
+	local cleared = false
+	-- cleared: centred. Running: top right under the Bag button, or on a phone top centre below the objective banner
+	-- (the right edge is the jump / Attack / Dodge cluster)
+	local function place()
+		panel.Size = UDim2.fromOffset(if cleared then 210 else 170, if cleared then 150 else 100)
+		if cleared then
+			panel.AnchorPoint = Vector2.new(0.5, 0.5)
+			panel.Position = UDim2.fromScale(0.5, 0.5)
+		elseif UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+			-- between the XP panel (left) and the Dock (right), under the objective banner
+			panel.AnchorPoint = Vector2.new(0, 0)
+			panel.Position = UDim2.fromOffset(210, 80)
+		else
+			panel.AnchorPoint = Vector2.new(1, 0)
+			panel.Position = UDim2.new(1, -8, 0, 96 + Theme.size.row + 8)
+		end
+	end
+	place()
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
 	Theme.pad(panel, 8)
 	local floor = Theme.label(panel, "", {
 		Size = UDim2.new(1, 0, 0, 24),
@@ -73,7 +106,7 @@ function Dungeon.start()
 	local buttons = Theme.box(panel, {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, Theme.size.row),
+		Size = UDim2.new(1, 0, 0, 44), -- thumb size
 		Visible = false,
 	})
 	local continue = Theme.button(buttons, "Continue", {
@@ -100,6 +133,9 @@ function Dungeon.start()
 			prompt.Enabled = not inRun
 		end
 		panel.Visible = inRun
+		cleared = inRun and state.cleared == true
+		scrim.Visible = cleared
+		place()
 		if not inRun then
 			return
 		end
