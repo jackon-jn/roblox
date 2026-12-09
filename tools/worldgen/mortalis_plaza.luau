@@ -120,8 +120,8 @@ function M.run()
 		part(
 			folder,
 			"Patch",
-			Vector3.new(0.1, rnd:NextNumber(5, 12), rnd:NextNumber(4, 9)),
-			at(th, r, TOP + 0.5) * CFrame.Angles(0, rnd:NextNumber(0, 6.28), 0),
+			Vector3.new(rnd:NextNumber(5, 12), 0.1, rnd:NextNumber(4, 9)),
+			at(th, r, TOP + 0.05) * CFrame.Angles(0, rnd:NextNumber(0, 6.28), 0),
 			"cobble",
 			Color3.fromRGB(120 + rnd:NextInteger(0, 30), 108 + rnd:NextInteger(0, 24), 92 + rnd:NextInteger(0, 20))
 		)
