@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Combat = require(script.Parent.Combat)
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -18,6 +19,7 @@ local INVITE_RANGE = 60 -- studs between the two to send an invite
 local INVITE_SECONDS = 12 -- an invite expires after this
 local LEASH = 180 -- studs apart for LEASH_SECONDS ends the duel
 local LEASH_SECONDS = 5
+local TOGGLE_LOCKOUT = 5 -- seconds between Test-panel PvP changes
 
 -- target player -> the player who invited them, and when it runs out
 local invites: { [Player]: { from: Player, expires: number } } = {}
@@ -90,6 +92,10 @@ function Duel.start()
 		if Core.duels[player] or Core.duels[target] or distance(player, target) > INVITE_RANGE then
 			return
 		end
+		local pending = invites[target]
+		if pending and pending.from ~= player and pending.expires > os.clock() then
+			return -- keep the first unexpired invite; a second inviter cannot replace it
+		end
 		invites[target] = { from = player, expires = os.clock() + INVITE_SECONDS }
 		Net.fire("Duel.Invited", target, player)
 	end)
@@ -104,7 +110,17 @@ function Duel.start()
 			return
 		end
 		invites[player] = nil
-		if accept and not Core.duels[player] and not Core.duels[from] then
+		local mine, theirs = Core.humanoid(player.Character), Core.humanoid(from.Character)
+		if
+			accept
+			and not Core.duels[player]
+			and not Core.duels[from]
+			and mine
+			and theirs
+			and mine.Health > 0
+			and theirs.Health > 0
+			and distance(player, from) <= INVITE_RANGE
+		then
 			start(from, player)
 		end
 	end)
@@ -117,14 +133,24 @@ function Duel.start()
 		finish(player, "forfeit", Core.duels[player])
 	end)
 	-- the Test-panel toggle: every toggled player can fight every other toggled player
-	Net.on("Duel.TestPvP", {
-		check = function(_player, on)
-			return type(on) == "boolean"
-		end,
-		perSecond = 2,
-	}, function(player: Player, on: boolean)
-		player:SetAttribute("PvP", on)
-	end)
+	if RunService:IsStudio() then -- Studio only; live servers ignore it
+		local lockedUntil: { [Player]: number } = {}
+		Net.on("Duel.TestPvP", {
+			check = function(_player, on)
+				return type(on) == "boolean"
+			end,
+			perSecond = 2,
+		}, function(player: Player, on: boolean)
+			if Core.inCombat(player) or (lockedUntil[player] or 0) > os.clock() then
+				return -- no toggling away from a fight, and a lockout after each change
+			end
+			lockedUntil[player] = os.clock() + TOGGLE_LOCKOUT
+			player:SetAttribute("PvP", on)
+		end)
+		Players.PlayerRemoving:Connect(function(player)
+			lockedUntil[player] = nil
+		end)
+	end
 	Players.PlayerRemoving:Connect(function(player)
 		invites[player] = nil
 		finish(player, "left")

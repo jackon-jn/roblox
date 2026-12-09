@@ -22,7 +22,7 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 
 ### Saved data (one key per system)
 
-`Avatar = { Body = "Boy" | "Girl" | nil, Look = { Skin = 1..8, Face = 1..6, Hair = 1..7, HairColor = 1..10, Outfit = <outfit id> } | nil, Outfits = { [<outfit id>] = true } }` (`Look` is nil until the creator is finished; starter outfits are always owned; earned outfits are added by the server), `Affinity = { Active = "Unbound" | <id> }`, `Abilities = { Loadout = { [1..4] = techniqueId | "" } }`.
+`Avatar = { Body = "Boy" | "Girl" | nil, Look = { Skin = 1..8, Face = 1..6, Hair = 1..7, HairColor = 1..10, Outfit = <outfit id> } | nil, Outfits = { [<outfit id>] = true } }` (`Look` is nil until the creator is finished; starter outfits are always owned; earned outfits are added by the server), `Affinity = { Active = "Unbound" | <id> }`, `Abilities = { Loadout = { [1..10] = techniqueId | "" } }`.
 
 ### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
 
