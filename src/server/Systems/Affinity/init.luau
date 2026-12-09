@@ -11,6 +11,7 @@ local Combat = require(script.Parent.Combat)
 local Net = require(ReplicatedStorage.Shared.Net)
 local PlayerData = require(script.Parent.PlayerData)
 local Primitives = require(ReplicatedStorage.Shared.Affinity.Primitives)
+local Stats = require(script.Parent.Stats)
 
 local Core = Combat.Core
 local Status = Combat.Status
@@ -64,15 +65,22 @@ local function lineage(id: string): { Affinities.Affinity }
 	return chain
 end
 
-local function buildStats(id: string): Stats
+-- Lineage attributes plus level and gear bonuses (Stats.bonuses); the engine cap applies to the total.
+local function buildStats(player: Player, id: string): Stats
 	local stats = Core.emptyStats()
+	local function add(key: string, value: number)
+		local cap = (Attributes :: any)[key]
+		if cap then
+			(stats :: any)[key] = math.min(((stats :: any)[key] or 0) + value, cap)
+		end
+	end
 	for _, node in lineage(id) do
 		for key, value in node.attributes do
-			local cap = (Attributes :: any)[key]
-			if cap then
-				(stats :: any)[key] = math.min(((stats :: any)[key] or 0) + value, cap)
-			end
+			add(key, value)
 		end
+	end
+	for key, value in Stats.bonuses(player) do
+		add(key, value)
 	end
 	return stats
 end
@@ -456,7 +464,7 @@ local function activate(player: Player, id: string)
 	else
 		Core.debuffBonus[player] = nil
 	end
-	Combat.applyStats(player, buildStats(id))
+	Combat.applyStats(player, buildStats(player, id))
 	player:SetAttribute("Affinity", id)
 end
 
@@ -536,6 +544,12 @@ function Affinity.start()
 		end
 	end
 	Combat.setProvider(provider)
+	Stats.onChanged(function(player)
+		local state = runtimes[player]
+		if state then
+			Combat.applyStats(player, buildStats(player, state.id))
+		end
+	end)
 	Net.on("Affinity.Equip", {
 		check = function(_player, id)
 			return type(id) == "string" and #id <= MAX_ID_LENGTH and Affinities.byId[id] ~= nil
