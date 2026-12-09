@@ -19,6 +19,7 @@ local METRES_PER_STUD = 0.28
 local TYPE_SPEED = 45 -- characters per second
 local BUTTON_HEIGHT = 44 -- a thumb-sized target
 local LAST_LINE_BUTTON = "I'll go"
+local WALK_AWAY = 20 -- studs from where the talk began before the panel closes
 
 function Story.start()
 	local player = Players.LocalPlayer
@@ -165,13 +166,32 @@ function Story.start()
 		showPage()
 	end)
 
+	-- walking away from the speaker closes the panel (the player opened it within prompt range, so the spot they stood on is near the NPC)
+	local talkFrom: Vector3? = nil
+	RunService.Heartbeat:Connect(function()
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if
+			box.Visible
+			and talkFrom
+			and root
+			and root:IsA("BasePart")
+			and (root.Position - talkFrom).Magnitude > WALK_AWAY
+		then
+			typing += 1
+			box.Visible = false
+		end
+	end)
+
 	-- the chapter card
 	local card = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(360, 400),
+		Position = UDim2.new(0.5, 0, 0.5, 24), -- clears the objective banner
+		Size = UDim2.new(0, 360, 0.85, 0),
 		Visible = false,
 	})
+	local cardLimit = Instance.new("UISizeConstraint")
+	cardLimit.MaxSize = Vector2.new(360, 400)
+	cardLimit.Parent = card
 	Theme.pad(card, 12)
 	local cardTitle = Theme.label(card, "Chapter complete", {
 		Size = UDim2.new(1, 0, 0, 40),
@@ -192,7 +212,7 @@ function Story.start()
 		FontFace = Theme.font.bold,
 		TextSize = Theme.size.heading,
 	})
-	local choices = Theme.box(card, {
+	local choices = Theme.scroll(card, {
 		Position = UDim2.fromOffset(0, 102),
 		Size = UDim2.new(1, 0, 1, -102 - BUTTON_HEIGHT - 6),
 	})
@@ -222,6 +242,8 @@ function Story.start()
 		if type(state.dialogue) == "table" then
 			pages = state.dialogue
 			pageIndex = 1
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			talkFrom = if root and root:IsA("BasePart") then root.Position else nil
 			showPage()
 		end
 	end)
