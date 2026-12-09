@@ -400,6 +400,9 @@ function Core.reveal(target: Model, owner: Player?, seconds: number?)
 	target:SetAttribute("RevealedUntil", if type(current) == "number" then math.max(current, untilTime) else untilTime)
 end
 
+-- Co-op: a hook that returns true has taken over a lethal hit on a player (it set the health itself), so no lethal
+-- damage is applied. Run after `preventDeath`. Empty by default, so nothing changes without the Party system.
+Core.downHooks = {} :: { (player: Player, humanoid: Humanoid, hit: Hit) -> boolean }
 Core.incomingHooks = {} :: { (target: Model, hit: Hit, amount: number, attacker: Model?, floor: number) -> number }
 
 -- Casts in their windup, by caster. Interrupting one cancels it (no refund) before it fires.
@@ -622,6 +625,15 @@ function Core.takeTimeQueue(target: Model): { Hit }
 	return queue
 end
 
+local function takenOver(player: Player, humanoid: Humanoid, hit: Hit): boolean
+	for _, hook in Core.downHooks do
+		if hook(player, humanoid, hit) then
+			return true
+		end
+	end
+	return false
+end
+
 function Core.damage(target: Model, hit: Hit): number
 	local humanoid = Core.humanoid(target)
 	if humanoid == nil or humanoid.Health <= 0 or target:FindFirstChildOfClass("ForceField") then
@@ -710,7 +722,11 @@ function Core.damage(target: Model, hit: Hit): number
 	end
 
 	local wasAlive = humanoid.Health > 0
-	if targetPlayer and humanoid.Health - amount <= 0 and Core.provider.preventDeath(targetPlayer, humanoid) then
+	if
+		targetPlayer
+		and humanoid.Health - amount <= 0
+		and (Core.provider.preventDeath(targetPlayer, humanoid) or takenOver(targetPlayer, humanoid, hit))
+	then
 		amount = 0
 	else
 		humanoid.Health = math.max(0, humanoid.Health - amount)
@@ -779,6 +795,9 @@ function Core.addStagger(target: Model, amount: number)
 end
 
 function Core.canAct(model: Model): boolean
+	if model:GetAttribute("Downed") == true then
+		return false -- Co-op: a downed player casts and attacks nothing
+	end
 	local state = Core.states[model]
 	if state == nil then
 		return true

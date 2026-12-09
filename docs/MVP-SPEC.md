@@ -587,6 +587,98 @@ Live tuning with ConfigService. The values in the data tables stay the defaults;
 - **Cheater:** no remote and no client input; ConfigService is server-only. Every number is clamped, so even a wrong publish cannot pay out 1e9.
 - **Hooks (not in this PR):** GateSurge (#98), Dungeon (#97), Progression kill rewards, Inventory loot rolls, Enemies. Each is one small PR after this merges.
 
+## Co-op: party, downed and revive, scaling, together bonus (issue #66, owner jackon-jn)
+
+Retention pillar 2. Friends group up, a downed player can be revived, enemies get tougher with company, playing together pays a little more, and solo play stays clearable. Contract first; code follows. Numbers are starting proposals; every one lives in `src/shared/Party/Rules.luau` (code-free, with a spec).
+
+### Systems and owners
+
+| Side | System | Job |
+|---|---|---|
+| server | `Party` (`src/server/Systems/Party/`) | in-game party, Roblox-party auto-join, downed and revive, `bonusFor` |
+| client | `Party` (`src/client/Systems/Party/`) | party list with invite and leave, invite popup, downed overlay and revive bar; built from `Theme.luau`, no edits to `Hud` |
+| shared | `Party/Rules`, `Party/Scaling` | the numbers and the pure formulas (health multiplier, bonus, party cap), with a spec |
+
+Dependencies run one way: `Party` requires `Combat` and `Net`; `Enemies` and `Progression` never require `Party`: Party plugs in from its `start()` through `Enemies.setHealthScaler` and `Progression.setRewardMultiplier` (no-ops when Party is not loaded). Parties live in server memory only: nothing is saved.
+
+### Party
+
+- **In-game party:** at most `PARTY_SIZE = 4` members. The leader is the founder; if the leader leaves, the longest-standing member leads.
+- **Invite:** only the leader (or a player with no party, who becomes leader on the first accept) can invite. The target must be in the same server, not in a party, and not the inviter. An invite expires after 60 s. A target holds at most 5 pending invites and an inviter has at most one per target.
+- **Accept** needs a live invite from that player and room in the party. **Leave** works any time; a party left with one member dissolves.
+- **Roblox Party auto-join:** the server reads `Player.PartyId` (server only) on join and when it changes. Players in this server with the same non-empty `PartyId` (`SocialService:GetPlayersByPartyId`) are put in one in-game party, up to the cap; extra players stay out. Leaving the in-game party by hand sets an opt-out that lasts until that player's `PartyId` changes. Auto-join never kicks anyone.
+- **Not covered here:** teleporting a Roblox party between servers. Dungeon runs stay solo (see Open points).
+
+### Downed and revive
+
+- **When a player is downed:** an enemy hit would take a player to 0 health, the player is not in a duel, is not PvP-flagged, is not in a dungeon run (`InDungeon`), the lethal hit is not from another player, the player was not revived within `REDOWN_PROTECT`, and at least one other party member is alive, not downed, and within `TEAM_RANGE = 80` studs. Otherwise the player dies exactly as today (open-world death costs nothing). Existing death-defy effects (`preventDeath`) run first and win.
+- **While downed** (`DOWN_TIME = 20` s): health is 1, the character has an invisible `ForceField` (Combat already ignores damage on a `ForceField`), walk speed 4, attribute `Downed = true` and `DownedUntil` (server time), and `Core.canAct` returns false (casts, basics and dodges are refused). Enemies skip a downed player when picking a target.
+- **Revive:** a party member who is alive and not downed, within `REVIVE_RANGE = 8` studs, holds for `REVIVE_TIME = 3` s. One reviver per downed player at a time. The hold breaks if the reviver takes damage, moves beyond `REVIVE_RANGE + 2`, is downed or dies, the target dies or leaves, or the reviver cancels. The server re-checks every 0.2 s.
+- **Revived:** health is `REVIVE_HEALTH = 30%` of max, the `ForceField` stays 3 s, and the player cannot be downed again for `REDOWN_PROTECT = 10` s (a lethal hit then kills as in solo).
+- **Down timer ends:** the `ForceField` goes and the player dies normally (respawn through `Avatar`).
+- **Wipe:** when no party member is able to revive (all others dead, downed or gone), every downed party member dies at once.
+- **Duels, PvP and the SafeZone:** a duel or PvP kill is never downed; the duel ends as it does now. Town is not hostile, so a downing there does not come up; if it did, the same rules apply.
+- **Solo:** no party, or no capable teammate nearby, means no downed state. Nothing about solo play changes.
+
+### Enemy health scaling
+
+- `healthMult = 1 + HEALTH_PER_EXTRA * (n - 1)` with `HEALTH_PER_EXTRA = 0.6`, where `n` is the number of players within `SCALE_RADIUS = 60` studs of the enemy who are alive, not downed and in combat (`Combat.inCombat`), capped at `SCALE_MAX = 4`, and at least 1. An enemy is never below its solo health. Enemy damage is not scaled.
+- Recomputed on each Enemies AI tick (0.2 s) for every kind except `Dummy`, and never for an enemy with the attribute `EventId` (world-director event enemies already scale by count with nearby players; scaling them again would double it). `MaxHealth` becomes `baseMax * healthMult` and `Health` keeps the same fraction, so walking in or out cannot heal or shrink an enemy.
+- `baseMax` is the `MaxHealth` at spawn (level scaling included), so `Enemies.healthMult` from LiveConfig stays a spawn-time factor and the two multiply.
+- Anyone nearby who is fighting counts, party or not. An idle stranger or alt standing near does not.
+- Two players face 1.6x health, so each needs 0.8x the time of solo: company helps without trivialising.
+
+### Together bonus
+
+- A kill gives each credited player `xp` and `gold` times `1 + min(BONUS_CAP, BONUS_PER_MEMBER * (m - 1))`, with `BONUS_PER_MEMBER = 0.10`, `BONUS_CAP = 0.30`. `m` counts that player's party members (self included) who are alive, within `BONUS_RADIUS = 40` studs of the enemy at its death, and in combat (`Combat.inCombat`).
+- It boosts XP and gold only, applied after the `fadeAbove` fade. Drops, loot chances and the Forge are untouched.
+- `Party.bonusFor(player: Player, position: Vector3): number` returns the multiplier (1 when solo). Party registers it with `Progression.setRewardMultiplier`; no client input.
+
+### Server functions between systems
+
+- `Party.members(player): { Player }`: the party, the player included; `{ player }` when solo.- `Party.bonusFor(player, position): number`; `Party.isDowned(player): boolean`.
+
+### Hooks in omivie's systems (small separate PRs; jackon-jn works alone for now)
+
+1. `Combat/Core`: `Core.downHooks: { (player: Player, humanoid: Humanoid, hit: Hit) -> boolean }`, run right after `preventDeath` in `Core.damage` when a player's health would reach 0. A hook that returns true has set the health itself and no lethal damage is applied. No other Combat change (plus a `Downed` gate in `Core.canAct`).
+2. `Enemies`: `nearestTarget` skips a character with `Downed == true`; `think` applies the health scaling (about 15 lines, using `Shared/Party/Scaling`).
+3. `Progression` (jackon-jn's own): `Progression.setRewardMultiplier(fn)`: the kill reward fraction is multiplied by `fn(player, position)`.
+
+### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Party.Invite` | `userId: number` | integer; target in this server, not self, not in a party; caller is leader or partyless; party not full; one pending per target, target under 5 pending | 2 |
+| `Party.Accept` | `userId: number` | integer; a live (under 60 s) invite from that player; caller not in a party; room left | 2 |
+| `Party.Leave` | (none) | caller is in a party | 2 |
+| `Party.ReviveStart` | `userId: number` | integer; same party; target `Downed`; caller alive, not downed, within `REVIVE_RANGE`; target has no reviver; caller not already reviving | 4 |
+| `Party.ReviveCancel` | (none) | caller is reviving | 4 |
+
+### Server to client
+
+| Remote | Payload | Meaning |
+|---|---|---|
+| `Party.State` | `{ leader: number, members: { { userId, name } } }` or `nil` | full snapshot after any change and on join; `nil` means no party |
+| `Party.Invited` | `{ userId, name, expires: number }` | someone invited you (server time `expires`) |
+| `Party.Revive` | `{ target: number, reviver: number, duration: number }` or `nil` | a revive started or stopped, for the progress bar |
+
+Character attributes (read-only for clients): `Downed`, `DownedUntil`. `PartyId` is not copied to clients.
+
+### How a cheater would try it, and the answer
+
+- **Alt accounts farming the bonus:** capped at +30%, and each teammate must be alive, within 40 studs and in combat. The 0.6 health added per extra player roughly cancels it, so a party of alts earns about what the main would alone. Reviving and being revived pay nothing.
+- **Revive spam or infinite lives:** a revive takes 3 s with an unhurt reviver in range, one reviver per target, and the revived player cannot be downed for 10 s, so a loop cannot hold a fight. Downing needs real enemy damage.
+- **Fake proximity:** the client sends only a user id. Distances, membership and damage come from server-side state. A teleporting exploiter next to a teammate gets at most the capped bonus a walker would, and only makes enemies tougher, and only while in combat.
+- **Idle bystander or alt toughening a solo player's enemies:** only players in combat count for scaling, so standing nearby does nothing. An alt must fight to count, and then it fights for you.
+- **Invite spam:** leader-only, 2 calls/s, one pending per target, 5 pending cap, 60 s expiry, same server only.
+- **Spoofed `PartyId`:** read on the server only, set by Roblox.
+- **Forged downed state:** `Downed`, `DownedUntil`, health and the `ForceField` are set by the server only.
+- **Leaving while downed:** the player just leaves; nothing is paid or lost differently from leaving mid-fight today.
+
+### Open points
+
+- Dungeon runs stay solo (owner decision 2026-12-10); `Party.members` is not used by `Dungeon`. A friend must not clear floors or earn loot for a run owner. A player in a run (`InDungeon`) is never downed, so no downed state exists inside a run.
+
 ## World director (issue #65, owner jackon-jn, draft 2026-12-10)
 
 The server picks living-world events on a timer, so every session's world differs. Server only; the same events for every player on the server. Numbers are proposals. **No night:** the day cycle stays afternoon to dusk (client `Ambience`), so "night-only enemies" become **storm** events (weather). No required dailies: events are optional, rewards are capped, skipping one costs little.

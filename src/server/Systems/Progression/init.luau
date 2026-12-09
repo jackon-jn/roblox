@@ -136,6 +136,13 @@ end
 
 local FADE_PER_LEVEL = 0.25 -- share of a reward lost per level above its `fadeAbove`
 
+-- Co-op: Party sets this; it returns the kill-reward multiplier (at least 1) for a player. None set means 1.
+local rewardMultiplier: ((player: Player, position: Vector3) -> number)? = nil
+
+function Progression.setRewardMultiplier(multiplier: (player: Player, position: Vector3) -> number)
+	rewardMultiplier = multiplier
+end
+
 local function onKilled(kind: string, model: Model, credit: { [Player]: number })
 	local reward = Rewards[kind]
 	if reward == nil then
@@ -148,6 +155,9 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 			local fraction = math.min(share, 1)
 			if reward.fadeAbove then
 				fraction *= math.clamp(1 - FADE_PER_LEVEL * (Progression.level(player) - reward.fadeAbove), 0, 1)
+			end
+			if rewardMultiplier then
+				fraction *= math.max(1, rewardMultiplier(player, model:GetPivot().Position))
 			end
 			local xpGain, goldGain = math.floor(reward.xp * fraction), math.floor(gold * fraction)
 			if xpGain > 0 or goldGain > 0 then
