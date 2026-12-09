@@ -94,11 +94,16 @@ local function desert(x, z)
 	return h
 end
 
-local function jungle(x, z)
+local function jungleBase(x, z)
 	local h = 26 + 12 * fbm(x, z, 130, 3) + 16 * fbm(x, z, 300, 2)
-	local s = dist(x, z, R.SETTLEMENT)
-	h += (28 - h) * (1 - smooth(70, 140, s))
-	h += 26 * (1 - smooth(20, 80, dist(x, z, R.TEMPLE))) -- temple hill
+	return h + (28 - h) * (1 - smooth(70, 140, dist(x, z, R.SETTLEMENT)))
+end
+
+local function jungle(x, z)
+	local h = jungleBase(x, z)
+	-- temple hill: hero pieces need a flat pad, so the top (r40) is levelled to the centre height, then raised 26
+	local w = 1 - smooth(40, 95, dist(x, z, R.TEMPLE))
+	h += (jungleBase(R.TEMPLE.X, R.TEMPLE.Y) - h) * w + 26 * w
 	local d = distLine(Vector2.new(x, z), R.JUNGLE_RIVER)
 	if d < 60 then
 		h = math.min(h, 10 + (h - 10) * smooth(8, 60, d))
