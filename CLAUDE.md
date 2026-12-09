@@ -101,7 +101,7 @@ rojo build -o Roblox.rbxlx      # place file (gitignored)
 lune run test                   # headless specs (src/shared)
 stylua src                      # format
 selene src                      # lint (selene.toml: std = "roblox")
-luau-lsp analyze --platform roblox --sourcemap sourcemap.json --defs @roblox=globalTypes.d.luau src   # type check
+luau-lsp analyze --platform roblox --sourcemap sourcemap.json --defs @roblox=globalTypes.d.luau --ignore "src/server/Packages/**" src   # type check (vendored code skipped, as in CI)
 ```
 
 `globalTypes.d.luau` is gitignored. Re-download it when Roblox APIs change:
