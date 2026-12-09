@@ -1,5 +1,5 @@
 --!strict
--- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst, Leap), fields
+-- Mechanic handlers (Area): bursts (Pillar, Implode, Wave, Line, Mark, Nova, Silence, ChargeBurst), fields
 -- (Zone, Barrage, Storm, Aura, Cloud, Cage) and constructs (Wall, Minion, Turret, Healer, Decoy, Clone, Mine,
 -- TetherTrap, Node). Each entry: mechanic id -> handler(cast, character, root, aim, context) -> handled.
 -- Return false to fall back to the frame's baseline behaviour in FrameRunner (Gates has no handler: baseline).
@@ -48,7 +48,6 @@ local PARAMS: { [string]: { [string]: any } } = {
 	["Water.RainCircle"] = { regen = 0.03 },
 	["Blood.PulsePool"] = { drain = 0.03 },
 	["Undead.GraveRing"] = { empower = 0.25 },
-	["Time.StillField"] = { slowProjectiles = true },
 	["Rune.GrandInscription"] = { detonate = 0.6 },
 	-- Cloud
 	["Poison.Miasma"] = { from = 3, to = 7, over = 4 },
@@ -71,7 +70,6 @@ local WAVE_TIME = 1
 local WAVE_BAND = 3
 local WAVE_STEP = 1 / 15 -- seconds between ring checks: the ring moves 1.3 studs per check, inside the band
 local NOVA_RADIUS = 9
-local LEAP_TIME = 0.6
 local CHARGE_RADIUS = { 5, 10 } -- no hold .. full hold
 local CHARGE_COEF = { 0.6, 1.3 }
 local CAGE_RADIUS = 7
@@ -415,22 +413,6 @@ handlers.ChargeBurst = function(cast, character, root, _aim, context)
 		-- a full charge is 1.3x the base: the part above 1 goes through the clamped hit bonus
 		kit.burst(Hit.scaled(variant(cast, nil, center), scale), center, radius)
 	end
-	return true
-end
-
-handlers.Leap = function(cast, character, root, aim, context)
-	local kit = context.kit
-	local radius = BURST.radius - 1
-	local offset = flat(aim - root.Position)
-	fx(cast, "Telegraph", { position = aim, radius = radius, duration = LEAP_TIME })
-	if offset.Magnitude > 1 then
-		Net.fire("Combat.Move", cast.player, offset.Unit, offset.Magnitude, LEAP_TIME)
-	end
-	-- The burst lands on the telegraphed point, not where the server sees the caster: the caster's client does
-	-- the leap; the burst lands at the aim point.
-	after(LEAP_TIME + 0.1, cast, character, function() -- at the aim, just after the caster lands on screen
-		kit.burst(variant(cast, nil, aim), aim, radius)
-	end)
 	return true
 end
 

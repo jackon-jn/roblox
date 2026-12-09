@@ -4,6 +4,7 @@
 -- and aim from the sky, summons acting, and the chase prompt over a launched enemy. Fx kinds Chase, Throw, Slam,
 -- Perfect, Cancel, WallSlam, SkyAim, SummonStrike, SummonCommand (from Combat.Fx) and the Combat.Chase cue.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -435,6 +436,423 @@ function handlers.WallSlam(fx, color)
 	end)
 end
 
+-- Showpieces (docs/SHOWPIECES.md) -----------------------------------------------------------------------------------
+
+local VOID = Color3.fromRGB(150, 70, 255)
+type Orb = { parts: { Part }, stream: Pool.Unit?, roar: Sfx.Handle, at: Vector3, ends: number }
+local orbs: { Orb } = {}
+
+local function closeOrb(at: Vector3)
+	for index = #orbs, 1, -1 do
+		local orb = orbs[index]
+		if (orb.at - at).Magnitude < 4 or os.clock() > orb.ends then
+			table.remove(orbs, index)
+			for _, part in orb.parts do
+				part:Destroy()
+			end
+			if orb.stream then
+				Pool.finish(orb.stream)
+			end
+			orb.roar:stop(0.3)
+			Shapes.play("ball", {
+				cframe = CFrame.new(orb.at),
+				from = Vector3.one * 7,
+				to = Vector3.one * 0.5,
+				color = VOID,
+				life = 0.25,
+				alpha = { 0, 1 },
+			})
+		end
+	end
+end
+
+-- Event Horizon opens: a black sphere ringed by a spinning purple disc tears the ground; everything near is
+-- dragged toward it (speed lines, a purple vignette and a rumble on nearby screens).
+function handlers.HorizonOpen(fx, _color)
+	if typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	local at: Vector3 = fx.position
+	local radius = if type(fx.radius) == "number" then fx.radius else 15
+	local seconds = if type(fx.seconds) == "number" then fx.seconds else 1.2
+	local core = Pool.part("HorizonCore")
+	core.Shape = Enum.PartType.Ball
+	core.Material = Enum.Material.Neon
+	core.Color = BLACK
+	core.Transparency = 0
+	local disc = Pool.part("HorizonDisc")
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Material = Enum.Material.Neon
+	disc.Color = VOID
+	disc.Transparency = 0.25
+	local orb: Orb = {
+		parts = { core, disc },
+		stream = Pool.stream(Kits.shared.inward, CFrame.new(at), VOID, radius * 0.5, 40),
+		roar = Sfx.loop("rumble", at, { volume = 1.2 }),
+		at = at,
+		ends = os.clock() + seconds + 4,
+	}
+	table.insert(orbs, orb)
+	Sfx.play("bass_boom", at)
+	Sfx.play("whoosh_heavy", at, { pitch = 0.5 })
+	local started = os.clock()
+	task.spawn(function()
+		while core.Parent do
+			local age = os.clock() - started
+			local grow = math.min(age / 0.4, 1)
+			local size = 6.5 * grow * (1 + 0.05 * math.sin(age * 9))
+			core.Size = Vector3.one * size
+			core.CFrame = CFrame.new(at)
+			disc.Size = Vector3.new(0.2, size * 2.6, size * 2.6)
+			disc.CFrame = CFrame.new(at) * CFrame.Angles(0.35, age * 4, math.pi / 2 + 0.2)
+			if os.clock() > orb.ends then
+				closeOrb(at)
+				break
+			end
+			task.wait()
+		end
+	end)
+	local floor = Space.floor(at - Vector3.new(0, 3, 0))
+	if floor then
+		Debris.crater(floor, 4, 12, seconds + 4)
+		Debris.slabs(floor, radius * 0.6, 8, seconds + 4)
+		Debris.mark(floor, T.crack, radius * 1.6, seconds + 4, VOID, 0.1)
+	end
+	if Space.nearMe(at, radius + 12) then
+		Feel.speedLines(seconds, 0.7, VOID)
+		Feel.vignette(VOID, seconds + 0.5, 0.55)
+		Feel.shake(0.6)
+	end
+end
+
+function handlers.HorizonClose(fx, _color)
+	if typeof(fx.position) == "Vector3" then
+		closeOrb(fx.position)
+	end
+end
+
+-- A body is swallowed: it streaks into the hole with a purple flash.
+function handlers.HorizonSwallow(fx, _color)
+	local targetRoot = rootOf(fx.target)
+	if targetRoot == nil or typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	local from, to = targetRoot.Position, fx.position
+	local along = to - from
+	if along.Magnitude > 0.5 then
+		Shapes.play("spike", {
+			cframe = CFrame.lookAlong(from:Lerp(to, 0.5), along.Unit) * CFrame.Angles(-math.pi / 2, 0, 0),
+			from = Vector3.new(2.5, along.Magnitude, 2.5),
+			to = Vector3.new(0.2, along.Magnitude * 0.3, 0.2),
+			color = VOID,
+			life = 0.25,
+			alpha = { 0, 1 },
+		})
+	end
+	Pool.burst(Kits.shared.impact, CFrame.new(to), VOID, 2.2, 2)
+	Pool.flash(to, VOID, 18)
+	Sfx.play("hit_heavy", to, { pitch = 0.6 })
+	if Space.nearMe(to, 40) then
+		Feel.zoomKick(6, 0.3)
+	end
+end
+
+-- The rift tears open where the caster pointed and spits them out.
+function handlers.HorizonExit(fx, _color)
+	if typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	if typeof(fx.from) == "Vector3" then
+		closeOrb(fx.from)
+	end
+	local at: Vector3 = fx.position
+	Shapes.play("ring", {
+		cframe = CFrame.new(at) * CFrame.Angles(math.pi / 2, 0, 0),
+		from = Vector3.new(1, 0.4, 8),
+		to = Vector3.new(10, 0.1, 14),
+		color = VOID,
+		life = 0.45,
+		alpha = { 0, 1 },
+	})
+	Pool.burst(Kits.shared.impact, CFrame.new(at), VOID, 3, 2)
+	Pool.burst(Kits.shared.ring, CFrame.new(Space.ground(at)), VOID, 8, 1)
+	Pool.flash(at, VOID, 24)
+	Sfx.play("shockwave", at)
+	Sfx.play("bass_boom", at)
+	if Space.nearMe(at, 35) then
+		Feel.impactFrame(true, Space.bodiesNear(at, 8))
+		Feel.tilt(if math.random() < 0.5 then -8 else 8, 0.5)
+	end
+end
+
+-- Ground Drag: the lunge, the pin, the trench the body carves, the fling.
+function handlers.DragLunge(fx, color)
+	local root = rootOf(fx.caster)
+	if root == nil then
+		return
+	end
+	Sfx.play("dash_whoosh", root)
+	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(Space.ground(root.Position)), WHITE, 1, 6)
+	if mine(fx.caster) then
+		Feel.speedLines(0.35, 0.8, color)
+	end
+end
+
+function handlers.DragPin(fx, color)
+	local targetRoot = rootOf(fx.target)
+	if targetRoot == nil then
+		return
+	end
+	Sfx.play("hit_heavy", targetRoot.Position)
+	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, 2.4, 2)
+	Feel.hitstop({ fx.caster, fx.target }, 0.12)
+	if mine(fx.caster) or mine(fx.target) then
+		Feel.zoomKick(8, 0.35)
+		Feel.speedLines(1.5, 0.9, color)
+	end
+end
+
+local lastTrench = 0
+function handlers.DragTrail(fx, _color)
+	if typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	local at = Space.ground(fx.position)
+	local floor = Space.floor(fx.position)
+	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), Color3.fromRGB(150, 130, 100), 1, 3)
+	Pool.burst(Kits.shared.lines, CFrame.new(at), Color3.fromRGB(255, 220, 160), 0.8, 4)
+	if floor then
+		Debris.mark(floor, T.crack, 4, 4, nil, 0.1)
+		if os.clock() - lastTrench > 0.25 then
+			lastTrench = os.clock()
+			Debris.slabs(floor, 2.5, 2, 3)
+			Debris.fling(floor, 3, 25, 0.3)
+			Sfx.play("ground_crack", at, { volume = 0.6 })
+		end
+	end
+	if Space.nearMe(at, 25) then
+		Feel.shake(0.25)
+	end
+end
+
+function handlers.DragFling(fx, color)
+	local targetRoot = rootOf(fx.target)
+	if targetRoot == nil then
+		return
+	end
+	Sfx.play("whoosh_heavy", targetRoot.Position)
+	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, if fx.strong then 2.5 else 1.5, 2)
+	if mine(fx.caster) and fx.strong then
+		Feel.tilt(-8, 0.4)
+		Feel.zoomKick(7, 0.35)
+	end
+end
+
+-- Zero Hour: a pale dome; inside, the world loses its colour and frozen bodies turn to grey statues.
+local frozenLooks: { [Model]: Highlight } = {}
+local function freezeLook(model: Model, seconds: number)
+	if frozenLooks[model] then
+		return
+	end
+	local look = Instance.new("Highlight")
+	look.FillColor = Color3.fromRGB(190, 190, 200)
+	look.OutlineColor = WHITE
+	look.FillTransparency = 0.35
+	look.Adornee = model
+	look.Parent = Pool.folder()
+	frozenLooks[model] = look
+	Moves.freeze(model, seconds)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	local held: { AnimationTrack } = {}
+	if animator then
+		for _, track in animator:GetPlayingAnimationTracks() do
+			track:AdjustSpeed(0)
+			table.insert(held, track)
+		end
+	end
+	task.delay(seconds, function()
+		look:Destroy()
+		frozenLooks[model] = nil
+		for _, track in held do
+			track:AdjustSpeed(1)
+		end
+	end)
+end
+
+local grey: ColorCorrectionEffect? = nil
+local function greyScreen(seconds: number)
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return
+	end
+	local effect = if grey and grey.Parent == camera then grey else Instance.new("ColorCorrectionEffect")
+	effect.Name = "TimeStopped"
+	effect.Parent = camera
+	grey = effect
+	effect.Saturation, effect.Contrast, effect.TintColor = -1, 0.2, Color3.fromRGB(225, 230, 255)
+	task.delay(seconds, function()
+		effect.Saturation, effect.Contrast, effect.TintColor = 0, 0, WHITE
+	end)
+end
+
+function handlers.TimeStop(fx, _color)
+	if typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	local at: Vector3 = fx.position
+	local radius = if type(fx.radius) == "number" then fx.radius else 18
+	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.5, 4) else 2.5
+	Sfx.play("bass_boom", at, { pitch = 0.6 })
+	Sfx.play("shockwave", at, { pitch = 0.5 })
+	Shapes.play("dome", {
+		cframe = CFrame.new(Space.ground(at)),
+		base = true,
+		from = Vector3.new(radius * 2, radius, radius * 2),
+		to = Vector3.new(radius * 2, radius, radius * 2),
+		color = Color3.fromRGB(220, 225, 255),
+		life = seconds,
+		alpha = { 0.85, 0.85, 1 },
+		material = Enum.Material.ForceField,
+	})
+	Shapes.play("ring", {
+		cframe = CFrame.new(Space.ground(at)),
+		base = true,
+		from = Vector3.new(2, 0.3, 2),
+		to = Vector3.new(radius * 2, 0.1, radius * 2),
+		color = WHITE,
+		life = 0.35,
+		alpha = { 0, 1 },
+	})
+	for _, body in Space.bodiesNear(at, radius + 2) do
+		if body:GetAttribute("TimeFrozen") ~= nil then
+			freezeLook(body, seconds)
+		end
+	end
+	local me = Players.LocalPlayer.Character
+	local root = if me then me.PrimaryPart else nil
+	if root and (root.Position - at).Magnitude <= radius then
+		greyScreen(seconds) -- inside the dome the world loses its colour (the caster too)
+		Feel.zoomKick(6, 0.4)
+	end
+end
+
+function handlers.TimeMark(fx, _color)
+	if typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	Shapes.play("ring", {
+		cframe = CFrame.new(fx.position) * CFrame.Angles(math.random() * 3, math.random() * 3, 0),
+		from = Vector3.new(1, 0.1, 1),
+		to = Vector3.new(3.2, 0.1, 3.2),
+		color = WHITE,
+		life = 0.3,
+		alpha = { 0, 1 },
+	})
+	Sfx.play("hit_light", fx.position, { pitch = 1.6, volume = 0.5 })
+end
+
+function handlers.TimeResume(fx, _color)
+	if typeof(fx.position) ~= "Vector3" then
+		return
+	end
+	local at: Vector3 = fx.position
+	Sfx.play("shockwave", at)
+	if Space.nearMe(at, 40) then
+		Feel.impactFrame(true, Space.bodiesNear(at, if type(fx.radius) == "number" then fx.radius else 18))
+		Feel.shake(1)
+	end
+end
+
+-- The victim's own screen in Event Horizon's pocket: dark violet void, drifting stars, a pulsing rift ahead.
+local pocketGui: ScreenGui? = nil
+function Interact.pocket(seconds: number)
+	Interact.pocketEnd()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "FxPocket"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 45
+	local void = Instance.new("Frame")
+	void.Size = UDim2.fromScale(1, 1)
+	void.BackgroundColor3 = Color3.fromRGB(14, 4, 28)
+	void.BackgroundTransparency = 0.08
+	void.BorderSizePixel = 0
+	void.Parent = gui
+	local stars: { Frame } = {}
+	for _ = 1, 70 do
+		local star = Instance.new("Frame")
+		star.Size = UDim2.fromOffset(2, 2)
+		star.BackgroundColor3 = if math.random() < 0.3 then VOID else WHITE
+		star.BorderSizePixel = 0
+		star.Position = UDim2.fromScale(math.random(), math.random())
+		star.Parent = void
+		table.insert(stars, star)
+	end
+	local rift = Instance.new("Frame")
+	rift.AnchorPoint = Vector2.new(0.5, 0.5)
+	rift.Position = UDim2.fromScale(0.5, 0.5)
+	rift.BackgroundColor3 = VOID
+	rift.BorderSizePixel = 0
+	Instance.new("UICorner", rift).CornerRadius = UDim.new(1, 0)
+	rift.Parent = void
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 1)
+	label.Position = UDim2.fromScale(0.5, 0.88)
+	label.Size = UDim2.fromOffset(400, 40)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = WHITE
+	label.TextStrokeTransparency = 0.4
+	label.Text = "SWALLOWED BY THE VOID"
+	label.Parent = void
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	pocketGui = gui
+	Feel.blur(8, seconds)
+	local started = os.clock()
+	task.spawn(function()
+		while gui.Parent and os.clock() - started < seconds + 0.5 do
+			local age = os.clock() - started
+			local pulse = 0.18 + 0.03 * math.sin(age * 6)
+			rift.Size = UDim2.fromScale(pulse, pulse * 1.6)
+			rift.BackgroundTransparency = 0.3 + 0.2 * math.sin(age * 4)
+			for index, star in stars do
+				local p = star.Position
+				local drift = 0.04 * (1 + index % 3) * 0.016
+				star.Position = UDim2.fromScale((p.X.Scale + drift) % 1, p.Y.Scale)
+			end
+			task.wait()
+		end
+		Interact.pocketEnd()
+	end)
+end
+
+function Interact.pocketEnd()
+	local gui = pocketGui
+	pocketGui = nil
+	if gui then
+		gui:Destroy()
+	end
+end
+
+-- The victim's screen while Zero Hour holds them: grey, still.
+function Interact.frozen(seconds: number)
+	greyScreen(seconds)
+	Feel.vignette(Color3.fromRGB(200, 205, 230), seconds, 0.5)
+end
+
+-- Swallowed bodies vanish from every screen until they are spat out.
+local function hideSwallowed(model: Instance, hidden: boolean)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.LocalTransparencyModifier = if hidden then 1 else 0
+		elseif part:IsA("Decal") then
+			part.Transparency = if hidden then 1 else 0
+		end
+	end
+end
+
 --[[
 	Runs a Combat.Fx payload of one of this module's kinds. Returns false for other kinds.
 ]]
@@ -445,6 +863,11 @@ function Interact.handle(fx: any): boolean
 	end
 	local needsCaster = fx.kind ~= "WallSlam"
 		and fx.kind ~= "Throw"
+		and not string.match(fx.kind, "^Horizon[SEC]")
+		and fx.kind ~= "DragTrail"
+		and fx.kind ~= "DragFling"
+		and fx.kind ~= "TimeMark"
+		and fx.kind ~= "TimeResume"
 		and fx.kind ~= "Slam"
 		and fx.kind ~= "SummonStrike"
 		and fx.kind ~= "SummonCommand"
@@ -550,6 +973,12 @@ end
 
 function Interact.start()
 	Net.onClient("Combat.Chase", onChase)
+	CollectionService:GetInstanceAddedSignal("Swallowed"):Connect(function(model)
+		hideSwallowed(model, true)
+	end)
+	CollectionService:GetInstanceRemovedSignal("Swallowed"):Connect(function(model)
+		hideSwallowed(model, false)
+	end)
 end
 
 return Interact

@@ -60,6 +60,7 @@ export type Hit = {
 	crit: boolean?,
 	position: Vector3?,
 	bonus: number?,
+	released: boolean?, -- a hit held by Zero Hour, landing now that time resumes
 }
 
 export type Stats = {
@@ -604,9 +605,35 @@ local DAMAGE_COLORS = {
 --[[
 	Deals damage to a model and runs every rule that depends on it. Returns the damage dealt (0 if blocked).
 ]]
+-- Zero Hour: hits landed on a body frozen by their caster wait here until time resumes (Showpiece.TimeStop).
+local timeQueue: { [Model]: { Hit } } = setmetatable({}, { __mode = "k" }) :: any
+local MAX_QUEUED = 8
+
+function Core.takeTimeQueue(target: Model): { Hit }
+	local queue = timeQueue[target] or {}
+	timeQueue[target] = nil
+	return queue
+end
+
 function Core.damage(target: Model, hit: Hit): number
 	local humanoid = Core.humanoid(target)
 	if humanoid == nil or humanoid.Health <= 0 or target:FindFirstChildOfClass("ForceField") then
+		return 0
+	end
+	if target:GetAttribute("Swallowed") then
+		return 0 -- inside Event Horizon's pocket: out of this world until it is spat out
+	end
+	local frozenBy = target:GetAttribute("TimeFrozen")
+	if frozenBy ~= nil and hit.source and hit.source.UserId == frozenBy and not hit.released then
+		local queue = timeQueue[target] or {}
+		timeQueue[target] = queue
+		if #queue < MAX_QUEUED then
+			local held = table.clone(hit)
+			held.released = true
+			table.insert(queue, held)
+			local root = Core.root(target)
+			Core.fx({ kind = "TimeMark", target = target, position = if root then root.Position else hit.position })
+		end
 		return 0
 	end
 	local attacker: Model? = hit.sourceModel or (if hit.source then hit.source.Character else nil)

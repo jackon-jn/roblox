@@ -745,6 +745,7 @@ end
 Fx.dashed = onMove
 Fx.SkyAim = SkyAim -- Hud aims and sends Sky Strike's dive through it
 Fx.chaseCue = Interact.chaseCue -- Hud flies a chase at once on the click (prediction)
+Fx.pocket, Fx.pocketEnd, Fx.frozen = Interact.pocket, Interact.pocketEnd, Interact.frozen -- victim screens
 
 local function stepGlows(now: number)
 	for model, glow in glows do

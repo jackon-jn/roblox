@@ -77,6 +77,9 @@ function Hit.apply(cast: Cast, target: Model, coefScale: number?, extraBonus: nu
 	if not Core.alive(target) or not Core.hostileTo(cast.player, target) then
 		return 0 -- not an enemy, and not this caster's PvP opponent
 	end
+	if target:GetAttribute("Swallowed") then
+		return 0 -- in Event Horizon's pocket dimension
+	end
 	if Hold.heldByOther(target, cast.player) then
 		return 0 -- a held player is only the holder's: nobody else may pile on (PvP fairness)
 	end
