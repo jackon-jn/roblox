@@ -23,14 +23,16 @@ local function slider(parent: Instance, name: Name, title: string, y: number)
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
 	-- `hit` is the whole row height and takes the input; `track` is the thin bar drawn inside it
+	-- Active: the row takes the press, so it never falls through to the scrim behind (which would close the panel)
 	local hit = Theme.box(parent, {
 		Position = UDim2.fromOffset(86, y),
 		Size = UDim2.new(1, -86, 0, ROW),
+		Active = true,
 	})
 	local track = Theme.box(hit, {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.new(1, 0, 0, 12),
+		Size = UDim2.new(1, -52, 0, 12),
 		BackgroundColor3 = Theme.color.ink,
 		BackgroundTransparency = 0, -- Theme.box is transparent by default: a coloured bar must say so
 	})
@@ -38,9 +40,29 @@ local function slider(parent: Instance, name: Name, title: string, y: number)
 	Theme.stroke(track)
 	local fill = Theme.box(track, { BackgroundColor3 = Theme.color.gold, BackgroundTransparency = 0 })
 	Theme.corner(fill)
+	local knob = Theme.box(track, {
+		Name = "Knob",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = Theme.color.text,
+		BackgroundTransparency = 0,
+		ZIndex = 2,
+	})
+	Theme.corner(knob, 11)
+	Theme.stroke(knob, Theme.color.gold, 2)
+	local percent = Theme.label(hit, "", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(46, ROW),
+		FontFace = Theme.font.bold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
 
 	local function show()
-		fill.Size = UDim2.fromScale(Settings.get()[name], 1)
+		local value = Settings.get()[name]
+		fill.Size = UDim2.fromScale(value, 1)
+		knob.Position = UDim2.fromScale(value, 0.5)
+		percent.Text = `{math.floor(value * 100 + 0.5)}%`
 	end
 	local function setFrom(x: number)
 		Settings.set(name, (x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1))
@@ -102,6 +124,7 @@ function Panel.build()
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(320, 68 + #ROWS * ROW + 20),
 		Visible = false,
+		Active = true, -- a press on the panel's own background must not reach the scrim and close it
 	})
 	Theme.stroke(panel, Theme.color.gold, Theme.line.normal)
 	Theme.pad(panel, 10)
