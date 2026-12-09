@@ -22,6 +22,7 @@ local Pool = require(script.Parent.Pool)
 local Quality = require(script.Parent.Quality)
 local Sfx = require(script.Parent.Sfx)
 local Shapes = require(script.Parent.Shapes)
+local Sky = require(script.Parent.Sky)
 local SkyAim = require(script.Parent.SkyAim)
 local Space = require(script.Parent.Space)
 local T = require(script.Parent.Textures)
@@ -47,6 +48,7 @@ end
 
 local handlers: { [string]: (fx: any, color: Color3) -> () } = {}
 local hidePrompt: () -> () = function() end
+local silhouette: (models: { any }, seconds: number) -> ()
 local chaseCue: { target: Model, expires: number }? = nil -- the launched body this player may chase now
 
 -- The chase: the chaser streaks up at the launched target (for `flight` seconds), grabs it with a flash and a
@@ -102,6 +104,41 @@ function handlers.Chase(fx, color)
 		Feel.speedLines(flight + 0.25, 0.9, color)
 		task.delay(flight, Feel.zoomKick, 8, 0.35) -- the grab punches in
 	end
+	-- a second sun hangs where the body was launched: the fight up there plays in silhouette against it, and the
+	-- caster's camera looks up at the two black bodies on the white disc (part of the move)
+	local sun = if targetRoot then Sky.sunNear(targetRoot.Position, 40) else nil
+	if sun and targetRoot then
+		sun.used = true
+		task.delay(flight * 0.6, silhouette, { caster, target }, flight * 0.4 + 0.6)
+		if mine(caster) then
+			local fromSun = (sun.at - targetRoot.Position) * Vector3.new(1, 0, 1)
+			local away = if fromSun.Magnitude > 0.5 then -fromSun.Unit else Vector3.xAxis
+			local low = targetRoot.Position - UP * 14 + away * 10
+			local t0 = workspace:GetServerTimeNow()
+			Choreo.shot({
+				{ t = 0, eye = root.Position - unit * 8 + UP * 2, focus = targetRoot.Position, fov = 72 },
+				{ t = flight, eye = low, focus = sun.at:Lerp(targetRoot.Position, 0.5), fov = 64 },
+				{ t = flight + 0.6, eye = low + UP * 2, focus = sun.at:Lerp(targetRoot.Position, 0.4), fov = 60 },
+			}, t0, flight + 0.7)
+		end
+	end
+end
+
+-- Bodies drawn as black silhouettes with a hot rim (fighting against a second sun), for `seconds`.
+function silhouette(models: { any }, seconds: number)
+	for _, model in models do
+		if typeof(model) == "Instance" and model:IsA("Model") then
+			local shade = Instance.new("Highlight")
+			shade.FillColor = Color3.new(0, 0, 0)
+			shade.FillTransparency = 0
+			shade.OutlineColor = Color3.fromRGB(255, 200, 120)
+			shade.OutlineTransparency = 0.2
+			shade.DepthMode = Enum.HighlightDepthMode.Occluded
+			shade.Adornee = model
+			shade.Parent = Pool.folder()
+			task.delay(seconds, shade.Destroy, shade)
+		end
+	end
 end
 
 -- The throw: the body is hurled down out of the chaser's hands, trailing speed lines, spinning.
@@ -117,6 +154,44 @@ function handlers.Throw(fx, color)
 		Feel.tilt(if math.random() < 0.5 then -6 else 6, 0.45)
 	end
 	Moves.play(fx.target, MoveBook.reactions.launch, 0)
+	-- after a second sun: the sun collapses into the thrower's fist and the body falls as a comet
+	local sun = Sky.sunNear(targetRoot.Position, 45)
+	local casterRoot = rootOf(fx.caster)
+	if sun and sun.used and casterRoot then
+		sun.ends = os.clock() + 0.2
+		for _, part in sun.parts do
+			part.Transparency = 1
+		end
+		Shapes.play("ball", {
+			cframe = CFrame.new(sun.at:Lerp(casterRoot.Position, 0.7)),
+			from = Vector3.one * 9,
+			to = Vector3.one * 1,
+			color = Color3.fromRGB(255, 248, 215),
+			life = 0.18,
+			alpha = { 0, 1 },
+		})
+		Pool.flash(casterRoot.Position, Color3.fromRGB(255, 200, 120), 30)
+		local flames = Pool.stream(Kits.byDomain.Fire.core, CFrame.new(targetRoot.Position), color, 2.2, 60)
+		local soot =
+			Pool.stream(Kits.byDomain.Basic.haze, CFrame.new(targetRoot.Position), Color3.new(0.1, 0.08, 0.07), 1.6, 25)
+		local cometEnds = os.clock() + 0.9
+		local comet: RBXScriptConnection
+		comet = RunService.Heartbeat:Connect(function()
+			local done = os.clock() > cometEnds or targetRoot.Parent == nil
+			for _, unit in { flames, soot } do
+				if unit then
+					if done then
+						Pool.finish(unit)
+					else
+						unit.attachment.WorldPosition = targetRoot.Position
+					end
+				end
+			end
+			if done then
+				comet:Disconnect()
+			end
+		end)
+	end
 	local lines = Pool.stream(Kits.shared.lines, Space.facing(targetRoot.Position, UP), color, 1.4, 40)
 	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(targetRoot.Position), WHITE, 1.2, 30)
 	local ends = os.clock() + 0.8

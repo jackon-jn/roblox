@@ -13,6 +13,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
+local Choreo = require(script.Parent.Parent.Choreo)
+local Sky = require(script.Parent.Parent.Sky)
 local Debris = require(script.Parent.Parent.Debris)
 local Feel = require(script.Parent.Parent.Feel)
 local Kits = require(script.Parent.Parent.Kits)
@@ -1012,8 +1014,78 @@ signatures["Fire.BlazingStep"] = {
 	Hit = fireHit,
 }
 
--- Inferno Pillar: a fire sigil spins and the ground cracks and rumbles; then a twisting column of fire erupts,
--- a shockwave races out, rocks are thrown and a scorched crater is left behind.
+-- Inferno Pillar, "Second Sun" (references/fire-research: Endeavor's Prominence Burn, Rengoku's Ninth Form):
+-- the caster drives a fist into the ground and glowing fissures race from it to the aim point; a braided column of
+-- three flame ropes round a white core tears up 57 studs, lifting slabs; its top blooms into a white second sun
+-- that hangs there. The chase after the launch is fought in silhouette against the sun, and the throw pulls the
+-- sun down into the fist (Interact reads it through Fx/Sky).
+local pillarCasters: { { caster: Model, at: Vector3, time: number } } = {}
+local SUN_HEIGHT = 58
+local SUN_LIFE = 2.6
+
+local function pillarCaster(at: Vector3): Model?
+	local now = os.clock()
+	for index = #pillarCasters, 1, -1 do
+		local entry = pillarCasters[index]
+		if now - entry.time > 3 then
+			table.remove(pillarCasters, index)
+		elseif (entry.at - at).Magnitude < 8 then
+			return entry.caster
+		end
+	end
+	return nil
+end
+
+-- The second sun: a white-hot disc with an orange corona and a black ring, facing everyone, slowly turning.
+local function secondSun(at: Vector3)
+	local core = Pool.part("SunCore")
+	core.Shape = Enum.PartType.Ball
+	core.Material = Enum.Material.Neon
+	core.Color = WHITE_HOT
+	local corona = Pool.part("SunCorona")
+	corona.Shape = Enum.PartType.Ball
+	corona.Material = Enum.Material.Neon
+	corona.Color = ORANGE
+	corona.Transparency = 0.45
+	local halo = Pool.part("SunHalo")
+	halo.Shape = Enum.PartType.Cylinder
+	halo.Material = Enum.Material.Neon
+	halo.Color = YELLOW
+	halo.Transparency = 0.3
+	local parts: { BasePart } = { core, corona, halo }
+	local light = Instance.new("PointLight")
+	light.Color = YELLOW
+	light.Range = 60
+	light.Brightness = 6
+	light.Parent = core
+	Sky.addSun({ at = at, ends = os.clock() + SUN_LIFE, parts = parts, color = ORANGE, used = false })
+	local born = os.clock()
+	local connection: RBXScriptConnection
+	connection = RunService.RenderStepped:Connect(function()
+		local age = os.clock() - born
+		if age > SUN_LIFE or core.Parent == nil then
+			connection:Disconnect()
+			for _, part in parts do
+				part:Destroy()
+			end
+			return
+		end
+		-- blooms in 0.25 s with an overshoot, throbs, then shrinks away over the last 0.4 s
+		local bloom = math.clamp(age / 0.25, 0, 1)
+		local pop = 1 + 2.7 * (bloom - 1) ^ 3 + 1.7 * (bloom - 1) ^ 2
+		local fade = math.clamp((SUN_LIFE - age) / 0.4, 0, 1)
+		local size = 13 * pop * fade * (1 + 0.04 * math.sin(age * 14))
+		local camera = workspace.CurrentCamera
+		local facing = if camera then CFrame.lookAt(at, camera.CFrame.Position) else CFrame.new(at)
+		core.Size = Vector3.one * size * 0.55
+		core.CFrame = CFrame.new(at)
+		corona.Size = Vector3.one * size
+		corona.CFrame = CFrame.new(at)
+		halo.Size = Vector3.new(0.3, size * 1.6, size * 1.6)
+		halo.CFrame = facing * CFrame.Angles(0, math.pi / 2, age * 0.8)
+	end)
+end
+
 signatures["Fire.InfernoPillar"] = {
 	-- the windup is the real tell (the server's ground telegraph comes only 0.1 s before the eruption), so the
 	-- danger circle, sigil, cracks and licking flames show at the aim point for the whole windup
@@ -1031,6 +1103,26 @@ signatures["Fire.InfernoPillar"] = {
 		local floor = Space.floor(fx.point)
 		if floor then
 			Debris.mark(floor, T.crack, radius * 2.2, seconds + 0.8, ORANGE, 0.1)
+		end
+		-- the fist goes into the ground and glowing fissures race from the caster to the aim point
+		local caster = fx.caster
+		local casterRoot = if typeof(caster) == "Instance" then caster:FindFirstChild("HumanoidRootPart") else nil
+		if casterRoot and casterRoot:IsA("BasePart") then
+			table.insert(pillarCasters, { caster = caster, at = at, time = os.clock() })
+			local from = Space.ground(casterRoot.Position)
+			local run = (at - from) * Vector3.new(1, 0, 1)
+			local marks = math.clamp(math.floor(run.Magnitude / 3), 2, 10)
+			for index = 1, marks do
+				task.delay(seconds * 0.55 * index / marks, function()
+					local point = from:Lerp(at, index / marks)
+					local crack = Space.floor(point)
+					if crack then
+						Debris.mark(crack, T.crack, 4.5, seconds + 1, ORANGE, 0.05)
+					end
+					extra(EMBER, CFrame.new(point), YELLOW, 1, 3)
+					Pool.burst(LICK, CFrame.new(point), ORANGE, 0.5, 1)
+				end)
+			end
 		end
 		local steps = 4
 		for index = 1, steps do
@@ -1051,6 +1143,40 @@ signatures["Fire.InfernoPillar"] = {
 		end
 		local radius = fx.radius * big
 		local at = Space.ground(fx.position)
+		-- the braid: three flame ropes twisting round the white core all the way up, and the second sun on top
+		for index = 0, 2 do
+			Shapes.play("twister", {
+				cframe = CFrame.new(at) * CFrame.Angles(0, index * math.pi * 2 / 3, 0),
+				base = true,
+				from = Vector3.new(radius * 1.2, radius * 2, radius * 1.2),
+				to = Vector3.new(radius * 1.6, SUN_HEIGHT, radius * 1.6),
+				color = if index == 1 then YELLOW else ORANGE,
+				life = 0.9,
+				spin = if index == 1 then -520 else 520,
+				alpha = { 0.05, 0.25, 1 },
+			})
+		end
+		task.delay(0.12, secondSun, at + UP * SUN_HEIGHT)
+		local floorAt = Space.floor(fx.position)
+		if floorAt then
+			Debris.slabs(floorAt, radius * 1.4, 10, 5)
+		end
+		local caster = pillarCaster(at)
+		if caster and caster == Players.LocalPlayer.Character then
+			-- the caster's camera pulls back and tilts up the column to the sun (part of the move)
+			local root = caster:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				local back = (root.Position - at) * Vector3.new(1, 0, 1)
+				local away = if back.Magnitude > 0.5 then back.Unit else Vector3.zAxis
+				local side = away:Cross(UP)
+				local t0 = workspace:GetServerTimeNow()
+				Choreo.shot({
+					{ t = 0, eye = root.Position + away * 8 + UP * 3, focus = at + UP * 6, fov = 70 },
+					{ t = 0.25, eye = root.Position + away * 14 + side * 6 + UP * 2, focus = at + UP * 26, fov = 82 },
+					{ t = 0.6, eye = root.Position + away * 15 + side * 7 + UP * 3, focus = at + UP * 40, fov = 84 },
+				}, t0, 0.75)
+			end
+		end
 		-- the hard anime cut only for those in it (no strobe for every bystander), softer further out
 		if Space.nearMe(at, 25) and Quality.extras() then
 			Feel.impactFrame(true, Space.bodiesNear(at, radius * 1.6))

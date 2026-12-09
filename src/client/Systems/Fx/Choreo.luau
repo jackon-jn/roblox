@@ -132,6 +132,12 @@ local function playShot(keys: { ShotKey }, t0: number, seconds: number)
 	end)
 end
 
+-- A camera shot that is part of a move, outside a full choreography (a Signature's big beat): the caster's
+-- own screen only, from `t0` (server time) for `seconds`.
+function Choreo.shot(keys: { ShotKey }, t0: number, seconds: number)
+	playShot(keys, t0, seconds)
+end
+
 function Choreo.play(fx: any)
 	local script = if type(fx.move) == "string" then scripts[fx.move] else nil
 	if script == nil or type(fx.t0) ~= "number" then
