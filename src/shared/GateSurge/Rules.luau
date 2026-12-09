@@ -7,8 +7,10 @@ local HEALTH_CAP = 3
 
 local Rules = {}
 
-function Rules.count(wave: Waves.Wave, players: number): number
-	return math.min(wave.cap, wave.base + wave.perPlayer * (math.max(players, 1) - 1))
+-- `mult` is the LiveConfig enemy-count multiplier; a wave never ends up empty.
+function Rules.count(wave: Waves.Wave, players: number, mult: number?): number
+	local count = math.min(wave.cap, wave.base + wave.perPlayer * (math.max(players, 1) - 1))
+	return math.max(1, math.floor(count * (mult or 1) + 0.5))
 end
 
 function Rules.healthMult(wave: Waves.Wave, players: number): number

@@ -15,6 +15,7 @@ local WorldEvents = require(ReplicatedStorage.Shared.WorldEvents)
 local Forge = require(script.Forge)
 local Combat = require(script.Parent.Combat)
 local Enemies = require(script.Parent.Enemies)
+local LiveConfig = require(script.Parent.LiveConfig)
 local PlayerData = require(script.Parent.PlayerData)
 local Progression = require(script.Parent.Progression)
 
@@ -116,7 +117,7 @@ end
 -- A pure roll on the loot table: no state is read or written besides math.random.
 function Inventory.rollLoot(kind: string, luck: number?): { [string]: number }
 	local drops = Loot[kind]
-	return if drops then Roll.roll(drops, luck, math.random) else {}
+	return if drops then Roll.roll(drops, (luck or 1) * LiveConfig.number("Loot.chanceMult"), math.random) else {}
 end
 
 -- The equipped gear's stats with upgrades applied, as Combat/Core Stats fractions.

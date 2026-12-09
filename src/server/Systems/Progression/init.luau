@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Enemies = require(script.Parent.Enemies)
+local LiveConfig = require(script.Parent.LiveConfig)
 local Levels = require(ReplicatedStorage.Shared.Progression.Levels)
 local Net = require(ReplicatedStorage.Shared.Net)
 local PlayerData = require(script.Parent.PlayerData)
@@ -38,6 +39,11 @@ local function fireLevelChanged(player: Player)
 	end
 end
 
+-- An income amount times its live-tuning multiplier (default 1); non-numbers pass through for wholeAmount to refuse.
+local function scaled(amount: number, key: string): number
+	return if type(amount) == "number" then amount * LiveConfig.number(key) else amount
+end
+
 -- A whole number of at least 1, or nil: every amount a caller passes is checked here.
 local function wholeAmount(amount: number): number?
 	if type(amount) ~= "number" or amount ~= amount or amount < 1 or amount == math.huge then
@@ -57,7 +63,7 @@ end
 ]]
 function Progression.addXp(player: Player, amount: number, _source: string): number
 	local progression = data(player)
-	local whole = wholeAmount(amount)
+	local whole = wholeAmount(scaled(amount, "Rewards.xpMult"))
 	if progression == nil or whole == nil then
 		return 0
 	end
@@ -83,7 +89,7 @@ end
 
 function Progression.addGold(player: Player, amount: number, _source: string)
 	local progression = data(player)
-	local whole = wholeAmount(amount)
+	local whole = wholeAmount(scaled(amount, "Rewards.goldMult"))
 	if progression == nil or whole == nil then
 		return
 	end
@@ -122,8 +128,8 @@ function Progression.grant(player: Player, xp: number, gold: number, source: str
 	local levels = Progression.addXp(player, xp, source)
 	Progression.addGold(player, gold, source)
 	Net.fire("Progression.Reward", player, {
-		xp = math.max(0, math.floor(xp)),
-		gold = math.max(0, math.floor(gold)),
+		xp = math.max(0, math.floor(scaled(xp, "Rewards.xpMult"))),
+		gold = math.max(0, math.floor(scaled(gold, "Rewards.goldMult"))),
 		items = items,
 		levelUp = if levels > 0 then Progression.level(player) else nil,
 	})
