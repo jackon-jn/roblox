@@ -14,6 +14,7 @@ local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
+local Fuse = require(ReplicatedStorage.Shared.Abilities.Fuse)
 local Predict = require(ReplicatedStorage.Shared.Abilities.Predict)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
@@ -23,8 +24,8 @@ type Handler = (cast: Hit.Cast, character: Model, root: BasePart, aim: Vector3, 
 
 -- Per-technique numbers (studs, seconds, fractions).
 local PARAMS: { [string]: { [string]: number } } = {
-	-- Fuse: `blasts` eruptions of `radius` along the dash, `gap` seconds apart, each `blast` x the cast's power;
-	-- the dash itself hits what it passes through at `contact` x
+	-- Fuse: eruptions of `radius` every `spacing` studs along the fuse (when: Shared.Abilities.Fuse), each `blast` x
+	-- the cast's power; the dash itself hits what it passes through at `contact` x
 	["Fire.BlazingStep"] = {
 		speed = Predict.Fuse.speed, -- studs/s: about twice a run
 		run = Predict.Fuse.run, -- seconds of steered sprint (the client steers with the movement keys or the camera)
@@ -32,7 +33,6 @@ local PARAMS: { [string]: { [string]: number } } = {
 		spacing = 5, -- studs between two blasts along the fuse
 		maxBlasts = 20,
 		radius = 3.5,
-		gap = 0.035,
 		blast = 0.5,
 		contact = 0.3,
 	},
@@ -259,55 +259,85 @@ function handlers.Dash(cast, character, root, aim, context)
 	return true
 end
 
--- Blazing Step (Fuse Run): a 4.5 s fire sprint the player steers, laying a fuse along the path that everyone sees
--- as a glowing line; the recast (or the end of the window) erupts it from start to end, blast after blast. The line
--- is sampled here from the caster's real position, never sent by the client.
+--[[
+	Blazing Step ("Matchstrike"): a 4.5 s fire sprint the player steers, laying a fuse along the path that everyone
+	sees as a burning line. The recast is the match strike: the caster skids to a stop with their back to the line
+	and stamps a heel (Fuse.STRIKE seconds, played by the clients), a spark races the fuse from the caster's end and
+	the blasts fall after it like dominoes toward the far end. Not set off in time, the fuse burns down by itself.
+	The line is sampled here from the caster's real position, never sent by the client; the blast points and times
+	are planned here (Shared.Abilities.Fuse) and sent once (fx "Choreo") for the clients to draw.
+]]
 function handlers.Fuse(cast, character, root, aim, context)
 	local p = PARAMS[cast.technique.id]
 	if p == nil then
 		return false
 	end
 	local kit = context.kit
-	local function blow(data: { [string]: any })
+	local window = Mechanics.byId.Fuse.recastWindow or p.run + 2
+	local opened = os.clock()
+	local maxStep = p.speed * p.sample * 1.5 + 2 -- the client owns its position: no sample jumps further
+	-- adds where the caster stands now to the fuse, and shows the new piece
+	local function sample(data: { [string]: any })
+		local previous = data.points[#data.points]
+		local at = kit.groundBelow(root.Position, character)
+		local step = at - previous
+		if step.Magnitude > maxStep then
+			at = previous + step.Unit * maxStep
+		end
+		if step.Magnitude > 0.5 then
+			table.insert(data.points, at)
+			fx(cast, kit, {
+				kind = "Beam",
+				caster = character,
+				from = previous,
+				to = at,
+				telegraph = true,
+				duration = math.max(data.opened + window - os.clock(), 0.2),
+				segment = #data.points - 1, -- 1 = a new fuse begins
+			})
+		end
+	end
+	-- `struck`: the caster set it off (the heel strike plays first); else it burnt down by itself
+	local function blow(data: { [string]: any }, struck: boolean)
 		if data.blown then
 			return
 		end
 		data.blown = true
-		local points: { Vector3 } = data.points
-		local blastCast = table.clone(cast)
-		blastCast.coef = cast.coef * p.blast
-		local lengths, total = {}, 0
-		for index = 2, #points do
-			lengths[index] = (points[index] - points[index - 1]).Magnitude
-			total += lengths[index]
-		end
-		if #points < 2 or total < 0.5 then
+		local strike = if struck then Fuse.STRIKE else 0
+		local nodes, times = Fuse.plan(data.points, p.spacing, p.maxBlasts, strike)
+		if nodes == nil then
 			return
 		end
-		local blasts = math.clamp(math.floor(total / p.spacing) + 1, 2, p.maxBlasts)
-		for blast = 0, blasts - 1 do
-			local want = total * blast / (blasts - 1)
-			local point = points[#points]
-			for index = 2, #points do
-				if want <= lengths[index] or index == #points then
-					point =
-						points[index - 1]:Lerp(points[index], math.clamp(want / math.max(lengths[index], 0.01), 0, 1))
-					break
-				end
-				want -= lengths[index]
-			end
-			task.delay(blast * p.gap, kit.burst, blastCast, point, p.radius)
+		local blastCast = table.clone(cast)
+		blastCast.coef = cast.coef * p.blast
+		fx(cast, kit, {
+			kind = "Choreo",
+			move = "Matchstrike",
+			caster = character,
+			t0 = workspace:GetServerTimeNow(),
+			struck = struck,
+			points = data.points,
+			nodes = nodes,
+			times = times,
+			radius = p.radius,
+		})
+		for index, point in nodes do
+			task.delay(times[index], kit.burst, blastCast, point, p.radius)
 		end
 	end
 	if context.phase == "Recast" then
 		local data = (context.recast :: any).data
 		context.closeRecast()
-		if not data.stopped then
+		if not data.blown then
+			if not data.stopped and Core.alive(character) then
+				sample(data) -- the fuse reaches the caster's heel
+			end
 			data.stopped = true
-			-- the snap ends the sprint: a tiny braking move replaces the steered one on the caster's client
+			-- the strike ends the sprint: a tiny braking move replaces the steered one on the caster's client
+			-- (their client then plays the skid itself)
 			Net.fire("Combat.Move", cast.player, kit.flatLook(root, aim), 0.5, 0.05, false)
 		end
-		blow(data)
+		blow(data, true)
 		return true
 	end
 	local direction = kit.flatLook(root, aim)
@@ -316,38 +346,26 @@ function handlers.Fuse(cast, character, root, aim, context)
 	travel(cast, character, root, direction, p.speed * p.run, p.run, function(enemy)
 		Hit.apply(contactCast, enemy)
 	end, true, nil, nil, context.predicted)
-	local window = Mechanics.byId.Fuse.recastWindow or p.run + 2
-	local opened = os.clock()
-	local data = { points = { kit.groundBelow(root.Position, character) }, blown = false, stopped = false }
+	local data = {
+		points = { kit.groundBelow(root.Position, character) },
+		opened = opened,
+		blown = false,
+		stopped = false,
+	}
 	context.openRecast(data)
-	local maxStep = p.speed * p.sample * 1.5 + 2 -- the client owns its position: no sample jumps further
 	task.spawn(function()
 		local finish = opened + p.run + LAG
 		while os.clock() < finish and not data.stopped and not data.blown and Core.alive(character) do
 			task.wait(p.sample)
-			local previous = data.points[#data.points]
-			local at = kit.groundBelow(root.Position, character)
-			local step = at - previous
-			if step.Magnitude > maxStep then
-				at = previous + step.Unit * maxStep
-			end
-			if step.Magnitude > 0.5 then
-				table.insert(data.points, at)
-				fx(cast, kit, {
-					kind = "Beam",
-					from = previous,
-					to = at,
-					telegraph = true,
-					duration = math.max(opened + window - os.clock(), 0.2),
-					segment = #data.points - 1, -- the client hangs the hiss and the crack marks on the first piece only
-				})
+			if not data.stopped and not data.blown then
+				sample(data)
 			end
 		end
 	end)
 	-- not set off in time: the fuse burns down and goes off by itself
 	task.delay(window, function()
 		if not data.blown and Core.alive(character) then
-			blow(data)
+			blow(data, false)
 		end
 	end)
 	return true

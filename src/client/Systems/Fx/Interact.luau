@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Choreo = require(script.Parent.Choreo)
 local Debris = require(script.Parent.Debris)
 local EntityFx = require(script.Parent.EntityFx)
 local Feel = require(script.Parent.Feel)
@@ -21,6 +22,7 @@ local Pool = require(script.Parent.Pool)
 local Quality = require(script.Parent.Quality)
 local Sfx = require(script.Parent.Sfx)
 local Shapes = require(script.Parent.Shapes)
+local Sky = require(script.Parent.Sky)
 local SkyAim = require(script.Parent.SkyAim)
 local Space = require(script.Parent.Space)
 local T = require(script.Parent.Textures)
@@ -46,6 +48,7 @@ end
 
 local handlers: { [string]: (fx: any, color: Color3) -> () } = {}
 local hidePrompt: () -> () = function() end
+local silhouette: (models: { any }, seconds: number) -> ()
 local chaseCue: { target: Model, expires: number }? = nil -- the launched body this player may chase now
 
 -- The chase: the chaser streaks up at the launched target (for `flight` seconds), grabs it with a flash and a
@@ -101,6 +104,43 @@ function handlers.Chase(fx, color)
 		Feel.speedLines(flight + 0.25, 0.9, color)
 		task.delay(flight, Feel.zoomKick, 8, 0.35) -- the grab punches in
 	end
+	-- a second sun hangs where the body was launched: the fight up there plays in silhouette against it, and the
+	-- caster's camera looks up at the two black bodies on the white disc (part of the move)
+	local sun = if targetRoot then Sky.sunNear(targetRoot.Position, 40) else nil
+	if sun and targetRoot then
+		sun.used = true
+		task.delay(flight * 0.6, silhouette, { caster, target }, flight * 0.4 + 0.6)
+		if mine(caster) then
+			local fromSun = (sun.at - targetRoot.Position) * Vector3.new(1, 0, 1)
+			local away = if fromSun.Magnitude > 0.5 then -fromSun.Unit else Vector3.xAxis
+			local low = targetRoot.Position - UP * 22 + away * 16
+			local t0 = workspace:GetServerTimeNow()
+			-- from far below and off to the side: both bodies small and black on the disc, never filling the screen
+			local side = away:Cross(UP)
+			Choreo.shot({
+				{ t = 0, eye = root.Position + side * 14 + away * 6 + UP * 1, focus = targetRoot.Position, fov = 72 },
+				{ t = flight, eye = low + side * 6, focus = sun.at:Lerp(targetRoot.Position, 0.5), fov = 64 },
+				{ t = flight + 0.6, eye = low + UP * 2, focus = sun.at:Lerp(targetRoot.Position, 0.4), fov = 60 },
+			}, t0, flight + 0.7)
+		end
+	end
+end
+
+-- Bodies drawn as black silhouettes with a hot rim (fighting against a second sun), for `seconds`.
+function silhouette(models: { any }, seconds: number)
+	for _, model in models do
+		if typeof(model) == "Instance" and model:IsA("Model") then
+			local shade = Instance.new("Highlight")
+			shade.FillColor = Color3.new(0, 0, 0)
+			shade.FillTransparency = 0
+			shade.OutlineColor = Color3.fromRGB(255, 200, 120)
+			shade.OutlineTransparency = 0.2
+			shade.DepthMode = Enum.HighlightDepthMode.Occluded
+			shade.Adornee = model
+			shade.Parent = Pool.folder()
+			task.delay(seconds, shade.Destroy, shade)
+		end
+	end
 end
 
 -- The throw: the body is hurled down out of the chaser's hands, trailing speed lines, spinning.
@@ -116,6 +156,44 @@ function handlers.Throw(fx, color)
 		Feel.tilt(if math.random() < 0.5 then -6 else 6, 0.45)
 	end
 	Moves.play(fx.target, MoveBook.reactions.launch, 0)
+	-- after a second sun: the sun collapses into the thrower's fist and the body falls as a comet
+	local sun = Sky.sunNear(targetRoot.Position, 45)
+	local casterRoot = rootOf(fx.caster)
+	if sun and sun.used and casterRoot then
+		sun.ends = os.clock() + 0.2
+		for _, part in sun.parts do
+			part.Transparency = 1
+		end
+		Shapes.play("ball", {
+			cframe = CFrame.new(sun.at:Lerp(casterRoot.Position, 0.7)),
+			from = Vector3.one * 9,
+			to = Vector3.one * 1,
+			color = Color3.fromRGB(255, 248, 215),
+			life = 0.18,
+			alpha = { 0, 1 },
+		})
+		Pool.flash(casterRoot.Position, Color3.fromRGB(255, 200, 120), 30)
+		local flames = Pool.stream(Kits.byDomain.Fire.core, CFrame.new(targetRoot.Position), color, 2.2, 60)
+		local soot =
+			Pool.stream(Kits.byDomain.Basic.haze, CFrame.new(targetRoot.Position), Color3.new(0.1, 0.08, 0.07), 1.6, 25)
+		local cometEnds = os.clock() + 0.9
+		local comet: RBXScriptConnection
+		comet = RunService.Heartbeat:Connect(function()
+			local done = os.clock() > cometEnds or targetRoot.Parent == nil
+			for _, unit in { flames, soot } do
+				if unit then
+					if done then
+						Pool.finish(unit)
+					else
+						unit.attachment.WorldPosition = targetRoot.Position
+					end
+				end
+			end
+			if done then
+				comet:Disconnect()
+			end
+		end)
+	end
 	local lines = Pool.stream(Kits.shared.lines, Space.facing(targetRoot.Position, UP), color, 1.4, 40)
 	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(targetRoot.Position), WHITE, 1.2, 30)
 	local ends = os.clock() + 0.8
@@ -162,12 +240,15 @@ function handlers.Rain(fx, color)
 	local seconds = if type(fx.seconds) == "number" then math.clamp(fx.seconds, 0.5, 8) else 5
 	local radius = if type(fx.radius) == "number" then fx.radius else 6
 	local reach = if type(fx.reach) == "number" then fx.reach else 35
+	-- a thin reticle where the pointer is; the storm's own brand on the ground (Showpieces/Skybrand) chases it
 	local ring = Pool.part("RainRing")
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Material = Enum.Material.Neon
-	ring.Color = color
-	ring.Transparency = 0.7
-	ring.Size = Vector3.new(0.12, radius * 2, radius * 2)
+	ring.Size = Vector3.new(radius * 2, 0.05, radius * 2)
+	local reticle = Instance.new("Decal")
+	reticle.Face = Enum.NormalId.Top
+	reticle.Texture = T.reticle
+	reticle.Color3 = color:Lerp(WHITE, 0.5)
+	reticle.Transparency = 0.35
+	reticle.Parent = ring
 	local ends = os.clock() + seconds
 	local nextSend = 0
 	local connection: RBXScriptConnection
@@ -186,7 +267,7 @@ function handlers.Rain(fx, color)
 		if away.Magnitude > reach then
 			at = Space.ground(Vector3.new(root.Position.X, at.Y, root.Position.Z) + away.Unit * reach)
 		end
-		ring.CFrame = CFrame.new(at + UP * 0.15) * CFrame.Angles(0, 0, math.pi / 2)
+		ring.CFrame = CFrame.new(at + UP * 0.2) * CFrame.Angles(0, now * 1.5, 0)
 		if now >= nextSend then
 			nextSend = now + 0.1
 			Net.fireServer("Combat.Aim", at)
@@ -585,67 +666,9 @@ function handlers.HorizonExit(fx, _color)
 	end
 end
 
--- Ground Drag: the lunge, the pin, the trench the body carves, the fling.
-function handlers.DragLunge(fx, color)
-	local root = rootOf(fx.caster)
-	if root == nil then
-		return
-	end
-	Sfx.play("dash_whoosh", root)
-	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(Space.ground(root.Position)), WHITE, 1, 6)
-	if mine(fx.caster) then
-		Feel.speedLines(0.35, 0.8, color)
-	end
-end
-
-function handlers.DragPin(fx, color)
-	local targetRoot = rootOf(fx.target)
-	if targetRoot == nil then
-		return
-	end
-	Sfx.play("hit_heavy", targetRoot.Position)
-	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, 2.4, 2)
-	Feel.hitstop({ fx.caster, fx.target }, 0.12)
-	if mine(fx.caster) or mine(fx.target) then
-		Feel.zoomKick(8, 0.35)
-		Feel.speedLines(1.5, 0.9, color)
-	end
-end
-
-local lastTrench = 0
-function handlers.DragTrail(fx, _color)
-	if typeof(fx.position) ~= "Vector3" then
-		return
-	end
-	local at = Space.ground(fx.position)
-	local floor = Space.floor(fx.position)
-	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), Color3.fromRGB(150, 130, 100), 1, 3)
-	Pool.burst(Kits.shared.lines, CFrame.new(at), Color3.fromRGB(255, 220, 160), 0.8, 4)
-	if floor then
-		Debris.mark(floor, T.crack, 4, 4, nil, 0.1)
-		if os.clock() - lastTrench > 0.25 then
-			lastTrench = os.clock()
-			Debris.slabs(floor, 2.5, 2, 3)
-			Debris.fling(floor, 3, 25, 0.3)
-			Sfx.play("ground_crack", at, { volume = 0.6 })
-		end
-	end
-	if Space.nearMe(at, 25) then
-		Feel.shake(0.25)
-	end
-end
-
-function handlers.DragFling(fx, color)
-	local targetRoot = rootOf(fx.target)
-	if targetRoot == nil then
-		return
-	end
-	Sfx.play("whoosh_heavy", targetRoot.Position)
-	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, if fx.strong then 2.5 else 1.5, 2)
-	if mine(fx.caster) and fx.strong then
-		Feel.tilt(-8, 0.4)
-		Feel.zoomKick(7, 0.35)
-	end
+-- A choreographed move (Fx/Choreo plays it; Fx/Showpieces/<Move> is its script).
+function handlers.Choreo(fx, _color)
+	Choreo.play(fx)
 end
 
 -- Zero Hour: a pale dome; inside, the world loses its colour and frozen bodies turn to grey statues.
@@ -864,8 +887,6 @@ function Interact.handle(fx: any): boolean
 	local needsCaster = fx.kind ~= "WallSlam"
 		and fx.kind ~= "Throw"
 		and not string.match(fx.kind, "^Horizon[SEC]")
-		and fx.kind ~= "DragTrail"
-		and fx.kind ~= "DragFling"
 		and fx.kind ~= "TimeMark"
 		and fx.kind ~= "TimeResume"
 		and fx.kind ~= "Slam"
@@ -973,6 +994,15 @@ end
 
 function Interact.start()
 	Net.onClient("Combat.Chase", onChase)
+	-- every choreographed move registers its script with Choreo
+	local showpieces = script.Parent:FindFirstChild("Showpieces")
+	if showpieces then
+		for _, module in showpieces:GetChildren() do
+			if module:IsA("ModuleScript") then
+				(require :: any)(module)
+			end
+		end
+	end
 	CollectionService:GetInstanceAddedSignal("Swallowed"):Connect(function(model)
 		hideSwallowed(model, true)
 	end)
