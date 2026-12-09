@@ -138,6 +138,8 @@ export type Biome = {
 	saturationAdd: number,
 	cloudCoverAdd: number,
 	fireflies: number, -- 0..1
+	brightnessMul: number?, -- weather only: multiplies Lighting.Brightness (default 1)
+	exposureAdd: number?, -- weather only
 }
 
 local NEUTRAL: Biome = {
@@ -193,6 +195,42 @@ Palette.biomes = {
 		cloudCoverAdd = 0.2,
 		fireflies = 0,
 	},
+	-- Weather (src/shared/Weather.luau ids) uses the same modifier, applied after the biome at the weather's strength.
+	Storm = {
+		tintMul = rgb(170, 185, 215),
+		atmoColor = rgb(78, 90, 108),
+		atmoWeight = 0.75,
+		densityAdd = 0.25,
+		hazeAdd = 1.5,
+		saturationAdd = -0.2,
+		cloudCoverAdd = 0.45,
+		fireflies = 0,
+		brightnessMul = 0.55,
+		exposureAdd = -0.2,
+	},
+	Mist = {
+		tintMul = rgb(215, 225, 235),
+		atmoColor = rgb(170, 185, 198),
+		atmoWeight = 0.85,
+		densityAdd = 0.5,
+		hazeAdd = 3.5,
+		saturationAdd = -0.22,
+		cloudCoverAdd = 0.2,
+		fireflies = 0.3,
+		brightnessMul = 0.8,
+	},
+	SpiritTide = {
+		tintMul = rgb(190, 215, 255),
+		atmoColor = rgb(96, 150, 170),
+		atmoWeight = 0.6,
+		densityAdd = 0.2,
+		hazeAdd = 1.2,
+		saturationAdd = 0.05,
+		cloudCoverAdd = 0.1,
+		fireflies = 1,
+		brightnessMul = 0.7,
+		exposureAdd = 0.1,
+	},
 } :: { [string]: Biome }
 
 local function mul(a: Color3, b: Color3): Color3
@@ -219,6 +257,8 @@ function Palette.blend(base: Values, biomeName: string, alpha: number): Values
 	v.saturation = math.clamp(base.saturation + biome.saturationAdd * a, -1, 1)
 	v.cloudCover = math.clamp(base.cloudCover + biome.cloudCoverAdd * a, 0, 1)
 	v.fireflies = base.fireflies * mix(1, biome.fireflies, a)
+	v.brightness = base.brightness * mix(1, biome.brightnessMul or 1, a)
+	v.exposure = base.exposure + (biome.exposureAdd or 0) * a
 	return v
 end
 

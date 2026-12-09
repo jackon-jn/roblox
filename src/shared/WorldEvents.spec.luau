@@ -71,6 +71,15 @@ for _ = 1, 50 do
 	assert(gap >= WorldEvents.GAP_MIN and gap <= WorldEvents.GAP_MAX, "gap in range")
 end
 
+-- allowed: Storm needs its weather, active, with time left; other events never care
+local storm, raidDef = WorldEvents.defs.Storm, WorldEvents.defs.Raid
+assert(WorldEvents.allowed(raidDef, "clear", "clear", 0), "events without needsWeather always pass")
+assert(WorldEvents.allowed(storm, "Storm", "active", 200), "Storm runs in the Storm weather")
+assert(not WorldEvents.allowed(storm, "clear", "clear", 0), "no Storm in clear weather")
+assert(not WorldEvents.allowed(storm, "Mist", "active", 200), "no Storm in another weather")
+assert(not WorldEvents.allowed(storm, "Storm", "warning", 300), "no Storm during the warning")
+assert(not WorldEvents.allowed(storm, "Storm", "active", 30), "no Storm with too little time left")
+
 -- split: a solo player gets all of it, an equal group the same per head, a one-hit alt almost nothing
 local solo = WorldEvents.split({ a = 5 })
 assert(solo.a == 1, "solo gets the full share")

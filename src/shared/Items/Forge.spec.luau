@@ -28,6 +28,10 @@ return function()
 	assert(near(Forge.chance(5, 0.5, false), 0.85), "strike bonus is capped at +15%")
 	assert(near(Forge.chance(2, 0.15, true), 0.95), "chance is capped at 95%")
 
+	assert(near(Forge.chance(5, 0, false, 2), 0.8), "each weather material adds 5%")
+	assert(near(Forge.chance(5, 0.15, true, 4), 0.95), "weather materials stay under the 95% cap")
+	assert(Forge.chance(1, 0, false, 4) == 1, "a 100% base stays 100% with weather materials")
+
 	assert(Forge.quality(0.9, 5.2) == "Perfect" and Forge.quality(1.0, 5.2) == "Perfect", "on a beat")
 	assert(Forge.quality(1.1, 5.2) == "Good" and Forge.quality(1.35, 5.2) == "Miss", "good and miss")
 	assert(Forge.quality(0.1, 5.2) == "Miss", "the first beat is at BEAT, not 0")
