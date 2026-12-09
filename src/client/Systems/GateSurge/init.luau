@@ -11,7 +11,7 @@ local GateSurge = {}
 local TEXT = {
 	warning = "The World Gate is stirring!",
 	active = "Gate Surge: defend the Gate",
-	failed = "The Gate fell: the plaza is damaged and the forge is cold. Repair it.",
+	failed = "The Gate fell: plaza damaged, forge cold. Repair it.",
 }
 
 local function build(gate: BasePart)
@@ -19,7 +19,7 @@ local function build(gate: BasePart)
 	local panel = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 12),
-		Size = UDim2.fromOffset(300, 56),
+		Size = UDim2.fromOffset(300, 64),
 		Visible = false,
 	})
 	Theme.pad(panel, 8)
