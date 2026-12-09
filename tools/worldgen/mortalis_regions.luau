@@ -91,7 +91,7 @@ R.BIOMES = {
 -- Major points of interest that are not on a road (the road POIs are generated, R.pois). { name, x, z, region }
 R.MAJOR = {
 	{ "Half-buried statue", 1900, -250, "D" },
-	{ "Shipwreck", -1650, -100, "C" },
+	{ "Shipwreck", -1610, -100, "C" }, -- was (-1650,-100): 20 studs under water; the beach edge is walkable
 	{ "NE badlands arch", 1150, -1100, "D" }, -- was (1050,-1500): that is 367 studs up the Hollowhorn flank, h about 110 here
 	{ "SE savanna baobab grove", 1000, 1500, "J" },
 	{ "SW mangrove stilt village", -1000, 1500, "C" },

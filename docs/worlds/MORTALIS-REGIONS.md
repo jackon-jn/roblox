@@ -144,4 +144,8 @@ Macro terrain, roads, landmarks as grey blocks at true size. Evidence: top-down 
 - Plaza (eye y 38) to landmark rays in the editor, grey blocks excluded: Temple and Lighthouse clear; Crown and Sunspire end on their own slopes (6 and 35 studs short of the aim point), so the saddles are open.
 - Plaza shots toward the Crown show the Greyspine as haze silhouettes behind a heartland ridge.
 - Read from the heights: Shipwreck (-1650,-100) stands in 20 studs of shallows, SW mangrove village (-1000,1500) h 17.5 (at the waterline, fine for stilts), and the NE badlands arch was 367 studs up the Hollowhorn flank, so it moved to (1150,-1100).
-- Not measured yet: frame time and client memory (need a Play client), exit views and pass-reveal shots, fresh reviewer.
+- Moved after reading: Shipwreck to (-1610,-100), h about 24, dry beach edge (reachable on foot); the Oasis town block to the pond rim (1560,100), h 27.8 (it sat on the pond floor, h 12).
+- Play client (same place, Play mode): every sample, including a sky-only control with the camera pointed straight up, reads exactly 15.0 fps (worst frame 70-81 ms). The cap is the environment, not the terrain, so frame time is NOT measured. Client memory read 2172 MB at the plaza and 2116 MB at the far east road (whole Studio process, includes the editor).
+- Console in Play: no worldgen errors; only place-level lines from other systems (DataStore Studio access, missing CharacterKit, one ContentId asset-type warning).
+- Shots taken at ground level (eye 34-41) show the grass `Decoration` hiding the far view in the Desert and South shots; the Forest exit shows the Crown/Greyspine haze silhouettes and a mesa, the West and East crests read as clean skyline breaks. These are screenshots only; no reviewer verdict yet.
+- Not measured yet: frame time on a real client (needs a non-throttled machine), the remaining pass-reveal shots, fresh reviewer verdict.
