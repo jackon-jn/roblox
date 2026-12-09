@@ -8,7 +8,7 @@ We take design principles from open-world games, never their shapes, landmarks o
 2. **Hide and reveal.** A road follows a valley, climbs a crest or squeezes through a cut, then opens onto a basin or the landmark. Triangle rule: landmark, occluder, road.
 3. **Density tiers at walking speed.** `Core.BASE_SPEED` is 16 studs/s, so something to see every about 160 studs (10 s), something to do every about 400 studs (25 s), a place worth a trip every about 900 studs (55 s).
 4. **Guide with paths, light and landmarks.** Roads follow valleys and bend toward vistas; waystones sit on high points; the lighthouse beam and the Sunspire glow pull at night; no arrows.
-5. **Organic biome blends.** Region masks come from distance to real landforms with a 140-stud warp, so borders wobble 150-250 studs wide.
+5. **Organic biome blends.** Region masks come from distance to real landforms; a 140-stud noise warp makes the borders wobble, and the blends are 150-250 studs wide.
 6. **Difficulty rings (PROPOSAL, not decided).** Tougher enemies the further from the plaza; see below.
 
 ## Keep exactly as is
@@ -41,7 +41,7 @@ Terrain-only sightline from the plaza eye (paving top 29.8 + 5.2), no haze, from
 
 ## Roads and reveal layers
 
-All main roads start at the end of an existing heartland road. Every road gets low rises (crests) across its valley every 240 studs, so the view ahead opens and closes. A reveal layer is one blocked-to-open change of the view 140 studs ahead (eye +5), counted along the road by `layout_render`.
+All main roads start at the end of an existing heartland road. Every road gets low rises (crests) beside its valley every 200-270 studs, so the view ahead opens and closes. Each crest is a spur (130-240 studs across, 55-100 along), shifted 50-120 studs to one side of the road, and one third as high when it faces a landmark within 60 degrees, so that landmark can show over it. A reveal layer is one blocked-to-open change of the view 140 studs ahead (eye +5), counted along the road by `layout_render`.
 
 | Road | Waypoints (x, z) | Length | Reveal layers |
 |---|---|---|---|
@@ -76,7 +76,7 @@ Peaks and Jungle were thin (the jungle road is only 754 long), so they have off-
 
 ## Difficulty rings (PROPOSAL)
 
-By e = max(|x|,|z|): R1 heartland e < 1000 (tier 1 enemies); R2 e 1000-1500 region starts and passes (tier 2); R3 e 1500-1850 region cores (tier 3); R4 beyond 1850, the four corners, the Crown and lighthouse spurs (tier 4, elites). A ring is a number on the enemy spawns, not a wall. Needs the enemy owner's table before it is built.
+By straight distance d from the plaza (-35,716), `R.ring(x,z)`: R1 d < 700 (tier 1 enemies); R2 d 700-1300 (tier 2); R3 d 1300-1900 (tier 3); R4 beyond 1900 (tier 4, elites). It applies outside the heartland; the heartland keeps its own tiers. So the Temple (952 away) and the settlement (760) are R2, the Sunspire (1325) and the Lighthouse (1766) are R3, and the Crown (2469) is R4. This replaces the first version, which measured e = max(|x|,|z|) from the map centre and put the nearest landmark, the Temple, in tier 3. A ring is a number on the enemy spawns, not a wall. Needs the enemy owner's table before it is built.
 
 ## Biome blends and lighting
 
@@ -87,7 +87,7 @@ Terrain regions use masks from signed distance to the landforms (escarpment, sho
 ## Tags
 
 - `Biome` parts (Biome = Heartland, Desert, Jungle, Coast, Peaks; CanQuery and CanTouch off) all live in one Model with `ModelStreamingMode = Persistent`.
-- `Waystone` markers: the seven new ones above.
+- `Waystone` markers: the nine new ones above.
 - `WorldBound` walls move to +-2052.
 
 ## Far landmarks: LOD and streaming
@@ -150,4 +150,9 @@ Macro terrain, roads, landmarks as grey blocks at true size. Evidence: top-down 
 - Shots taken at ground level (eye 34-41) show the grass `Decoration` hiding the far view in the Desert and South shots; the Forest exit shows the Crown/Greyspine haze silhouettes and a mesa, the West and East crests read as clean skyline breaks. These are screenshots only; no reviewer verdict yet.
 - Fresh reviewer (Opus, doc plus 5 shots only, 2026-12-10): landmark pull WEAK (Crown 38 deg off the Forest exit and no taller than nearby spine peaks; Lighthouse lost in sun glare); hide and reveal WEAK (crests are full-width smooth banks, no landmark tip above them, no past-crest frame); density WEAK off the roads, POIs not placed in the blockout so not judgeable; guiding paths FAIL on shots (roads are only a height mask, waystones mostly low); blends WEAK (Ambience triggers on straight lines at 1024); difficulty rings FAIL as written (`max(|x|,|z|)` is from map centre, not the plaza, so the Temple, the nearest landmark, is tier 3). Top fixes: cut saddles on crest-to-landmark lines and vary crest shape; measure rings from the plaza; paint roads and place POI blocks, reshoot with grass off.
 - Doc errors found by the reviewer to fix: "seven new" waystones vs nine listed; warp size 140 vs blend width 150-250 mixed up.
-- Not measured yet: frame time on a real client (needs a non-throttled machine), past-crest reveal shots, night shots. Desert and Jungle exits were shot after the reviewer ran (both show layered haze silhouettes) and were not reviewed.
+- Not measured yet: frame time on a real client (needs a non-throttled machine), past-crest reveal shots, night shots.
+
+### Fix round 1 (2026-12-10)
+
+Changed after the first review: crests reshaped (see Roads); `R.ring` measures the rings from the plaza; region roads have a cobblestone core (4 studs) with dirt shoulders in the terrain paint; grey marker blocks stand at every generated POI (39 minor orange-yellow 5-stud, 17 medium 10-stud, 6 major 40-stud tall, 9 waystones 14-stud cyan); the waystone count and the warp/blend wording are fixed. Rebuilt in jackson dev 2: 5,425,582 voxels. A raycast from 110 studs before each landmark-facing crest (eye +5) to its landmark (aim 30 studs over its ground): 12 of 18 clear, 6 blocked (crests 3 and 4 on the Crown's own slopes, 13 and 14 toward the Lighthouse, 15 and 17 toward the Temple from the east spur, where other landforms stand in the line).
+Reshot with `Terrain.Decoration` off: 4 exits and 4 road crests (North, East, South, West) from the same cameras as before. Biome blends at the 1024 lines are not changed (follow-up).

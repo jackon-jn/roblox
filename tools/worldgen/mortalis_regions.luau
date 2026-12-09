@@ -77,6 +77,12 @@ R.ISLANDS = { Vector2.new(-1900, -200), Vector2.new(-1950, -650), Vector2.new(-1
 R.PLAZA = Vector2.new(-35, 716)
 -- The four landmarks the plaza exits look at: Crown (Forest exit), Sunspire (Desert), Temple (Jungle), Lighthouse (Coast).
 R.VISTAS = { Vector2.new(396, -1716), Vector2.new(1280, 880), Vector2.new(150, 1650), Vector2.new(-1800, 640) }
+-- Difficulty ring (PROPOSAL) by straight distance from the plaza, not from the map centre: 1 under 700, 2 to 1300, 3 to 1900, 4 beyond.
+-- Applies outside the heartland (|x| or |z| over 760); the heartland keeps its own tiers.
+function R.ring(x: number, z: number): number
+	local d = (Vector2.new(x, z) - R.PLAZA).Magnitude
+	return if d < 700 then 1 elseif d < 1300 then 2 elseif d < 1900 then 3 else 4
+end
 
 -- Biome marker boxes (non-overlapping, they tile the whole 4096 square; the corners join a neighbour).
 -- { name, centre x, centre z, size x, size z }
@@ -257,7 +263,9 @@ for i, v in R.VISTAS do
 	VISTAP[i] = poly({ R.PLAZA, v })
 end
 
--- reveal crests: low rises across the road valley, every 300 studs; the road dips behind each one
+-- reveal crests: low rises beside the road valley every 200-270 studs; the road dips behind each one.
+-- Each is a spur, not a full-width bank: narrower, shifted to one side so the road bends round it, and cut to a third of
+-- its height when it faces a landmark within 60 degrees, so the landmark tip shows over it (fix round 1, 2026-12-10).
 R.CRESTS = {}
 for _, pts in R.ROADS do
 	local L = poly(pts)
@@ -269,10 +277,30 @@ for _, pts in R.ROADS do
 				local dx, dz = L.xs[i + 1] - L.xs[i], L.zs[i + 1] - L.zs[i]
 				local len = math.sqrt(dx * dx + dz * dz)
 				local k = #R.CRESTS
-				table.insert(R.CRESTS, { L.xs[i] + dx * f, L.zs[i] + dz * f, dx / len, dz / len, 15 + (k % 3) * 4 })
+				local ux, uz = dx / len, dz / len
+				local cx, cz = L.xs[i] + dx * f, L.zs[i] + dz * f
+				local amp = 15 + (k % 3) * 4
+				for _, v in R.VISTAS do
+					local vx, vz = v.X - cx, v.Y - cz
+					local vd = math.sqrt(vx * vx + vz * vz)
+					if vd < 2600 and (vx * ux + vz * uz) / vd > 0.5 then
+						amp = amp / 3
+					end
+				end
+				local side = if k % 2 == 0 then 1 else -1
+				local shift = side * (50 + (k * 37) % 70)
+				table.insert(R.CRESTS, {
+					cx - uz * shift,
+					cz + ux * shift,
+					ux,
+					uz,
+					amp,
+					55 + (k * 29) % 45, -- along half-length
+					130 + (k * 53) % 110, -- across half-width
+				})
 			end
 		end
-		s += 240
+		s += 200 + (#R.CRESTS * 31) % 70
 	end
 end
 
@@ -488,12 +516,12 @@ function R.height(x, z)
 		end
 	end
 	-- reveal crests: the ground rises across the valley and falls behind, so the next view opens as the road tops it
-	if rd < 260 then
+	if rd < 380 then
 		for _, c in R.CRESTS do
 			local ax, az = x - c[1], z - c[2]
-			if math.abs(ax) < 260 and math.abs(az) < 260 then
-				local along = (ax * c[3] + az * c[4]) / 80
-				local across = (-ax * c[4] + az * c[3]) / 240
+			if math.abs(ax) < 380 and math.abs(az) < 380 then
+				local along = (ax * c[3] + az * c[4]) / c[6]
+				local across = (-ax * c[4] + az * c[3]) / c[7]
 				h += ew * c[5] * (1 - smooth(0.3, 1, math.sqrt(along * along + across * across)))
 			end
 		end
@@ -577,8 +605,9 @@ local function material(x, z, h, s)
 	if e < 1000 then
 		return nil -- heartland edge: the old look (caller falls back to rock/grass rules)
 	end
-	if R.roadDist(x, z) < R.ROAD_W + n * 2 then
-		return E.Ground
+	local rdist = R.roadDist(x, z)
+	if rdist < R.ROAD_W + n * 2 then
+		return if rdist < R.ROAD_W * 0.5 + n * 2 then E.Cobblestone else E.Ground -- cobbled core, dirt shoulders
 	end
 	local r = R.region(x, z)
 	if r == "D" then
