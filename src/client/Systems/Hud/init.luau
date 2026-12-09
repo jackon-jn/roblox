@@ -47,7 +47,9 @@ local WAKE_SECONDS = 4 -- the bars stay fully shown this long after damage or a 
 local BAR_WIDTH = 280 -- PC: the three bars under the ability row
 local HEALTH_IDLE = 0.55 -- GroupTransparency of the health bar out of combat
 local MOVE_GLYPH = "»"
-local CONTROLS_HINT = "Click: attack   1-0: abilities   Shift: dodge   T: test panel"
+-- the "T: test panel" part is only for Studio, where that panel exists
+local CONTROLS_HINT = "Click: attack   1-0: abilities   Shift: dodge"
+	.. if RunService:IsStudio() then "   T: test panel" else ""
 local TOUCH_HINT = "Tap an ability. Hold the ones marked HOLD."
 local TOUCH_HINT_CASTS = 5 -- the touch hint goes away after this many casts
 local KEY_NAMES = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
@@ -716,7 +718,8 @@ local function teach(slot: number, technique: Techniques.Technique, mechanic: Me
 			(RECASTS[mechanic.id] or { "", "it goes again" })[2]
 		)}`
 		elseif mechanic.id == "Block" then `hold {key} to block`
-		else `tap {key} to charge as you move, then click to throw (right click: lob it close)`
+		elseif usesKeys() then `tap {key} to charge as you move, then click to throw (right click: lob it close)`
+		else "hold the button to charge, let go to throw (or tap it, then tap Attack to throw)"
 	showNotice(`{technique.name}: {how}`, TEACH_SECONDS)
 end
 
@@ -745,7 +748,7 @@ local function refreshLoadout(initial: boolean?)
 			elseif mechanic.input == "Recast" then "RECAST"
 			elseif mechanic.move then MOVE_GLYPH
 			else ""
-		view.tag.TextSize = if view.tag.Text == MOVE_GLYPH then 13 else 9
+		view.tag.TextSize = if view.tag.Text == MOVE_GLYPH then 15 else 11
 		view.tag.Visible = view.tag.Text ~= ""
 		view.stripe.BackgroundColor3 = color
 		if changed then
@@ -843,11 +846,11 @@ local function slotButton(parent: Instance, slot: number): TextButton
 		Name = "Tag",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -2, 0, 2),
-		Size = UDim2.fromOffset(0, 13),
+		Size = UDim2.fromOffset(0, 16),
 		AutomaticSize = Enum.AutomaticSize.X,
 		BackgroundTransparency = 0.2,
 		BackgroundColor3 = Theme.color.ink,
-		TextSize = 9,
+		TextSize = 11,
 		TextWrapped = false,
 		FontFace = Theme.font.bold,
 		ZIndex = 3, -- above the cooldown sweep
@@ -858,9 +861,9 @@ local function slotButton(parent: Instance, slot: number): TextButton
 	tagPadding.PaddingLeft, tagPadding.PaddingRight = UDim.new(0, 3), UDim.new(0, 3)
 	tagPadding.Parent = tag
 	local stripe = Theme.box(button, {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 5),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.new(0.6, 0, 0, 5),
 		BackgroundTransparency = 0,
 	})
 	local sweep = Theme.box(button, {
@@ -894,7 +897,7 @@ local function slotButton(parent: Instance, slot: number): TextButton
 		button = button,
 		key = tab,
 		name = name,
-		stroke = Theme.stroke(button, nil, 2),
+		stroke = Theme.stroke(button, nil, 1),
 		stripe = stripe,
 		sweep = sweep,
 		seconds = seconds,
@@ -980,8 +983,8 @@ local function drawSlot(view: SlotView, now: number)
 		view.stroke.Color = Theme.color.gold
 		view.stroke.Thickness = 3 + pulse
 	else
-		view.stroke.Color = view.color
-		view.stroke.Thickness = 2
+		view.stroke.Color = Theme.color.stroke -- the domain colour is only on the stripe, not the whole border
+		view.stroke.Thickness = 1
 	end
 end
 
@@ -1071,7 +1074,7 @@ function Hud.start()
 	})
 	local healthText = Theme.label(healthBar, "", {
 		Size = UDim2.fromScale(1, 1),
-		TextSize = if TOUCH then 10 else Theme.type.hud,
+		TextSize = if TOUCH then 12 else Theme.type.hud,
 		FontFace = Theme.font.bold,
 		TextStrokeTransparency = 0.4,
 		TextStrokeColor3 = Theme.color.ink,
