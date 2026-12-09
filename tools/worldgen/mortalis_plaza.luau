@@ -1,8 +1,9 @@
 --!nocheck
 -- World Gate plaza (2026-12-10, builder map, issue #89): round spawn plaza south of the town gate.
--- Run in Studio through MCP execute_luau (Edit mode, Test). Re-runnable: it clears Workspace.Map.Mortalis.Plaza first.
--- Hero meshes (WorldGate ring, Tavern, Stage) are Blender GLBs from art/plaza/build_plaza.py, uploaded and inserted by
--- M.hero(); everything else here is parts, MaterialVariants and tags. Layout numbers live in MORTALIS.md.
+-- Run in Studio through MCP execute_luau (Edit mode, Test). M.run() clears Workspace.Map.Mortalis.Plaza first, so it does
+-- NOT rebuild the whole plaza: it only makes the layout (paving, exits, spawns, markers, tags). Done by hand/MCP, not here:
+-- terrain carve, hero meshes (Blender GLBs from art/plaza/build_plaza.py, uploaded and inserted by hand) with their PBR
+-- textures, MarketStalls, PlazaDamage, Slice.GateTowerRoofs, signpost text. Layout numbers live in MORTALIS.md.
 local M = {}
 
 local CS = game:GetService("CollectionService")
