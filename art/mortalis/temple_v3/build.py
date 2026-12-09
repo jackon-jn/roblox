@@ -1,4 +1,4 @@
-"""Jungle temple v3 (Mortalis regions, #90): v2 form plus bevelled stone, chipped rubble, moss caps, vines and roots as geometry,
+﻿"""Jungle temple v3 (Mortalis regions, #90): v2 form plus bevelled stone, chipped rubble, moss caps, vines and roots as geometry,
 and a colour map with real value contrast (edge wear on edges and top faces, baked AO in crevices and tier joints).
 blender -b --python art/mortalis/temple_v3/build.py   -> temple_v3.blend, temple_v3.fbx, temple_v3_color.png
 1 Blender unit = 1 stud, feet on z = 0, the stairs face -Y, 24 studs tall.
@@ -271,8 +271,8 @@ for sv in protos:
 for ti, (w, z0, z1) in enumerate(TIERS):
     for k in range(3 - ti):
         half_ = (w + 1.6) / 2
-        x, y = on_ring(half_ - 0.2, half_ - 2.8, 0.0)  # along the lip, where water would sit
-        size = (random.uniform(7, 11), random.uniform(4.5, 7), 0.5)
+        x, y = on_ring(half_ - 3.4, half_ - 4.4, 0.0)  # along the lip, inside the ledge so nothing overhangs
+        size = (random.uniform(3.5, 5.5), random.uniform(2.2, 3.4), 0.5)
         blob((x, y, z1 + 0.05), size, random.uniform(0, 6.28), 0.2, 1.0)
         n_ = math.hypot(x, y)  # a satellite patch toward the centre breaks the hard edge
         blob((x - x / n_ * size[0] * 0.6 + random.uniform(-1, 1), y - y / n_ * size[1] * 0.6 + random.uniform(-1, 1), z1 + 0.05),
@@ -284,43 +284,6 @@ for k in range(3):
 for k in range(6):  # base of the walls and the plinth edge, north side
     blob((random.uniform(-15, 15), random.uniform(10, 20), 1.0), (random.uniform(3.5, 5.5), random.uniform(2, 3.2), 0.5), random.uniform(0, 6.28), 0.2, 1.0)
 
-# vines: hang over the cornice lip and down the wall, north and sides only
-for ti, (w, z0, z1) in enumerate(TIERS):
-    half = (w + 1.6) / 2
-    for k in range(3 - ti):
-        side = random.choice(["N", "N", "E", "W"])
-        u = random.uniform(-half + 2, half - 2)
-        top_p = {"N": (u, half, z1), "E": (half, u, z1), "W": (-half, u, z1)}[side]
-        nrm = {"N": (0, 1, 0), "E": (1, 0, 0), "W": (-1, 0, 0)}[side]
-        ln = random.uniform(3.5, 5.0 - ti * 0.6)
-        wob = 0.0  # no sideways offset: a vine stays in one vertical plane (the old wobble made a floating "T")
-        # over the cornice lip, then tucked against the recessed wall (0.8 behind the lip)
-        pts = [(top_p[0] - nrm[0] * .1, top_p[1] - nrm[1] * .1, top_p[2] + .05),
-               (top_p[0] + nrm[0] * .3 + wob, top_p[1] + nrm[1] * .3 + wob, top_p[2] - 0.5),
-               (top_p[0] - nrm[0] * .65 + wob, top_p[1] - nrm[1] * .65 + wob, top_p[2] - 1.5),
-               (top_p[0] - nrm[0] * .6, top_p[1] - nrm[1] * .6, top_p[2] - ln)]
-        for a_, b_ in zip(pts, pts[1:]):
-            limb(a_, b_, 0.22, 0.17, 1.0)
-
-# roots at the base: flattened prisms crawling out of the plinth and up the first wall
-for k in range(7):
-    side = "N" if k < 4 else random.choice(["E", "W"])  # north bias
-    u = random.uniform(-12, 12)
-    w_ = random.uniform(-.8, .8)
-    ax, ay = {"N": (1, 0), "E": (0, 1), "W": (0, 1)}[side]  # along the wall
-    d = {"N": (0, 1), "E": (1, 0), "W": (-1, 0)}[side]  # out from the wall
-
-    def pt(off, z, wob=0.0):
-        return (ax * (u + wob) + d[0] * off, ay * (u + wob) + d[1] * off, z)
-
-    # curved root: buried in the first wall (face at 18) near its top, hugs the wall, flares over the plinth (top z 1, edge 21) and sinks into the ground
-    ctrl = [pt(17.7, 4.8 + random.uniform(0, 0.4)), pt(18.25, 3.6, w_ * .3), pt(18.5, 2.2, w_ * .6), pt(19.5, 1.15, w_ * .9),
-            pt(21.6, 0.95, w_ * 1.2), pt(23.8, 0.1, w_ * 1.5)]
-    p = [V(c) for c in ctrl]
-    pts_ = p  # 5 limbs per root; tri budget is tight, so no extra samples
-    for i_, (a_, b_) in enumerate(zip(pts_, pts_[1:])):  # thin at the top, thick where it meets the ground
-        k0, k1 = i_ / (len(pts_) - 1), (i_ + 1) / (len(pts_) - 1)
-        limb(a_, b_, 0.22 + 0.5 * k0, 0.22 + 0.5 * k1, 0.5, 5)
 vm = bpy.data.meshes.new("veg")
 vbm.to_mesh(vm)
 vbm.free()
@@ -435,8 +398,13 @@ stone = mix(math_("MULTIPLY", seam, 0.8), stone, (0.04, 0.04, 0.035, 1))
 stone = mix(math_("MULTIPLY", up, 0.35), stone, (0.2, 0.19, 0.165, 1))
 # edge wear: the bevel faces are the only ones not axis-aligned
 axisness = math_("MAXIMUM", math_("MAXIMUM", math_("ABSOLUTE", nsep.outputs["X"]), math_("ABSOLUTE", nsep.outputs["Y"])), math_("ABSOLUTE", nsep.outputs["Z"]))
+# corner posts: hexagonal sides are never axis-aligned, so they must not count as bevels; they also take the wall value
+post = math_("MULTIPLY", math_("MULTIPLY", math_("GREATER_THAN", math_("ABSOLUTE", X), 14.5), math_("GREATER_THAN", math_("ABSOLUTE", Y), 14.5)),
+             math_("MULTIPLY", math_("GREATER_THAN", Z, 5.9), math_("LESS_THAN", Z, 10.0)))
+axisness = math_("MAXIMUM", axisness, post)
 edge = math_("MULTIPLY", math_("SUBTRACT", 0.93, axisness), 12.0, True)
 stone = mix(math_("MULTIPLY", edge, 0.8), stone, (0.27, 0.255, 0.225, 1))
+stone = mix(math_("MULTIPLY", post, 0.35), stone, (0.04, 0.038, 0.033, 1))  # posts sit in light on all sides: darken to under the wall mean
 # vegetation tagged in geometry: veg 1 = moss/vine green, 0.5 = root brown
 veg = node("ShaderNodeAttribute", attribute_name="veg").outputs["Fac"]
 moss = ramp(noise(5.0, 3), [(0.2, (0.045, 0.07, 0.025, 1)), (0.8, (0.095, 0.13, 0.045, 1))])
