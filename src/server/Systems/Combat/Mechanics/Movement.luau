@@ -14,6 +14,7 @@ local Entities = require(script.Parent.Parent.Entities)
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
 local Hit = require(script.Parent.Parent.Hit)
 local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
+local Predict = require(ReplicatedStorage.Shared.Abilities.Predict)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ReactionEngine = require(script.Parent.Parent.ReactionEngine)
 local Status = require(script.Parent.Parent.Status)
@@ -25,8 +26,8 @@ local PARAMS: { [string]: { [string]: number } } = {
 	-- Fuse: `blasts` eruptions of `radius` along the dash, `gap` seconds apart, each `blast` x the cast's power;
 	-- the dash itself hits what it passes through at `contact` x
 	["Fire.BlazingStep"] = {
-		speed = 34, -- studs/s: about twice a run
-		run = 4.5, -- seconds of steered sprint (the client steers with the movement keys or the camera)
+		speed = Predict.Fuse.speed, -- studs/s: about twice a run
+		run = Predict.Fuse.run, -- seconds of steered sprint (the client steers with the movement keys or the camera)
 		sample = 0.25, -- seconds between two fuse points
 		spacing = 5, -- studs between two blasts along the fuse
 		maxBlasts = 20,
@@ -43,12 +44,12 @@ local PARAMS: { [string]: { [string]: number } } = {
 	["Lightning.Flashstep"] = { distance = 8, time = 0.15 },
 	["Metal.MagnetAnchor"] = { dragRadius = 6, drag = 5, pullSpeed = 45 },
 	["Beast.PredatorLeap"] = { time = 0.5, height = 6, huntedRange = 1.5, land = 0.85, radius = 4 },
-	["Wind.SkyStrike"] = {
-		up = 55, -- studs straight up
-		time = 0.4,
-		hover = 3.2, -- seconds aiming from above (the client dives by itself at the end)
-		reach = 55, -- the dive lands at most this far (flat) from where the caster hovers
-		diveSpeed = 170, -- studs/s
+	["Wind.SkyStrike"] = { -- the client predicts this move with the same numbers (Shared.Abilities.Predict)
+		up = Predict.SkyDrop.up,
+		time = Predict.SkyDrop.time,
+		hover = Predict.SkyDrop.hover, -- seconds aiming from above (the client dives by itself at the end)
+		reach = Predict.SkyDrop.reach,
+		diveSpeed = Predict.SkyDrop.diveSpeed,
 		radius = 9,
 		coefScale = 1.35,
 	},
@@ -157,9 +158,12 @@ local function travel(
 	onTouch: (enemy: Model) -> (),
 	steer: boolean?,
 	watch: number?,
-	stop: boolean? -- brake at the end even going up
+	stop: boolean?, -- brake at the end even going up
+	quiet: boolean? -- the caster's client predicted this move: only watch for contacts
 )
-	Net.fire("Combat.Move", cast.player, direction, distance, duration, steer == true, stop == true)
+	if not quiet then
+		Net.fire("Combat.Move", cast.player, direction, distance, duration, steer == true, stop == true)
+	end
 	local touched: { [Model]: boolean } = {}
 	local finishAt = os.clock() + (watch or duration) + LAG
 	local connection: RBXScriptConnection
@@ -311,7 +315,7 @@ function handlers.Fuse(cast, character, root, aim, context)
 	contactCast.coef = cast.coef * p.contact
 	travel(cast, character, root, direction, p.speed * p.run, p.run, function(enemy)
 		Hit.apply(contactCast, enemy)
-	end, true)
+	end, true, nil, nil, context.predicted)
 	local window = Mechanics.byId.Fuse.recastWindow or p.run + 2
 	local opened = os.clock()
 	local data = { points = { kit.groundBelow(root.Position, character) }, blown = false, stopped = false }
@@ -544,7 +548,9 @@ function handlers.SkyDrop(cast, character, root, aim, context)
 		local dive = landing + STAND - root.Position
 		local seconds = math.clamp(dive.Magnitude / p.diveSpeed, 0.15, 0.5)
 		Core.state(character).dodgeUntil = os.clock() + seconds
-		Net.fire("Combat.Move", cast.player, dive.Unit, dive.Magnitude, seconds, false)
+		if not context.predicted then -- a predicting client is already diving at its own circle
+			Net.fire("Combat.Move", cast.player, dive.Unit, dive.Magnitude, seconds, false)
+		end
 		fx(cast, kit, { kind = "Telegraph", position = landing, radius = p.radius, duration = seconds })
 		task.delay(seconds + LAG * 0.5, function()
 			if not Core.alive(character) then
@@ -570,9 +576,9 @@ function handlers.SkyDrop(cast, character, root, aim, context)
 	local flight = { dived = false }
 	travel(cast, character, root, Vector3.yAxis, up, p.time, function(enemy)
 		Hit.apply(cast, enemy)
-	end, false, nil, true) -- stops dead at the top
+	end, false, nil, true, context.predicted) -- stops dead at the top
 	task.delay(p.time, function()
-		if Core.alive(character) and not flight.dived then
+		if Core.alive(character) and not flight.dived and not context.predicted then
 			Net.fire("Combat.Move", cast.player, Vector3.yAxis, 0.01, p.hover, false)
 		end
 	end)

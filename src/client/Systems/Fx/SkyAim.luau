@@ -54,6 +54,10 @@ SkyAim.fire = nil :: ((technique: string) -> ())?
 	the dive can land; `radius`: the slam's size (the circle's).
 ]]
 function SkyAim.aim(technique: string, root: BasePart, rise: number, seconds: number, reach: number, radius: number)
+	local running = aim
+	if running and running.technique == technique and running.fired == nil and os.clock() - running.started < 1 then
+		return -- this client already started it on the key press (prediction); the server's echo changes nothing
+	end
 	SkyAim.stop()
 	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 	local camera = workspace.CurrentCamera

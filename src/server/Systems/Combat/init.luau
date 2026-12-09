@@ -18,6 +18,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local PlayerData = require(script.Parent.PlayerData)
 local Projectiles = require(script.Projectiles)
 local Status = require(script.Status)
+local Predict = require(ReplicatedStorage.Shared.Abilities.Predict)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 
 type Recast = { expires: number, step: number, data: { [string]: any } }
@@ -77,7 +78,8 @@ local STRING_RECOVERY = { 0.3, 0.3, 0.35, 0.75 }
 local CHASE_RANGE = 75 -- Inferno Pillar throws enemies about 57 studs up
 local CHASE_REACH = 9 -- at the grab, the chaser (as the server sees them) must be this close to the target
 local CHASE_LAG = 0.4 -- how long the server waits for the chaser's flight to reach it
-local CHASE_SPEED = 160 -- studs/s flying up to the target (0.18-0.4 s)
+local PREDICT = Predict.Chase -- the client flies the same chase itself when it predicts
+local CHASE_SPEED = PREDICT.speed -- studs/s flying up to the target (0.18-0.4 s)
 local CHASE_HANG = 0.3 -- the grab at the top: the chaser hoists the body over their head (MoveBook.chase)
 local THROW_SPEED = 160 -- studs/s the body is thrown down at
 local DROP_AFTER = 0.15 -- the chaser follows the throw down this long after it
@@ -239,7 +241,7 @@ local function canFire(player: Player, character: Model): boolean
 	return player.Character == character and Core.alive(character) and Core.canAct(character)
 end
 
-local function onCast(player: Player, slot: number, aim: Vector3)
+local function onCast(player: Player, slot: number, aim: Vector3, predicted: boolean?)
 	local character, root = liveCharacter(player)
 	if character == nil or root == nil or not Core.canAct(character) then
 		return
@@ -291,6 +293,7 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 		recast.step += 1
 		local context = newContext(player, technique)
 		context.phase = "Recast"
+		context.predicted = predicted
 		context.recast = recast
 		local point = if technique.frame == "Bolt" then aim else resolveAim(character, root, aim, range)
 		state.castLock = now + RECAST_WINDUP + mechanic.recovery
@@ -414,7 +417,9 @@ local function onCast(player: Player, slot: number, aim: Vector3)
 			if Core.pendingCasts[character] == pending then
 				Core.pendingCasts[character] = nil
 			end
-			FrameRunner.run(cast, character, point, newContext(player, technique))
+			local context = newContext(player, technique)
+			context.predicted = predicted
+			FrameRunner.run(cast, character, point, context)
 			return
 		end
 		-- Hold: Start now, Release when the key comes up (Combat.Release) or at maxHold.
@@ -490,11 +495,11 @@ slamParams.FilterType = Enum.RaycastFilterType.Exclude
 	The chase: fly up to a launched enemy, grab it, hoist it over the head and throw it down into the ground, then
 	drop after it. The client plays the same timeline (MoveBook.chase, Interact Chase) from `flight`.
 ]]
-local function chase(player: Player, character: Model, root: BasePart, target: Model)
+local function chase(player: Player, character: Model, root: BasePart, target: Model, predicted: boolean?)
 	local state = runtime(player)
 	local targetRoot = Core.root(target) :: BasePart
-	local offset = targetRoot.Position + Vector3.new(0, 1.5, 0) - root.Position
-	local flight = math.clamp(offset.Magnitude / CHASE_SPEED, 0.18, 0.4)
+	local offset = targetRoot.Position + Vector3.new(0, PREDICT.lift, 0) - root.Position
+	local flight = math.clamp(offset.Magnitude / CHASE_SPEED, PREDICT.minFlight, PREDICT.maxFlight)
 	state.castLock = os.clock() + flight + CHASE_HANG + DROP_AFTER + SLAM_TIME + 0.35
 	state.basicReady = state.castLock
 	state.chasingUntil = state.castLock
@@ -512,7 +517,9 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 		end
 	end
 	task.delay(flight + CHASE_LAG + 0.1, unfreeze) -- never left hanging, whatever happens below
-	Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - 2.5, 0), flight, false, true)
+	if not predicted then -- a predicting client is already flying
+		Net.fire("Combat.Move", player, offset.Unit, math.max(offset.Magnitude - PREDICT.short, 0), flight, false, true)
+	end
 	Core.fx({
 		kind = "Chase",
 		caster = character,
@@ -609,7 +616,7 @@ local function chase(player: Player, character: Model, root: BasePart, target: M
 	end)
 end
 
-local function onBasic(player: Player, aim: Vector3)
+local function onBasic(player: Player, aim: Vector3, predicted: boolean?)
 	local character, root = liveCharacter(player)
 	local state = runtime(player)
 	local now = os.clock()
@@ -623,7 +630,7 @@ local function onBasic(player: Player, aim: Vector3)
 	local target = chaseTarget(player, root)
 	local free = Core.pendingCasts[character] == nil and state.holding == nil
 	if target and free and not Status.has(character, "Sealed") then
-		chase(player, character, root, target)
+		chase(player, character, root, target, predicted)
 		return
 	end
 	if state.basicReady > now or state.castLock > now then
@@ -973,12 +980,19 @@ function Combat.start()
 	table.insert(Core.takedownHooks, onTakedown)
 	table.insert(Core.healHooks, onHeal)
 
+	-- a predicted cast or chase: the client already started the move; if the server refuses, it stops it
 	Net.on("Combat.Cast", {
-		check = function(_player, slot, aim)
-			return isSlot(slot) and isFiniteVector(aim)
+		check = function(_player, slot, aim, predicted)
+			return isSlot(slot) and isFiniteVector(aim) and (predicted == nil or type(predicted) == "boolean")
 		end,
 		perSecond = 15,
-	}, onCast)
+	}, function(player: Player, slot: number, aim: Vector3, predicted: boolean?)
+		local before = runtime(player).castLock
+		onCast(player, slot, aim, predicted)
+		if predicted and runtime(player).castLock == before then
+			Net.fire("Combat.Halt", player)
+		end
+	end)
 	-- the pointer a steered technique follows (Cinder Rain); only stored while one runs (Core.state.aim set)
 	Net.on("Combat.Aim", {
 		check = function(_player, aim)
@@ -999,11 +1013,17 @@ function Combat.start()
 		perSecond = 15,
 	}, onRelease)
 	Net.on("Combat.Basic", {
-		check = function(_player, aim)
-			return isFiniteVector(aim)
+		check = function(_player, aim, predicted)
+			return isFiniteVector(aim) and (predicted == nil or type(predicted) == "boolean")
 		end,
 		perSecond = 5,
-	}, onBasic)
+	}, function(player: Player, aim: Vector3, predicted: boolean?)
+		local before = runtime(player).chasingUntil
+		onBasic(player, aim, predicted)
+		if predicted and runtime(player).chasingUntil == before then
+			Net.fire("Combat.Halt", player) -- the predicted chase flight was refused
+		end
+	end)
 	Net.on("Combat.Dodge", {
 		check = function(_player, direction)
 			return isFiniteVector(direction)
