@@ -661,3 +661,124 @@ Deferred, with the reason: **wandering boss** needs a mobile boss kind (roster i
 - **Gate Surge (#91):** a separate state machine with no shared code. The director reads the `WorldGate` attribute `SurgeState` to stay quiet, and exposes `WorldDirector.isBusy(): boolean` so a surge can pick a quiet moment.
 - **Rifts:** one more `WorldEvents` row with tag `RiftSite`. The director places a temporary `DungeonEntrance` with attributes `Length` and `Closes` as already specified and destroys it at `Closes`. The scheduler does not change.
 - **Sigils and the weekly featured family:** `reward.items` and the family pick read `Variety/Weekly` once those tables exist.
+
+## World interactions (issue #129, owner jackon-jn, draft 2026-12-10)
+
+Decided by jackon-jn on 2026-12-10: gathering nodes (mining, woodcutting, herbs; each hitter gets their own yield; the node respawns), an NPC merchant (buys materials for gold, sells basics), treasure chests (once per player per day, at points of interest) and waystones (fast travel; story #125 places them). The server owns every number. All numbers below are proposals. Not in this design: hunger, thirst, spoilage, tool tiers (ask before adding any).
+
+**Parts and files.** Four small server systems, each with a client half only where a panel is needed:
+
+| System | Server | Client | Saved key |
+|---|---|---|---|
+| `Gathering` | node state, hits, yield, respawn | hides a depleted node (reads an attribute) | none (nodes are not saved) |
+| `Shop` | buy and sell | shop panel | none (it only moves gold and items) |
+| `Chests` | daily claim, reward | greys an opened chest | `Chests` |
+| `Waystones` | discover, travel | map list panel | `Waystones` |
+
+Shared, code-free tables with specs: `src/shared/World/Nodes.luau`, `Shop.luau`, `Chests.luau`, `Waystones.luau`. The systems call only what exists: `Progression.addGold`, `Progression.spendGold`, `Progression.grant`, `Inventory.add`, `Inventory.remove`, `Inventory.count`, `Dungeon.inRun`. Two new item ids go into `Items/Items.luau` as plain materials (`maxStack` 99): `timber` (Timber) and `healing_herb` (Healing Herb). Until bases (#130) use them, they only sell to the merchant. The specs check that every item id named in these tables exists in `Items`.
+
+### Gathering nodes
+
+- **Tag** `GatherNode` on an Anchored part; attribute `NodeKind` = `"Ore"`, `"Wood"` or `"Herb"`. The server adds a ProximityPrompt (`Gather`, `HoldDuration` 0.8, `MaxActivationDistance` 10). No remote: the prompt's server `Triggered` event is the hit.
+- **Data (`World/Nodes`)**, per kind: `hits` (hits to deplete), `minHits` (hits one player needs to earn a yield), `respawn` seconds, `yield = { item, min, max }`, optional `bonus = { item, chance }`.
+
+| Kind | hits | minHits | respawn | yield per hitter | bonus |
+|---|---|---|---|---|---|
+| Ore | 6 | 2 | 90 s | `iron_ore` 2-3 | `spirit_shard` 10% |
+| Wood | 4 | 2 | 60 s | `timber` 2-3 | none |
+| Herb | 3 | 1 | 45 s | `healing_herb` 1-2 | none |
+
+- **State per node (server, not saved):** `hitsLeft`, `hitters = { [userId] = hits }`, `depletedUntil`. A hit is accepted when: the player is alive, not in a dungeon run, within 14 studs of the part (the prompt allows 10; the server re-checks with the root position), the node is not depleted, the player's last hit on any node was at least 0.5 s ago and on this node at least 1.0 s ago. `HoldDuration` is client-side only, so these server cooldowns are what limit speed.
+- **Depletion:** at `hitsLeft` 0 the node sets attribute `Depleted = true` (the client hides it, the prompt is disabled) and starts its respawn. Each hitter with at least `minHits` (most hits first, up to `MAX_HITTERS` = 3) rolls their own yield, so nobody can steal another player's share. A full stack turns the overflow into gold at the item's merchant sell price, so nothing is lost. The reward popup goes through `Progression.grant(player, 0, 0, "Gather:<kind>", items)`.
+- **Respawn** is a server timer; players leaving do not change it. A node whose part is destroyed or untagged drops its state.
+- **Balance target** (assumption: a fight loop of about 4 kills a minute, to be measured in a playtest): fighting earns about 22 gold plus 3 ore a minute (about 31 gold with ore sold at 3). Four ore nodes in reach earn about 6.7 ore a minute (about 20 gold). Gathering is a break worth about 65% of fighting, never the best grind.
+
+### NPC merchant
+
+- **Tag** `Merchant` on the NPC's part (ProximityPrompt `Trade`). The prompt makes the server fire `Shop.Open` to that player. Every buy and sell also re-checks the distance, so an open panel is not trusted.
+- **Data (`World/Shop`):** `sell = { [itemId] = gold }` and `buy = { [itemId] = gold }`. Proposal for sells: `iron_ore` 3, `spirit_shard` 12, `essence_fire` 10, `essence_frost` 10, `timber` 2, `healing_herb` 2. `charm_forge` is not sellable (it is a pity item). Gear sells for 25% of its buy price. The merchant sells the basics: `iron_sword` 100, `leather_vest` 100, `iron_ore` 12, `timber` 8, `healing_herb` 8.
+- **Rule:** for every id that can be both bought and sold, `sell <= buy / 4`, checked by the spec, so buying and selling back always loses at least 75%.
+- **Gear:** only unequipped gear whose upgrade level is 0 can be sold, so forge investment is never sold by mistake.
+- **Atomic:** a sell checks the count, removes, then adds gold. A buy checks gold and room, spends, then adds. Either all of it happens or none. Gold is capped at 1e9 by `Progression`; a sell that would cross the cap is refused.
+
+### Treasure chests
+
+- **Tag** `TreasureChest`; attributes `ChestId` (string, unique, never renamed once placed), `Tier` (1, 2 or 3), optional `Region`. ProximityPrompt `Open` (`HoldDuration` 1.0, distance 10). No remote to open.
+- **Once a day:** `Chests.Opened[chestId] = <day number>`, where day number = `os.time() // 86400` (UTC), from the server clock only. A chest opens when today's number differs from the saved one. On join, entries from earlier days are dropped, so the save holds at most one entry per tagged chest.
+- **Reward (`World/Chests`)**, per tier: a gold range plus a list of `{ item, chance, min, max }`. Proposal: Tier 1 gold 10-20, `iron_ore` 1-2; Tier 2 gold 30-50, `iron_ore` 2-3, `spirit_shard` 40%; Tier 3 gold 80-120, `spirit_shard` 1-2, an essence 50%, `steel_blade` or `chain_mail` 4%. It goes through `Progression.grant`, so the usual reward popup shows it. Items that do not fit turn into gold as above.
+- **Day total:** at most 24 tagged chests are active (the first 24 by `ChestId`; more gives one console warning). With about 15 Tier 1, 5 Tier 2 and 2 Tier 3, a whole day pays about 625 gold, which is about 20 minutes of fighting. Chests are a reason to walk the map, not a job.
+- **Order:** grant first, then write the claim, in one server step with no yield between them. If the grant fails, the claim is not written.
+- **Sync:** `Chests.Sync { opened = { chestId } }` on join and after each open, so the client greys the chest.
+
+### Waystones
+
+- **Tag** `Waystone`, one Anchored part per waystone on a high point; attributes `WaystoneId` (string, unique, PascalCase, **never renamed**, because players save it) and `Region` (display only). The server reads the position from the part and derives the arrival spot itself (a few studs beside it, raycast to the ground). The part carries no cost or destination data. Names agreed with story on 2026-12-10.
+- **Discover:** ProximityPrompt `Attune` (hold 0.5, distance 10). The server writes `Waystones.Found[id] = true` and fires `Waystone.Found { id }`.
+- **Travel:** the prompt of an attuned waystone makes the server fire `Waystone.Open { here, found = { id } }`. The player picks one and the client sends `Waystone.Travel`. Travel goes from one waystone to another the player has found.
+- **Fare and cooldown (`World/Waystones`):** `FARE` 10 gold (a small sink; refused with a message when short) and a personal cooldown of 30 s after a trip. Both are proposals.
+- **Not allowed:** in a dungeon run, in combat (damage dealt or taken within 5 s, the same rule as `Affinity.Equip`), dead, in a duel, in a trade (once #130 exists), or to the waystone the player stands at.
+
+### Remotes (client to server). All arguments checked on the server.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Shop.Sell` | `itemId: string, count: number` | string of at most 40 chars that is in `sell`; integer 1-99; within 14 studs of a `Merchant` part; alive; not in a dungeon run; the player owns `count` (gear: unequipped, upgrade 0); gold would not pass the cap | 5 |
+| `Shop.Buy` | `itemId: string, count: number` | string of at most 40 chars that is in `buy`; integer 1-99; within 14 studs of a `Merchant`; alive; not in a dungeon run; enough gold; the result fits `maxStack` | 5 |
+| `Waystone.Travel` | `waystoneId: string` | string of at most 32 chars; found by this player; within 14 studs of any `Waystone` part and not the target; the not-allowed list above; fare; cooldown | 1 |
+
+Server to client (the client sends nothing for these): `Shop.Open {}`, `Shop.Result { action, ok, reason?, gold }`, `Waystone.Open { here, found }`, `Waystone.Found { id }`, `Chests.Sync { opened }`. `Inventory.Sync` and `Progression.Reward` carry item and gold changes as they do today. Attribute on a node part: `Depleted` (boolean, read-only for clients).
+
+### Saved data (one key per system, written only by that system)
+
+- `Chests = { Opened = { [chestId: string] = dayNumber: number } }`.
+- `Waystones = { Found = { [waystoneId: string] = true } }`.
+- **Size:** ids are at most 32 characters. `Chests` holds today's claims only (at most 24 entries, under 1 KB). `Waystones` holds at most 32 entries (about 1 KB; extra ids are ignored with one warning). Both are far below the 4 MB limit of one DataStore key.
+- **Hook:** adding both keys to the `PlayerData` TEMPLATE is a two-line change in omivie's system. It goes through lead as a small PR that omivie reviews; nothing here edits `PlayerData` directly. Until it merges, a missing key is treated as empty and nothing is saved.
+
+### World tags
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `GatherNode` | Gathering | a node; attribute `NodeKind` |
+| `Merchant` | Shop | the merchant NPC; buy and sell distance is measured from this part |
+| `TreasureChest` | Chests | a daily chest; attributes `ChestId`, `Tier`, `Region` |
+| `Waystone` | Waystones | a fast-travel point; attributes `WaystoneId`, `Region` |
+
+### Sources and sinks
+
+| | Gold | Materials |
+|---|---|---|
+| Sources | kills (existing), merchant sells, chests | kills (existing), nodes, chests |
+| Sinks | forge upgrades (existing), merchant purchases, waystone fare, base building (#130) | forge upgrades (existing), merchant sells (turn them into gold), base building (#130) |
+
+Every new source has a sink: node and chest materials go to the forge, the merchant or bases; chest gold goes to the forge and the merchant. The 4:1 buy to sell rule keeps the merchant from being a money machine.
+
+### Edge cases
+
+- **Player leaves mid-hit:** their hits stay counted until the node depletes; the payout is skipped if they are gone. Nothing is saved.
+- **Two players, last hit:** the server handles `Triggered` one at a time. Everyone with `minHits` (up to 3) gets a yield when the node empties.
+- **Node or chest destroyed while open:** the prompt goes with it; no state to clean up.
+- **Server shutdown:** nodes are not saved. Chest claims and waystones are saved with the player's profile as usual.
+- **Profile not loaded:** every action is refused until `PlayerData.whenLoaded`.
+- **Item removed from the data later:** a saved id that no longer exists is ignored when read, never an error.
+
+### How a cheater would try it, and the answer
+
+- **Faster hits** (firing the prompt without the hold): the server cooldowns (0.5 s per player, 1.0 s per node) and `hits` per node bound it, and the respawn bounds the yield.
+- **Gathering from far away:** the server re-checks the distance from the root position.
+- **Many alts on one node:** only 3 hitters per node are paid, each needs `minHits`, and the node respawns on its own timer.
+- **Inventing item ids or counts:** ids are looked up in data; counts are integers 1-99; amounts are never sent by the client.
+- **Buy and sell loop:** sell is at most a quarter of buy, so every loop loses gold.
+- **Selling gear that is equipped or upgraded:** refused.
+- **Opening a chest twice or after rejoining:** the claim is saved in the session-locked profile and written in the same step as the reward. Changing the PC clock does nothing: only server time counts.
+- **Calling Travel from anywhere:** it needs a nearby waystone, a found target and the cooldown. The arrival spot is chosen by the server, never sent.
+- **Travel to dodge combat or a dungeon:** refused while in combat, in a run or in a duel.
+- **Spam:** every remote has a `Net` rate limit.
+
+### Open forks for the user (nothing here is decided yet)
+
+1. **Shared or personal nodes.** Proposal: one node for everyone, each real hitter paid (cooperative, no stealing). Alternative: each player has their own copy that respawns for them only. Personal is friendlier alone, but needs per-player visibility and costs more to build.
+2. **Where fast travel starts.** Proposal: only while standing at a waystone. Alternative: from anywhere through the map, out of combat, with a higher fare (faster, but the world feels smaller).
+3. **Fare.** Proposal: a flat 10 gold. Alternatives: free, or priced by distance.
+4. **Chest reset.** Proposal: one shared UTC day boundary. Alternative: 24 hours after that player opened it (spreads out the rush, but harder to explain).
+5. **What timber and herbs are for** before bases exist. Proposal: merchant only for now, with recipes in the bases spec (#130).
