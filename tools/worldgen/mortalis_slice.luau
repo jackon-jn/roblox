@@ -231,9 +231,9 @@ local function signpost(parent, x, z)
 	part(m, "Post", Vector3.new(0.9, 13, 0.9), CFrame.new(x, y + 6.5, z), "oak", OAK)
 	part(m, "Finial", Vector3.new(1.6, 0.6, 1.6), CFrame.new(x, y + 13.2, z), "stone", LIME)
 	-- arrows point from the spawn square: quests east, forge west, dungeon south-west through the gate
-	sign(m, CFrame.new(x + 3, y + 11.4, z) * CFrame.Angles(0, 0, 0), "Quests  >")
-	sign(m, CFrame.new(x - 3, y + 9.2, z) * CFrame.Angles(0, 0, 0), "<  Forge")
-	sign(m, CFrame.new(x, y + 7, z) * CFrame.Angles(0, math.rad(8), 0), "Dungeon  v")
+	sign(m, CFrame.new(x + 3, y + 11.4, z + 1) * CFrame.Angles(0, 0, 0), "Quests  >")
+	sign(m, CFrame.new(x - 3, y + 9.2, z + 1) * CFrame.Angles(0, 0, 0), "<  Forge")
+	sign(m, CFrame.new(x, y + 7, z + 1) * CFrame.Angles(0, math.rad(8), 0), "Dungeon  v")
 	part(m, "Footing", Vector3.new(3, 0.7, 3), CFrame.new(x, y + 0.35, z), "cobble", DARKSTONE)
 	return m
 end
@@ -307,12 +307,13 @@ local function castleFront(parent)
 end
 
 -- Breakup overlay on the two manors flanking the approach (the existing Limestone boxes stay untouched):
--- darker plinth + cap, cornice with a shadow line (roof-edge overhang), recessed windows with sill, head, reveals and shutters.
+-- the old window panes get dark warm glass + shutters, the side faces get the same windows, one cornice course on top.
+-- Changed old parts keep their colour in attribute OrigColor so it can be reverted.
 function M.breakup(parent)
 	local STONE, WOOD = Enum.Material.Limestone, Enum.Material.WoodPlanks
+	local LIGHT, GLASS = Color3.fromRGB(206, 194, 170), Color3.fromRGB(40, 32, 26)
 	local out = Instance.new("Folder")
 	out.Name = "Breakup"
-	local DARK, LIGHT = Color3.fromRGB(120, 110, 100), Color3.fromRGB(206, 194, 170)
 	local function bp(name, size, cf, mat, col, var)
 		local p = Instance.new("Part")
 		p.Name, p.Size, p.CFrame, p.Anchored, p.Material, p.Color = name, size, cf, true, mat, col
@@ -324,123 +325,64 @@ function M.breakup(parent)
 		p.Parent = out
 		return p
 	end
-	local doors = {} -- skip windows next to a door
-	for _, p in root:GetDescendants() do
-		if p:IsA("BasePart") and p.Material == WOOD and math.abs(p.Size.Y - 8) < 0.1 and p.Size.Z < 0.5 then
-			if not p:IsDescendantOf(parent) then
-				table.insert(doors, p.Position)
-			end
-		end
-	end
-	local rng = Random.new(11)
-	local function window(face, lit)
-		local w, h = 2.6, 4
-		local pane = bp(
-			"WinPane",
-			Vector3.new(w, h, 0.3),
-			face * CFrame.new(0, 0, 0.05),
-			Enum.Material.Slate,
-			Color3.fromRGB(26, 24, 28)
-		)
-		if lit then
-			pane.Material, pane.Color, pane.Transparency = Enum.Material.Neon, Color3.fromRGB(150, 96, 50), 0.55
-		end
-		bp(
-			"Sill",
-			Vector3.new(w + 1, 0.5, 1.1),
-			face * CFrame.new(0, -h / 2 - 0.2, 0.45),
-			STONE,
-			LIGHT,
-			"LimestoneBrick"
-		)
-		bp(
-			"Head",
-			Vector3.new(w + 1, 0.7, 0.9),
-			face * CFrame.new(0, h / 2 + 0.3, 0.35),
-			STONE,
-			LIGHT,
-			"LimestoneBrick"
-		)
+	local function shutters(face, h)
 		for _, sx in { -1, 1 } do
 			bp(
-				"Reveal",
-				Vector3.new(0.5, h, 0.8),
-				face * CFrame.new(sx * (w / 2 + 0.1), 0, 0.3),
-				STONE,
-				DARK,
-				"LimestoneBrick"
-			)
-			bp(
 				"Shutter",
-				Vector3.new(1.2, h, 0.25),
-				face * CFrame.new(sx * (w / 2 + 1), 0, 0.15),
+				Vector3.new(1.1, h, 0.25),
+				face * CFrame.new(sx * 1.85, 0, 0.15),
 				WOOD,
 				Color3.fromRGB(70, 52, 38),
 				"DarkOakPlank"
 			)
 		end
 	end
-	local function box(cf, w, h, d, rows)
-		bp(
-			"Plinth",
-			Vector3.new(w + 1.4, 3.6, d + 1.4),
-			cf * CFrame.new(0, -h / 2 + 1.8, 0),
-			STONE,
-			DARK,
-			"LimestoneBrick"
-		)
-		bp(
-			"PlinthCap",
-			Vector3.new(w + 2, 0.6, d + 2),
-			cf * CFrame.new(0, -h / 2 + 3.8, 0),
-			STONE,
-			LIGHT,
-			"LimestoneBrick"
-		)
-		bp(
-			"Cornice",
-			Vector3.new(w + 2.6, 1.4, d + 2.6),
-			cf * CFrame.new(0, h / 2 - 0.2, 0),
-			STONE,
-			LIGHT,
-			"LimestoneBrick"
-		)
-		bp(
-			"CorniceShadow",
-			Vector3.new(w + 0.4, 0.8, d + 0.4),
-			cf * CFrame.new(0, h / 2 - 1.2, 0),
-			STONE,
-			Color3.fromRGB(90, 82, 74),
-			"LimestoneBrick"
-		)
-		local faces = {
-			{ w, Vector3.new(0, 0, d / 2), 0 },
-			{ w, Vector3.new(0, 0, -d / 2), math.pi },
-			{ d, Vector3.new(w / 2, 0, 0), math.pi / 2 },
-			{ d, Vector3.new(-w / 2, 0, 0), -math.pi / 2 },
-		}
-		for _, f in faces do
-			local len = f[1]
-			local n = math.max(1, math.floor(len / 7))
-			local alongX = f[3] == 0 or f[3] == math.pi
-			for _, ry in rows do
-				for i = 1, n do
-					local off = (i - (n + 1) / 2) * (len / n)
-					local lateral = alongX and Vector3.new(off, ry, 0) or Vector3.new(0, ry, off)
-					local face = cf * CFrame.new(f[2] + lateral) * CFrame.Angles(0, f[3], 0)
-					local near = false
-					for _, dpos in doors do
-						near = near or (dpos - face.Position).Magnitude < 6
-					end
-					if not near then
-						window(face, rng:NextNumber() < 0.3)
-					end
+	local function manor(pos, rotDeg, w, h, d)
+		local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(rotDeg), 0)
+		local model
+		for _, p in root:GetDescendants() do
+			if p:IsA("BasePart") and (p.Position - pos).Magnitude < 1 and p.Size.Y == 20 then
+				model = p.Parent
+			end
+		end
+		for _, p in model:GetChildren() do
+			if p:IsA("BasePart") and p.Material == Enum.Material.SmoothPlastic and math.abs(p.Size.Y - 4.4) < 0.1 then
+				if not p:GetAttribute("OrigColor") then
+					p:SetAttribute("OrigColor", p.Color)
+				end
+				p.Color, p.Reflectance = GLASS, 0.12
+				shutters(p.CFrame, 4.4)
+			end
+		end
+		for _, sx in { 1, -1 } do
+			for _, ry in { -5, 5 } do
+				for _, z in { -3.6, 3.6 } do
+					local face = cf * CFrame.new(sx * (w / 2 + 0.05), ry, z) * CFrame.Angles(0, sx * math.pi / 2, 0)
+					bp("WinPane", Vector3.new(2.4, 4.4, 0.3), face, Enum.Material.SmoothPlastic, GLASS).Reflectance =
+						0.12
+					bp(
+						"Sill",
+						Vector3.new(3.2, 0.4, 0.7),
+						face * CFrame.new(0, -2.6, 0.2),
+						STONE,
+						LIGHT,
+						"LimestoneBrick"
+					)
+					shutters(face, 4.4)
 				end
 			end
 		end
+		bp(
+			"Cornice",
+			Vector3.new(w + 2.4, 1.2, d + 2.4),
+			cf * CFrame.new(0, h / 2 - 0.1, 0),
+			STONE,
+			LIGHT,
+			"LimestoneBrick"
+		)
 	end
-	box(CFrame.new(-28, 39, 496) * CFrame.Angles(0, math.rad(105), 0), 22, 20, 15, { -2.5, 5 })
-	box(CFrame.new(-91, 39, 497) * CFrame.Angles(0, math.rad(-15), 0), 20, 20, 15, { -2.5, 5 })
+	manor(Vector3.new(-28, 39, 496), 105, 22, 20, 15)
+	manor(Vector3.new(-91, 39, 497), -15, 20, 20, 15)
 	out.Parent = parent
 end
 
