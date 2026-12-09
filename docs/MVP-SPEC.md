@@ -28,7 +28,7 @@ Scope: all 64 affinities and all 144 techniques usable from a test panel (everyt
 
 | Remote | Args | Server checks | Rate/s |
 |---|---|---|---|
-| `Avatar.ChooseBody` | `body: string` | `"Boy"` or `"Girl"`; first choice any time; later changes only in the test build (`TEST_MODE` in Avatar) and out of combat | 1 |
+| `Avatar.RequestCreator` | none | opens the creator with the current look; only in the test build (`TEST_MODE` in Avatar), otherwise ignored. The body choice is part of `Avatar.SaveLook` | 1 |
 | `Avatar.SaveLook` | `look: table` | Body `"Boy"`/`"Girl"`; Skin, Face, Hair, HairColor integers in range (`src/shared/Avatar/Options.luau`); Outfit owned (starter or in `Outfits`); allowed on first join (no `Look` yet) or while the player is within 12 studs of a part tagged `Mirror`; out of combat; alive. Re-dresses in place (no respawn) | 1 |
 | `Affinity.Equip` | `id: string` | known id (or `"Unbound"`); not in combat (no damage dealt or taken for 5 s); alive | 3 |
 | `Combat.SetSlot` | `slot: number, techniqueId: string` | integer 1-10 (`Frames.SLOTS`); known id or `""`; no duplicate in another slot; at most 2 movement techniques (`Mechanics.MAX_MOVE`); refused in combat, mid-cast, mid-hold or while the slot's recast window is open. Cooldowns belong to the technique, so re-slotting never resets one | 10 |

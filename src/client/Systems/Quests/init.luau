@@ -146,6 +146,7 @@ function Quests.start()
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.9, 0.8),
 		Visible = false,
+		Active = true, -- a press on the window's own background must not reach the scrim and close it
 	})
 	local function fitWindow()
 		-- a phone is short: use the height, the scrim hides the HUD
@@ -188,6 +189,22 @@ function Quests.start()
 		VerticalScrollBarInset = Enum.ScrollBarInset.Always, -- the bar sits beside the cards, not over them
 	})
 	Theme.list(list, Enum.FillDirection.Vertical, 8)
+
+	-- true when a board is within accept range of the player (the server checks the same range again)
+	local function boardWithin(range: number): boolean
+		local character = Players.LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not (root and root:IsA("BasePart")) then
+			return false
+		end
+		for _, board in CollectionService:GetTagged("QuestBoard") do
+			if board:IsA("PVInstance") and (board:GetPivot().Position - root.Position).Magnitude <= range then
+				return true
+			end
+		end
+		return false
+	end
+	local atBoard = boardWithin(QuestData.BOARD_RANGE)
 
 	local latest: Sync? = nil
 	local function render()
@@ -235,6 +252,17 @@ function Quests.start()
 			end
 		end
 		heading("Side quests")
+		if not atBoard then
+			order += 1
+			Theme.label(list, "Visit a Quest Board to accept", {
+				Name = "BoardHint",
+				Size = UDim2.new(1, 0, 0, 22),
+				LayoutOrder = order,
+				TextSize = 15,
+				TextColor3 = Theme.color.muted,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			})
+		end
 		local offers = {}
 		for _, id in sync.available do
 			local quest = Rules.find(id)
@@ -248,7 +276,7 @@ function Quests.start()
 		for _, offer in offers do
 			local id, quest = offer.id, offer.quest
 			order += 1
-			row(
+			local accept = row(
 				list,
 				order,
 				`{quest.name} (Lv {quest.level})`,
@@ -261,6 +289,12 @@ function Quests.start()
 					Net.fireServer("Quests.Accept", id)
 				end
 			)
+			if not atBoard then
+				accept.Active = false -- an inactive button fires no Activated
+				accept.AutoButtonColor = false
+				accept.BackgroundColor3 = Theme.color.ink
+				accept.TextColor3 = Theme.color.muted
+			end
 		end
 	end
 
@@ -305,22 +339,13 @@ function Quests.start()
 	task.spawn(function()
 		while true do
 			task.wait(0.5)
-			local character = Players.LocalPlayer.Character
-			local root = character and character:FindFirstChild("HumanoidRootPart")
-			if window.Visible and openedAtBoard and root and root:IsA("BasePart") then
-				local near = false
-				for _, board in CollectionService:GetTagged("QuestBoard") do
-					if
-						board:IsA("PVInstance")
-						and (board:GetPivot().Position - root.Position).Magnitude <= CLOSE_RANGE
-					then
-						near = true
-						break
-					end
-				end
-				if not near then
-					window.Visible = false
-				end
+			local now = boardWithin(QuestData.BOARD_RANGE)
+			if now ~= atBoard then
+				atBoard = now
+				render() -- Accept switches on or off as you walk to or from a board
+			end
+			if window.Visible and openedAtBoard and not boardWithin(CLOSE_RANGE) then
+				window.Visible = false
 			end
 		end
 	end)
