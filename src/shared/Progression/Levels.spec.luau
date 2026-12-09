@@ -40,6 +40,10 @@ return function()
 	assert(Rewards.Dummy == nil and Rewards.Boss == nil, "Dummy and Boss must give no reward")
 	for kind, reward in Rewards do
 		assert(wholeNumber(reward.xp), `Rewards.{kind}.xp must be a whole number`)
+		assert(
+			reward.fadeAbove == nil or wholeNumber(reward.fadeAbove),
+			`Rewards.{kind}.fadeAbove must be a whole number`
+		)
 		assert(wholeNumber(reward.gold.min), `Rewards.{kind}.gold.min must be a whole number`)
 		assert(
 			wholeNumber(reward.gold.max) and reward.gold.max >= reward.gold.min,

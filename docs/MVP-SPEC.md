@@ -82,6 +82,7 @@ Persistent things (fields, walls, traps, summons, decoys, gates) are real server
 | `TrainingDummySpawn` | Enemies | a training dummy stands here (big HP, regenerates) |
 | `BossDummySpawn` | Enemies | a boss dummy (immune to hard control; control becomes stagger) |
 | `BanditSpawn` | Enemies | a bandit spawns here, chases and hits players, respawns |
+| `BanditCamp` | Enemies | three enemies spawn around this part and respawn. Optional string attribute `Kind` (`"Bandit"` default, or `"Scrapper"`): see "First camp" below |
 | `Mirror` | Avatar | standing within 12 studs (ProximityPrompt) opens the character creator to change the look for free |
 
 ### Data table schemas (shared, code-free, checked by specs)
@@ -149,6 +150,17 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Progression.grant(player, xp: number, gold: number, source: string, items: { [string]: number }?)`: gives XP and gold together and fires the `Progression.Reward` popup (`items` is only shown; the caller adds them). Quests and kills use it.
 - `Dungeon.inRun(player): boolean`.
 - `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
+
+### First camp (#68, part 1: code)
+
+The first fight is a small camp of weak enemies just outside the Havenrest gate plaza. Owner decision 2026-12-10.
+
+- **New enemy kind `Scrapper`** in `Enemies` (a small separate PR to omivie's system): 60 HP, speed 12, damage 10, one swing every 2.2 s. The Bandit has 300 HP, speed 14, damage 30 and swings every 1.5 s. A basic hit does 40 (0.4 x 100 power), so a Scrapper dies in 2 hits. Per-kind `damage` and `attackTime` move into `SETTINGS`; Bandit values stay exactly as they are.
+- **`BanditCamp` attribute `Kind`** (string, optional). `Enemies` reads it once when the part is tagged and spawns that kind. Missing, not a string, or not a kind in the allowed list (`Bandit`, `Scrapper`) falls back to `Bandit`. `Dummy` and `Boss` are not allowed through this attribute. A client cannot set attributes on world parts, so no remote is involved.
+- **Rewards (`Progression/Rewards`):** `Scrapper = { xp = 25, gold = { min = 1, max = 3 }, fadeAbove = 3 }`. Four kills give 100 XP, which is level 2.
+- **No farming next to town:** an optional `fadeAbove` on a reward means a player above that level gets `xp` and gold times `max(0, 1 - 0.25 * (level - fadeAbove))`. A level-4 player gets 75%, level 7 and above get 0. Amounts round down to whole numbers, and a reward of 0 XP and 0 gold is skipped without a popup. Bandit has no `fadeAbove`, so it pays as before.
+- **What the server validates:** the kind comes only from the closed list above; XP and gold come only from the table; the fade uses the player's saved level on the server.
+- **Cheater view:** nothing new is sent by the client. Leaving the camp area makes the enemies leash back home (existing `BANDIT_LEASH`); there is no way to raise a Scrapper's reward.
 
 ### Hooks in omivie's systems (#56; omivie adds them or reviews a small PR)
 
