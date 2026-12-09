@@ -279,13 +279,17 @@ function Quests.start()
 	end)
 	render()
 
+	-- only a window opened at the board closes when you walk away; one opened from the Dock stays (any range)
+	local openedAtBoard = false
 	Dock.add("Quests", 2, function()
+		openedAtBoard = false
 		window.Visible = not window.Visible
 	end)
 
 	-- the server makes the prompt (so it can resync the list when it is used); this only opens the screen
 	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
 		if prompt.Name == PROMPT_NAME then
+			openedAtBoard = true
 			window.Visible = true
 		end
 	end)
@@ -301,7 +305,7 @@ function Quests.start()
 			task.wait(0.5)
 			local character = Players.LocalPlayer.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart")
-			if window.Visible and root and root:IsA("BasePart") then
+			if window.Visible and openedAtBoard and root and root:IsA("BasePart") then
 				local near = false
 				for _, board in CollectionService:GetTagged("QuestBoard") do
 					if
