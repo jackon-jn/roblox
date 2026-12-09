@@ -403,7 +403,7 @@ A server-wide co-op defence. The dormant World Gate in the plaza surges and a ri
 
 **State machine** (server only, not saved): `idle` -> `warning` (60 s) -> `active` (at most 360 s) -> back to `idle` (won) or `failed` (lost).
 - A surge starts at a random 40-60 minute interval while at least one player is online. One at a time. The timer restarts after each surge.
-- Dev places (`PlaceId` in the dev list used by `PlayerData`) also start one when the `WorldGate` attribute `SurgeTrigger` is set to `true` from a server-side `execute_luau`. The server clears it. Test and the live game ignore it.
+- Dev places (matched by `PlaceId`, never `IsStudio`) also start one when the `WorldGate` attribute `SurgeTrigger` is set to `true` from a server-side `execute_luau`. The server clears it. Test and the live game ignore it.
 
 **Fight.**
 - Three waves, then a rift guardian as wave 4. The next wave starts when the last enemy of the current one dies, and enemies come from `Enemies.spawn` at `RiftSpawn` parts (spread round-robin).
@@ -414,8 +414,8 @@ A server-wide co-op defence. The dormant World Gate in the plaza surges and a ri
 - The surge is won when all four waves are down within the time limit; when the time runs out it is lost. Leftover enemies are destroyed at the end either way.
 
 **Safe edge (server checks).**
-- **Need from `Enemies` (owner omivie, #11): `Enemies.spawn` option `leash: { center: Vector3, radius: number }?`.** An enemy with a leash picks targets only inside the circle, never moves outside it, and `Combat.enemyHit` refuses a target outside it. GateSurge passes the `WorldGate` position and `Radius`.
-- Belt and braces in GateSurge: once a second, a `SurgeId` enemy outside `Radius + 5` is moved back to its spawn marker.
+- **Follow-up, requested from the `Enemies` owner (omivie, #11), not a blocker:** `Enemies.spawn` option `leash: { center: Vector3, radius: number }?` (an enemy with a leash never targets or moves outside the circle, and `Combat.enemyHit` refuses a target outside it). GateSurge ships without it.
+- GateSurge's own move-back: every 0.5 s, a `SurgeId` enemy outside `Radius + 5` is moved back to its spawn marker. The map's numbers: `Radius` 36, `PlazaRadius` 85, 8 `RiftSpawn` inside r36, 3 `RepairPoint` at about r55.
 - Contribution only counts while the damaging player's root is inside the ring (`Radius + 10`) when the enemy dies, so a ranged hit from the safe plaza earns nothing.
 
 **Rewards (win only, computed on the server).**
@@ -439,10 +439,10 @@ A server-wide co-op defence. The dormant World Gate in the plaza surges and a ri
 **How a cheater would try it.**
 - **Reward without a hit:** nothing is paid without contribution above 0 from `onKilled` credit.
 - **Damage from outside the ring:** counts nothing (checked when the enemy dies).
-- **Pulling enemies out of the ring:** leash plus the once-a-second return.
+- **Pulling enemies out of the ring:** the 0.5 s move-back (plus the leash once Enemies has it).
 - **AFK in the ring:** no hit, no reward. They also add to `n`, so a stack of idle alts only makes the fight harder; the cap (24 enemies, health x3) bounds it.
 - **Triggering a surge:** only the server timer, or the attribute in a dev place; no remote.
-- **Repair spam:** progress is summed from server hold events, capped per player and per point.
+- **Repair spam:** progress is summed from server hold events and counts only while the holder's root is within the prompt's `MaxActivationDistance + 2` (checked when the hold begins and on every tick); a holder who leaves stops counting.
 
 ### How a cheater would try it, and the answer
 
