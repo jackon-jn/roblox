@@ -3,13 +3,10 @@
 -- Reads the read-only attributes the server sets on the WorldGate part; the client sends nothing.
 
 local CollectionService = game:GetService("CollectionService")
-local GuiService = game:GetService("GuiService")
 
 local Theme = require(script.Parent.Parent.Theme)
 
 local GateSurge = {}
-
-local BANNER_GAP = 6 -- pixels below the Roblox top bar
 
 local TEXT = {
 	warning = "The World Gate is stirring!",
@@ -19,19 +16,14 @@ local TEXT = {
 
 local function build(gate: BasePart)
 	local gui = Theme.screen("GateSurge", 5)
-	gui.ScreenInsets = Enum.ScreenInsets.None -- full screen, so the banner centres on the real screen
-	gui.IgnoreGuiInset = true
 	local panel = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, GuiService.TopbarInset.Max.Y + BANNER_GAP),
+		Position = UDim2.new(0.5, 0, 0, 12),
 		Size = UDim2.fromOffset(300, 64),
 		Visible = false,
 	})
 	Theme.pad(panel, 8)
 	local label = Theme.label(panel, "", { Size = UDim2.fromScale(1, 1), TextSize = Theme.size.heading })
-	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
-		panel.Position = UDim2.new(0.5, 0, 0, GuiService.TopbarInset.Max.Y + BANNER_GAP)
-	end)
 
 	local function refresh()
 		local state = gate:GetAttribute("SurgeState") :: string?
