@@ -149,6 +149,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Progression.onLevelChanged(callback: (player) -> ())`: a change callback that `Stats` subscribes to in its `start()`. Dependencies run one way: `Stats` requires `Progression`; `Progression` never requires `Stats` (a require cycle breaks `Loader`).
 - `Progression.grant(player, xp: number, gold: number, source: string, items: { [string]: number }?)`: gives XP and gold together and fires the `Progression.Reward` popup (`items` is only shown; the caller adds them). Quests and kills use it.
 - `Dungeon.inRun(player): boolean`.
+- Quest enemies: `Quests` spawns them with the attributes `QuestId` (string) and `QuestOwner` (the owner's UserId); they count for the owner whoever lands the last hit. Raid bandits carry `Raid = true`.
 - `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
 
 ### First camp (#68, part 1: code)
@@ -185,7 +186,7 @@ The first fight is a small camp of weak enemies just outside the Havenrest gate 
 | `Inventory.Equip` | `itemId: string` | known gear id; owned (count at least 1); level at least the item's level; alive; not in combat | 3 |
 | `Inventory.Unequip` | `slot: string` | `"Weapon"`, `"Armor"` or `"Relic"`; alive; not in combat | 3 |
 | `Quests.Accept` | `questId: string` | known id; within 12 studs of a `QuestBoard`; level at least the quest's level; not already active; at most 3 active; repeat cooldown passed (from the saved `Done` time) | 2 |
-| `Quests.Abandon` | `questId: string` | active | 2 |
+| `Quests.Abandon` | `questId: string` | active. Abandoning starts the quest's repeat cooldown, as a completion does, so Abandon/Accept cannot farm enemies | 2 |
 | `Dungeon.Enter` | (none) | within 12 studs of a `DungeonEntrance`; alive; not in combat, a duel or a run | 1 |
 | `Dungeon.Continue` | (none) | in a run; the current floor is cleared | 1 |
 | `Dungeon.Leave` | (none) | in a run; the current floor is cleared. Banks the bag (`Progression.addGold`, `Inventory.add`) and returns the player to the entrance | 1 |
@@ -226,6 +227,8 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
   - Stat keys come from `Items/StatKeys`, which matches `Combat/Core` `Stats`.
 - `Items/Loot`: per enemy kind, a list of `{ item, chance, min, max }`.
 - `Quests/Quests`: `list` of entries `{ id, name, type = "Bounty"|"Survival"|"Rescue", level, goal, rewards = { xp, gold, items }, repeatAfter }`.
+  - also per entry: `kind` (the enemy kind to spawn), `enemyLevel`, and `target` (the name of a Bounty's one named enemy).
+  - rejoin shortcut: enemies are not saved, so on rejoin each active quest restarts its encounter with progress 0.
 - `Dungeon/Floors`: per floor range,
   - enemy kinds and count
   - the enemy level per floor
