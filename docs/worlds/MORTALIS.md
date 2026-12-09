@@ -27,7 +27,7 @@ Players spawn in the commoners' gate square on the main street, with the castle 
 | `TrainingDummySpawn` (3), `BossDummySpawn` (1) | invisible markers in `Workspace.Map.Mortalis.TrainingGround`, a fenced dirt yard at (15, 31.5, 670) just south of the spawn gate | read by `Enemies` |
 | `QuestBoard` | `Slice.QuestBoard.Board`, anchored 8.6 x 5.4 x 0.7 part at (-20, 33.2, 556), in the spawn square | stations: the server checks 12 studs (MVP-SPEC) |
 | `Forge` | `Slice.Forge.ForgeBase`, anchored 9 x 4 x 6.4 part at (-99.1, 30, 556.3), west side of the spawn square | same |
-| `DungeonEntrance` | `Slice.DungeonMouth.Entrance`, invisible 10 x 8 x 3 part (CanCollide off) in the cave mouth at (-130, 33.9, 669.5) | same; the cave is about 137 studs (roughly 30 s on foot) from the spawn, outside the SafeZone (centre distance about 318, radius 240) |
+| `DungeonEntrance` | `Slice.DungeonMouth.Entrance`, invisible 10 x 8 x 3 part (CanCollide off) in the cave mouth at (-130, 33.9, 669.5) | same; the cave is about 137 studs (roughly 30 s on foot) from the spawn, outside the SafeZone (centre distance about 318, radius 240). Decided by the user on 2026-12-10 (relayed by lead): it stays outside and the zone is not widened, so the walk from town to the cave is a short danger stretch |
 
 `Workspace.Map.Mortalis` has `WorldName` = "Mortalis". `Lighting` has `AmbienceProfile` = "Mortalis" (turns on the client Ambience system).
 
