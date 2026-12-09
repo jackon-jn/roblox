@@ -155,12 +155,8 @@ local function resolve(a: Attempt, reason: string)
 		a.inv.Upgrades[a.itemId] = a.reach
 		data.Pity[a.itemId] = 0
 		history.Best = math.max(history.Best, a.reach)
-		Story.progress(a.player, "upgrade", nil)
 		if a.essence then
 			data.Elements[a.itemId] = Forge.essences[a.essence]
-		end
-		if a.reach >= Forge.ANNOUNCE_AT then
-			Net.fireAll("Forge.Announce", { name = a.player.DisplayName, itemId = a.itemId, reach = a.reach })
 		end
 	end
 	local pity = success and a.guaranteed and Forge.pityNeeded(a.reach) > 0
@@ -175,6 +171,13 @@ local function resolve(a: Attempt, reason: string)
 	sendState(a, true)
 	if a.player.Parent == Players then
 		ctx.changed(a.player, success)
+	end
+	-- last, so an error here cannot skip the data writes, the result, the state or the save mark above
+	if success then
+		Story.progress(a.player, "upgrade", nil)
+		if a.reach >= Forge.ANNOUNCE_AT then
+			Net.fireAll("Forge.Announce", { name = a.player.DisplayName, itemId = a.itemId, reach = a.reach })
+		end
 	end
 end
 
