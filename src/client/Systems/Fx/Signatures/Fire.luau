@@ -19,6 +19,7 @@ local Feel = require(script.Parent.Parent.Feel)
 local KaguraWheel = require(script.Parent.Parent.Showpieces.KaguraWheel)
 local Kits = require(script.Parent.Parent.Kits)
 local LeashedSun = require(script.Parent.Parent.Showpieces.LeashedSun)
+local Matchstrike = require(script.Parent.Parent.Showpieces.Matchstrike)
 local Pool = require(script.Parent.Parent.Pool)
 local Quality = require(script.Parent.Parent.Quality)
 local Sfx = require(script.Parent.Parent.Sfx)
@@ -37,7 +38,6 @@ local FLAT = Enum.ParticleOrientation.VelocityPerpendicular
 local PARALLEL = Enum.ParticleOrientation.VelocityParallel
 local FIELD_LIFE = Frames.byId.Field.life
 local PILLAR_RADIUS = Frames.byId.Burst.radius
-local RUN = 4.5 -- Blazing Step's sprint (the server's Movement PARAMS run); the Cast tell does not carry it
 
 local function spec(key: string, props: { [string]: any }): Kits.Spec
 	props.key = "Fire." .. key
@@ -471,183 +471,8 @@ signatures["Fire.CinderRain"] = {
 	Hit = fireHit,
 }
 
--- Blazing Step (Fuse Run): the caster bursts into flame and streaks away, laying a glowing fuse with a spark
--- running along it; the recast snaps the fingers and the fuse erupts blast after blast from start to end.
-type Fuse = { from: Vector3, to: Vector3, ends: number }
-local fuses: { Fuse } = {}
-
--- The fuse that a blast at `at` belongs to, if any (it is burning out now).
-local function fuseAt(at: Vector3): Fuse?
-	for _, fuse in fuses do
-		local along = fuse.to - fuse.from
-		local t = if along.Magnitude > 0 then math.clamp((at - fuse.from):Dot(along) / along.Magnitude ^ 2, 0, 1) else 0
-		if (fuse.from:Lerp(fuse.to, t) - at).Magnitude < 3 then
-			return fuse
-		end
-	end
-	return nil
-end
-
-signatures["Fire.BlazingStep"] = {
-	Cast = function(fx, _color, _kit, _big)
-		local caster: Model = fx.caster
-		local root = caster.PrimaryPart
-		if root == nil then
-			return nil
-		end
-		if fx.recast == true then
-			-- the detonation: a snap of light at the hand
-			local hand = Space.hand(caster, false)
-			if hand then
-				Pool.burst(STAR, CFrame.new(hand), YELLOW, 0.5, 1)
-			end
-			return nil
-		end
-		local feet = Space.ground(root.Position)
-		Sfx.play("fire_ignite", root.Position)
-		Sfx.play("dash_whoosh", root)
-		Pool.burst(BURST, CFrame.new(root.Position), ORANGE, 1.2, 1)
-		Pool.burst(SHOCK, CFrame.new(feet), YELLOW, 4, 1)
-		Pool.burst(LICK, CFrame.new(feet), ORANGE, 1, Quality.count(8))
-		local flames = Pool.stream(LICK, CFrame.new(root.Position), ORANGE, 0.9, 60)
-		local smoke = if Quality.extras() then Pool.stream(SMOKE_TRAIL, CFrame.new(root.Position), SOOT, 2, 20) else nil
-		local ends = os.clock() + math.clamp(fx.windup, 0, 1) + RUN
-		local connection: RBXScriptConnection
-		connection = RunService.Heartbeat:Connect(function()
-			if os.clock() > ends or root.Parent == nil then
-				connection:Disconnect()
-				if flames then
-					Pool.finish(flames)
-				end
-				if smoke then
-					Pool.finish(smoke)
-				end
-				return
-			end
-			if flames then
-				flames.attachment.WorldPosition = root.Position
-			end
-			if smoke then
-				smoke.attachment.WorldPosition = root.Position
-			end
-		end)
-		return nil -- the generic pose and hand glow still play
-	end,
-	-- the fuse: a glowing strip on the ground with a spark racing along it, for the whole recast window
-	Beam = function(fx, _color, _kit, _big)
-		if fx.telegraph ~= true then
-			return nil
-		end
-		local from = Space.ground(fx.from)
-		local to = Space.ground(fx.to)
-		local along = to - from
-		if along.Magnitude < 0.5 then
-			return true
-		end
-		local seconds = if type(fx.duration) == "number" then math.clamp(fx.duration, 0.2, 8) else 2
-		local right = along.Unit:Cross(UP).Unit
-		local fuse: Fuse = { from = from, to = to, ends = os.clock() + seconds }
-		table.insert(fuses, fuse)
-		Pool.beam(
-			CFrame.fromMatrix(from, along.Unit, right),
-			CFrame.fromMatrix(to, along.Unit, right),
-			{ texture = T.heatTrail, width = 1.6, jitter = 0, core = 0.35 },
-			ORANGE,
-			seconds,
-			true,
-			nil,
-			function(unit)
-				if os.clock() >= fuse.ends then
-					unit.age = unit.life -- blown (or burnt out): the strip goes with it
-				else
-					Pool.shapeBeam(unit, 0.1 + 0.25 * math.random())
-				end
-			end
-		)
-		-- a steered fuse comes in pieces (`segment`): one crack mark each, and one hiss for the whole fuse
-		local marks = if type(fx.segment) == "number" then 1 else 3
-		for index = 0, marks - 1 do
-			local floor = Space.floor(from:Lerp(to, (index + 0.5) / marks))
-			if floor then
-				Debris.mark(floor, T.crack, 3.5, seconds + 0.4, ORANGE, 0.15)
-			end
-		end
-		local hiss = if fx.segment == nil or fx.segment == 1 then Sfx.loop("fuse_hiss", from:Lerp(to, 0.5)) else nil
-		local spark = Pool.stream(SPARKS, CFrame.new(from), YELLOW, 0.6, 30)
-		local embers = Pool.stream(EMBER, CFrame.new(from), YELLOW, 0.8, 12)
-		local started = os.clock()
-		local connection: RBXScriptConnection
-		connection = RunService.Heartbeat:Connect(function()
-			local now = os.clock()
-			if now >= fuse.ends then
-				connection:Disconnect()
-				if hiss then
-					hiss:stop()
-				end
-				local index = table.find(fuses, fuse)
-				if index then
-					table.remove(fuses, index)
-				end
-				if spark then
-					Pool.finish(spark)
-				end
-				if embers then
-					Pool.finish(embers)
-				end
-				return
-			end
-			-- the spark runs the length of the fuse twice a second, so the line reads as "about to go"
-			local at = from:Lerp(to, ((now - started) * 2) % 1) + UP * 0.3
-			if spark then
-				spark.attachment.WorldPosition = at
-			end
-			if embers then
-				embers.attachment.WorldPosition = at
-			end
-		end)
-		return true
-	end,
-	-- one eruption of the chain: flames burst up out of the fuse, rocks pop and the ground scorches
-	Blast = function(fx, _color, _kit, big)
-		if fx.reaction then
-			return nil
-		end
-		local radius = fx.radius * big
-		local at = Space.ground(fx.position)
-		local fuse = fuseAt(at)
-		if fuse then
-			fuse.ends = os.clock()
-		end
-		Sfx.play("fire_explosion_small", at)
-		Pool.burst(BURST, CFrame.new(at + UP * radius * 0.5), ORANGE, radius * 0.7, 1)
-		Pool.burst(LICK, CFrame.new(at), ORANGE, radius * 0.4, Quality.count(4))
-		Pool.burst(SHOCK, CFrame.new(at), YELLOW, radius * 1.6, 1)
-		extra(SPARKS, CFrame.new(at), YELLOW, 1, 8)
-		Shapes.play("ring", {
-			cframe = CFrame.new(at),
-			base = true,
-			from = Vector3.new(radius * 0.8, radius * 0.5, radius * 0.8),
-			to = Vector3.new(radius * 2.6, radius * 0.1, radius * 2.6),
-			color = ORANGE,
-			life = 0.3,
-			alpha = { 0.1, 1 },
-		})
-		Pool.flash(at + UP * 2, ORANGE, radius * 4)
-		local floor = Space.floor(fx.position)
-		if floor then
-			Debris.mark(floor, T.scorch, radius * 2, 4, nil, 0.15)
-			if Quality.extras() then
-				Debris.fling(floor, 3, 30, radius * 0.15)
-			end
-		end
-		rumble(at, 0.35, 35)
-		if Space.nearMe(at, 20) then
-			Feel.shakeAlong(UP, 0.35)
-		end
-		return true
-	end,
-	Hit = fireHit,
-}
+-- Blazing Step ("Matchstrike"): the sprint, the drawn fuse and the match strike live in their own showpiece.
+signatures["Fire.BlazingStep"] = Matchstrike.signature
 
 -- Inferno Pillar, "Second Sun" (references/fire-research: Endeavor's Prominence Burn, Rengoku's Ninth Form):
 -- the caster drives a fist into the ground and glowing fissures race from it to the aim point; a braided column of
