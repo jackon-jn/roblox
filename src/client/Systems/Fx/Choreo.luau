@@ -125,6 +125,9 @@ local function playShot(keys: { ShotKey }, t0: number, seconds: number)
 		local blocked = workspace:Raycast(focus, eye - focus, blockParams)
 		if blocked then
 			eye = blocked.Position + blocked.Normal * 0.8
+			if (eye - body).Magnitude < 4 then
+				weight = 0 -- pulled in so far the eye would sit inside the caster: hold the player's own view
+			end
 		end
 		local shot = CFrame.lookAt(eye, focus)
 		camera.CFrame = (home + body):Lerp(shot, weight)

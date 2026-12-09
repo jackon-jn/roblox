@@ -297,6 +297,13 @@ local function placeBall(ball: Ball, at: Vector3, diameter: number, stretch: Vec
 	ball.core.Size, ball.core.CFrame = size(0.5), frame
 	ball.body.Size, ball.body.CFrame = size(0.86), frame
 	ball.rim.Size, ball.rim.CFrame = size(1.06), frame
+	-- a ball swung past the camera (the spin's leash) would fill the screen: fade it out when the eye is inside it
+	local camera = workspace.CurrentCamera
+	local gap = if camera then (camera.CFrame.Position - at).Magnitude - diameter * 0.55 else math.huge
+	local fade = 1 - math.clamp(gap / math.max(diameter, 2), 0, 1)
+	ball.core.LocalTransparencyModifier = fade
+	ball.body.LocalTransparencyModifier = fade
+	ball.rim.LocalTransparencyModifier = fade
 	table.insert(ball.trail, at)
 	if #ball.trail > 3 then
 		table.remove(ball.trail, 1)

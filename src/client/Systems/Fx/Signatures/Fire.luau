@@ -544,6 +544,12 @@ local function secondSun(at: Vector3)
 		corona.CFrame = CFrame.new(at)
 		halo.Size = Vector3.new(0.2, size * 1.45, size * 1.45)
 		halo.CFrame = facing * CFrame.Angles(0, math.pi / 2, age * 0.8)
+		-- the chase flies the caster's camera up past it: fade it out when the eye comes near, never a flat wall
+		local gap = if camera then (camera.CFrame.Position - at).Magnitude - size * 0.73 else math.huge
+		local near = 1 - math.clamp(gap / 6, 0, 1)
+		for _, part in parts do
+			part.LocalTransparencyModifier = near
+		end
 	end)
 end
 

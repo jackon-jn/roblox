@@ -1035,21 +1035,26 @@ Choreo.register("Matchstrike", function(context)
 			-- the shot: swings round low and far in front of the caster on a long lens, so the chain stacks up
 			-- behind them: they stand on one third of the frame, a black shape, and the fuse runs away across
 			-- the other two
-			ownShot(caster, root, context.t0, {
-				{ t = SHOT_FROM, eye = stand + dir * 10 + right * 9 + low, focus = stand - dir * 6, fov = 48 },
-				{
-					t = Fuse.STRIKE + 0.02,
-					eye = stand + dir * 14 + right * 7 + low,
-					focus = stand - dir * 14 + right * 4 + UP * 1.5,
-					fov = 42,
-				},
-				{
-					t = SHOT_TO,
-					eye = stand + dir * 15 + right * 7.5 + low,
-					focus = stand - dir * 16 + right * 4 + UP * 3,
-					fov = 45,
-				},
-			}, SHOT_FROM, SHOT_TO, right)
+			-- a wall in front (the sprint ended against it) leaves no room for the shot: keep the player's view
+			blockParams.FilterDescendantsInstances = { caster :: Instance, workspace.CurrentCamera :: Instance }
+			local roomy = workspace:Raycast(stand + UP, dir * 15 + right * 7.5, blockParams) == nil
+			if roomy then
+				ownShot(caster, root, context.t0, {
+					{ t = SHOT_FROM, eye = stand + dir * 10 + right * 9 + low, focus = stand - dir * 6, fov = 48 },
+					{
+						t = Fuse.STRIKE + 0.02,
+						eye = stand + dir * 14 + right * 7 + low,
+						focus = stand - dir * 14 + right * 4 + UP * 1.5,
+						fov = 42,
+					},
+					{
+						t = SHOT_TO,
+						eye = stand + dir * 15 + right * 7.5 + low,
+						focus = stand - dir * 16 + right * 4 + UP * 3,
+						fov = 45,
+					},
+				}, SHOT_FROM, SHOT_TO, right)
+			end
 			Feel.shakeAlong(dir, 0.5)
 		end
 		Moves.play(caster, STRIKE_MOVE, 0)
