@@ -38,4 +38,18 @@ Corners: NE badlands, SE savanna, SW mangrove, NW fjord.
 
 - Terrain voxels today about 1.8M; the ring adds an estimated 4-5M. Measure before and after on the server and on one client at the harbour and in the jungle. If too heavy: 8-stud sampling beyond |x| > 1400 and a flat seabed (lead decides).
 - Densest jungle view: at most about 700 trees in the 320 stream radius; under 500k triangles and 500 draw calls.
-- At most 12 generated hero meshes (name, MeshId, triangles listed in the PR) plus about 10 cloned tree and rock variants from script-free packs.
+- Hero pieces (temple, lighthouse, half-buried statue, oasis town core, shipwreck) are modelled in Blender 5.3 (`C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`) with the roblox-blender-modelling and blender-artist skills, checked with `art/pipeline/asset_check.py`, and uploaded once (owner approved uploading our own meshes). The PR lists each one: name, MeshId, triangles. Smaller props: about 10 cloned tree and rock variants from script-free packs, or Studio generate_mesh where Blender is not worth it.
+
+## Biome boxes (they tile the whole square; corners join a neighbour)
+
+| Biome | Centre (x, z) | Size (x, z) | Covers |
+|---|---|---|---|
+| Heartland | (0, 0) | 2048 x 2048 | the original map |
+| Desert | (1536, -512) | 1024 x 3072 | east strip, incl. the NE badlands |
+| Jungle | (512, 1536) | 3072 x 1024 | south strip, incl. the SE savanna |
+| Coast | (-1536, 512) | 1024 x 3072 | west strip, incl. the SW mangrove |
+| Peaks | (-512, -1536) | 3072 x 1024 | north strip, incl. the NW fjord |
+
+## Generator
+
+`tools/worldgen/mortalis_regions.luau` (run in Studio like `mortalis_terrain.luau`; `R.chunks()` lists 220 chunks of 256 x 256 studs, `R.build(first, last)` builds some, `R.makeBiomes(parent)` makes the Persistent Biome model). The heartland (|x|,|z| < 768) is never rewritten; the edge hill is cut by the four passes. `tools/worldgen/regions_dryrun.luau` counts voxels headless: `cd tools/worldgen && lune run regions_dryrun [first] [last]`.
