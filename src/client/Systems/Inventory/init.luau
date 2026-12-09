@@ -18,7 +18,10 @@ local Weather = require(ReplicatedStorage.Shared.Weather)
 
 local PANEL_MAX = Vector2.new(600, 400)
 local LEFT_WIDTH = 176 -- equipment column
-local CELL = 56
+local TOUCH = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+local CELL = if TOUCH then 58 else 56
+local DETAIL_WIDTH = 184 -- phone: the details sit beside the grid, not under it
+local DANGER_TEXT = Color3.fromRGB(240, 110, 100) -- quiet red, as the Quest Board Abandon
 local DETAIL_HEIGHT = 112
 local TARGET = 44 -- every button is at least this tall (44 px: a thumb)
 local SLOTS = { "Weapon", "Armor", "Relic" }
@@ -47,12 +50,18 @@ local function itemName(itemId: string): string
 	return if item then item.name else "-"
 end
 
+local STAT_NAMES: { [string]: string } = {
+	maxHealth = "Max health",
+	staggerResist = "Stagger resist",
+}
+
 local function statText(itemId: string): string
 	local item = Items.byId[itemId]
 	local scale = 1 + Items.upgradeGain * (snapshot.upgrades[itemId] or 0)
 	local parts = {}
 	for stat, value in item.stats do
-		table.insert(parts, `{stat} +{math.floor(value * scale * 1000 + 0.5) / 10}%`)
+		local name = STAT_NAMES[stat] or (stat:sub(1, 1):upper() .. stat:sub(2))
+		table.insert(parts, `{name} +{math.floor(value * scale * 1000 + 0.5) / 10}%`)
 	end
 	table.sort(parts)
 	return table.concat(parts, ", ")
@@ -118,6 +127,13 @@ local function refreshDetail()
 	local tooLow = not equipped and (Players.LocalPlayer:GetAttribute("Level") or 1) < item.level
 	primary.Text = if equipped then "Unequip" elseif tooLow then `Needs Lv {item.level}` else "Equip"
 	primary.BackgroundTransparency = if tooLow then 0.6 else 0 -- the server still decides; this only says why it would refuse
+	-- Equip is the gold primary; Unequip is a quiet red outline
+	primary.BackgroundColor3 = if equipped then Theme.color.ink else Theme.color.gold
+	primary.TextColor3 = if equipped then DANGER_TEXT else Theme.color.ink
+	local line = primary:FindFirstChildOfClass("UIStroke")
+	if line then
+		line.Color = if equipped then Theme.color.stroke else Theme.color.gold
+	end
 	forge.Text = upgradeText(item, level)
 end
 
@@ -152,15 +168,15 @@ local function refreshGrid()
 			TextColor3 = if equipped then Theme.color.gold else Theme.color.text,
 			TextYAlignment = Enum.TextYAlignment.Top,
 		})
-		Theme.fitText(name, Theme.type.caption)
+		Theme.fitText(name, if TOUCH then Theme.type.hud else Theme.type.caption)
 		if count > 1 then
 			Theme.label(cell, `x{count}`, {
 				AnchorPoint = Vector2.new(1, 1),
 				Position = UDim2.new(1, -4, 1, -2),
-				Size = UDim2.fromOffset(CELL - 8, 14),
+				Size = UDim2.fromOffset(CELL - 8, 16),
 				TextXAlignment = Enum.TextXAlignment.Right,
 				TextColor3 = Theme.color.gold,
-				TextSize = Theme.type.caption,
+				TextSize = if TOUCH then Theme.type.hud else Theme.type.caption,
 				FontFace = Theme.font.bold,
 			})
 		end
@@ -206,23 +222,25 @@ local function buildSlots(left: Frame)
 		})
 		Theme.label(button, string.upper(slot), {
 			Position = UDim2.fromOffset(6, 2),
-			Size = UDim2.new(1, -12, 0, 11),
+			Size = UDim2.new(1, -12, 0, if TOUCH then 14 else 11),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = Theme.color.muted,
-			TextSize = Theme.type.caption - 1,
+			TextSize = if TOUCH then Theme.type.hud else Theme.type.caption - 1,
 		})
 		local name = Theme.label(button, "", {
-			Position = UDim2.fromOffset(6, 12),
-			Size = UDim2.new(1, -12, 0, 16),
+			Position = UDim2.fromOffset(6, if TOUCH then 17 else 12),
+			Size = UDim2.new(1, -12, 0, if TOUCH then 22 else 16),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			FontFace = Theme.font.bold,
 		})
 		Theme.fitText(name, Theme.type.hud)
+		-- the phone card has no room for the stats line: tap the card to read them in the details
 		local stat = Theme.label(button, "", {
 			Position = UDim2.fromOffset(6, 28),
 			Size = UDim2.new(1, -12, 0, 13),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = Theme.color.muted,
+			Visible = not TOUCH,
 		})
 		Theme.fitText(stat, Theme.type.caption)
 		button.Activated:Connect(function()
@@ -248,7 +266,7 @@ local function buildChips(left: Frame)
 			Position = UDim2.new((index - 1) / 3, if index == 1 then 0 else 2, 0, 0),
 			Size = UDim2.new(1 / 3, if index == 3 then -2 else -4, 1, 0),
 		})
-		Theme.fitText(button, Theme.type.caption)
+		Theme.fitText(button, if TOUCH then Theme.type.hud else Theme.type.caption)
 		return button
 	end
 	chips = { weather = chip(1), charm = chip(2), essence = chip(3) }
@@ -267,7 +285,9 @@ local function buildChips(left: Frame)
 end
 
 local function buildRight(right: Frame)
-	local gridWell = well(right, { Size = UDim2.new(1, 0, 1, -(DETAIL_HEIGHT + 6)) })
+	local gridWell = well(right, {
+		Size = if TOUCH then UDim2.new(1, -(DETAIL_WIDTH + 6), 1, 0) else UDim2.new(1, 0, 1, -(DETAIL_HEIGHT + 6)),
+	})
 	Theme.pad(gridWell, 6)
 	grid = Theme.scroll(gridWell, { Size = UDim2.fromScale(1, 1) })
 	local layout = Instance.new("UIGridLayout")
@@ -283,9 +303,9 @@ local function buildRight(right: Frame)
 		})
 
 	local detail = well(right, {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, DETAIL_HEIGHT),
+		AnchorPoint = if TOUCH then Vector2.new(1, 0) else Vector2.new(0, 1),
+		Position = if TOUCH then UDim2.fromScale(1, 0) else UDim2.fromScale(0, 1),
+		Size = if TOUCH then UDim2.new(0, DETAIL_WIDTH, 1, 0) else UDim2.new(1, 0, 0, DETAIL_HEIGHT),
 	})
 	Theme.pad(detail, 8)
 	detailName = Theme.label(detail, "", {
@@ -294,30 +314,40 @@ local function buildRight(right: Frame)
 		FontFace = Theme.font.bold,
 		TextSize = Theme.type.body,
 	})
+	-- phone: the text wraps (at 14 px) above two stacked full-width buttons
+	local stackHeight = TARGET * 2 + 6
 	detailInfo = Theme.label(detail, "", {
-		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(1, 0, 0, 16),
+		Position = UDim2.fromOffset(0, 24),
+		Size = if TOUCH then UDim2.new(1, 0, 1, -(24 + stackHeight + 4)) else UDim2.new(1, 0, 0, 16),
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
 		TextColor3 = Theme.color.muted,
 	})
-	Theme.fitText(detailInfo, Theme.type.caption)
+	if TOUCH then
+		detailInfo.TextWrapped = true
+		detailInfo.TextSize = Theme.type.hud
+	else
+		detailInfo.Position = UDim2.fromOffset(0, 22)
+		Theme.fitText(detailInfo, Theme.type.caption)
+	end
 	detailButtons = Theme.box(detail, {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, TARGET),
+		Size = UDim2.new(1, 0, 0, if TOUCH then stackHeight else TARGET),
 	})
 	primary = Theme.button(detailButtons, "Equip", {
-		Size = UDim2.new(0.4, -3, 1, 0),
+		Size = if TOUCH then UDim2.new(1, 0, 0, TARGET) else UDim2.new(0.4, -3, 1, 0),
 		BackgroundColor3 = Theme.color.gold,
 		TextColor3 = Theme.color.ink,
 	})
+	Theme.stroke(primary, Theme.color.gold, Theme.line.thin)
 	forge = Theme.button(detailButtons, "", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0.6, -3, 1, 0),
+		AnchorPoint = if TOUCH then Vector2.new(0, 1) else Vector2.new(1, 0),
+		Position = if TOUCH then UDim2.fromScale(0, 1) else UDim2.fromScale(1, 0),
+		Size = if TOUCH then UDim2.new(1, 0, 0, TARGET) else UDim2.new(0.6, -3, 1, 0),
 	})
 	Theme.stroke(forge, Theme.color.stroke, Theme.line.thin)
-	Theme.fitText(forge, Theme.type.caption + 1)
+	Theme.fitText(forge, if TOUCH then Theme.type.hud else Theme.type.caption + 1)
 	primary.Activated:Connect(function()
 		local item = if selected then Items.byId[selected] else nil
 		if item == nil then
