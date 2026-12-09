@@ -48,8 +48,8 @@ local AFTERNOON: Values = {
 	atmoDecay = rgb(190, 132, 74),
 	atmoGlare = 1.6,
 	atmoHaze = 2.1,
-	tint = rgb(255, 232, 196),
-	saturation = -0.02,
+	tint = rgb(255, 245, 235), -- near-neutral grade: a strong orange tint flattened every material into one brown (owner, 2026-12-10)
+	saturation = -0.1,
 	contrast = 0.2,
 	ccBrightness = -0.02,
 	bloom = 0.5,
@@ -73,8 +73,8 @@ local DUSK: Values = {
 	atmoDecay = rgb(88, 50, 30),
 	atmoGlare = 0.6,
 	atmoHaze = 1.5,
-	tint = rgb(255, 220, 180),
-	saturation = -0.08,
+	tint = rgb(255, 232, 216),
+	saturation = -0.16,
 	contrast = 0.2,
 	ccBrightness = 0,
 	bloom = 0.8,
@@ -124,6 +124,142 @@ function Palette.at(phase: number): Values
 		-- fireflies come out only in the last part of the evening
 		fireflies = math.clamp((p - 0.55) / 0.35, 0, 1),
 	}
+end
+
+-- A biome is a modifier on top of the day-cycle Values, never a replacement: the cycle keeps running everywhere.
+-- `tintMul` multiplies the grade tint, `atmoColor` is mixed into the atmosphere colour (and decay) by `atmoWeight`,
+-- the rest are offsets. `fireflies` multiplies the firefly rate.
+export type Biome = {
+	tintMul: Color3,
+	atmoColor: Color3,
+	atmoWeight: number, -- 0..1
+	densityAdd: number,
+	hazeAdd: number,
+	saturationAdd: number,
+	cloudCoverAdd: number,
+	fireflies: number, -- 0..1
+	brightnessMul: number?, -- weather only: multiplies Lighting.Brightness (default 1)
+	exposureAdd: number?, -- weather only
+}
+
+local NEUTRAL: Biome = {
+	tintMul = rgb(255, 255, 255),
+	atmoColor = rgb(255, 255, 255),
+	atmoWeight = 0,
+	densityAdd = 0,
+	hazeAdd = 0,
+	saturationAdd = 0,
+	cloudCoverAdd = 0,
+	fireflies = 1,
+}
+
+Palette.biomes = {
+	Heartland = NEUTRAL,
+	Desert = {
+		tintMul = rgb(255, 238, 205),
+		atmoColor = rgb(232, 190, 130),
+		atmoWeight = 0.5,
+		densityAdd = -0.05,
+		hazeAdd = 0.6,
+		saturationAdd = 0.08,
+		cloudCoverAdd = -0.35,
+		fireflies = 0,
+	},
+	Jungle = {
+		tintMul = rgb(215, 255, 215),
+		atmoColor = rgb(120, 160, 110),
+		atmoWeight = 0.45,
+		densityAdd = 0.12,
+		hazeAdd = 0.8,
+		saturationAdd = 0.1,
+		cloudCoverAdd = 0.1,
+		fireflies = 1,
+	},
+	Coast = {
+		tintMul = rgb(220, 240, 255),
+		atmoColor = rgb(170, 200, 220),
+		atmoWeight = 0.4,
+		densityAdd = 0.05,
+		hazeAdd = 0.4,
+		saturationAdd = 0.04,
+		cloudCoverAdd = 0.1,
+		fireflies = 0.3,
+	},
+	Peaks = {
+		tintMul = rgb(225, 235, 255),
+		atmoColor = rgb(200, 215, 235),
+		atmoWeight = 0.5,
+		densityAdd = 0.02,
+		hazeAdd = 0.3,
+		saturationAdd = -0.1,
+		cloudCoverAdd = 0.2,
+		fireflies = 0,
+	},
+	-- Weather (src/shared/Weather.luau ids) uses the same modifier, applied after the biome at the weather's strength.
+	Storm = {
+		tintMul = rgb(170, 185, 215),
+		atmoColor = rgb(78, 90, 108),
+		atmoWeight = 0.75,
+		densityAdd = 0.25,
+		hazeAdd = 1.5,
+		saturationAdd = -0.2,
+		cloudCoverAdd = 0.45,
+		fireflies = 0,
+		brightnessMul = 0.55,
+		exposureAdd = -0.2,
+	},
+	Mist = {
+		tintMul = rgb(215, 225, 235),
+		atmoColor = rgb(170, 185, 198),
+		atmoWeight = 0.85,
+		densityAdd = 0.5,
+		hazeAdd = 3.5,
+		saturationAdd = -0.22,
+		cloudCoverAdd = 0.2,
+		fireflies = 0.3,
+		brightnessMul = 0.8,
+	},
+	SpiritTide = {
+		tintMul = rgb(190, 215, 255),
+		atmoColor = rgb(96, 150, 170),
+		atmoWeight = 0.6,
+		densityAdd = 0.2,
+		hazeAdd = 1.2,
+		saturationAdd = 0.05,
+		cloudCoverAdd = 0.1,
+		fireflies = 1,
+		brightnessMul = 0.7,
+		exposureAdd = 0.1,
+	},
+} :: { [string]: Biome }
+
+local function mul(a: Color3, b: Color3): Color3
+	return Color3.new(a.R * b.R, a.G * b.G, a.B * b.B)
+end
+
+--[[
+	The day-cycle `base` with `biome` applied at strength `alpha` (0 = base exactly, 1 = the full biome).
+	An unknown biome name returns the base. Outputs stay inside the ranges Lighting accepts.
+]]
+function Palette.blend(base: Values, biomeName: string, alpha: number): Values
+	local biome = Palette.biomes[biomeName]
+	local a = math.clamp(alpha, 0, 1)
+	if biome == nil or a == 0 then
+		return base
+	end
+	local w = biome.atmoWeight * a
+	local v = table.clone(base)
+	v.tint = base.tint:Lerp(mul(base.tint, biome.tintMul), a)
+	v.atmoColor = base.atmoColor:Lerp(biome.atmoColor, w)
+	v.atmoDecay = base.atmoDecay:Lerp(biome.atmoColor, w * 0.5)
+	v.atmoDensity = math.clamp(base.atmoDensity + biome.densityAdd * a, 0, 1)
+	v.atmoHaze = math.max(0, base.atmoHaze + biome.hazeAdd * a)
+	v.saturation = math.clamp(base.saturation + biome.saturationAdd * a, -1, 1)
+	v.cloudCover = math.clamp(base.cloudCover + biome.cloudCoverAdd * a, 0, 1)
+	v.fireflies = base.fireflies * mix(1, biome.fireflies, a)
+	v.brightness = base.brightness * mix(1, biome.brightnessMul or 1, a)
+	v.exposure = base.exposure + (biome.exposureAdd or 0) * a
+	return v
 end
 
 return Palette
