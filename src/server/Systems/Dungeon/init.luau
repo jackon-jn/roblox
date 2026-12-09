@@ -35,6 +35,8 @@ local Dungeon = {}
 local ENTRANCE_TAG = "DungeonEntrance"
 local ENTER_RANGE = 12 -- studs from an entrance part
 local ROOM_SIZE = 110 -- studs, square
+local FLOOR_HEAL = 0.5 -- share of MaxHealth restored when a floor is cleared
+local DEEP_FLOOR = 10 -- from this floor on, kills also roll Loot.DeepFloor (the level-9 gear)
 local SLOT_SPACING = 600 -- studs between two players' rooms: more than twice the longest reach (Bolt range 300), so no hit crosses rooms
 local ROOM_HEIGHT = 3000 -- far above the map, so no player walks into a room by accident
 local SPAWN_BACK = 40 -- the player starts this far behind the room centre
@@ -161,6 +163,10 @@ end
 
 local function markCleared(run: Run)
 	run.cleared = true
+	local humanoid = Core.humanoid(run.owner.Character)
+	if humanoid and humanoid.Health > 0 then
+		humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * FLOOR_HEAL)
+	end
 	local saved = Deps.saved(run.owner)
 	if saved and run.floor > saved.BestFloor then
 		saved.BestFloor = run.floor
@@ -276,6 +282,11 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 		run.bag.gold += Deps.goldFor(kind)
 		for itemId, count in Deps.rollLoot(kind, plan.luck) do
 			run.bag.items[itemId] = (run.bag.items[itemId] or 0) + count
+		end
+		if run.floor >= DEEP_FLOOR then
+			for itemId, count in Deps.rollLoot("DeepFloor", plan.luck) do
+				run.bag.items[itemId] = (run.bag.items[itemId] or 0) + count
+			end
 		end
 	end
 	if not run.spawning and next(run.pending) == nil then

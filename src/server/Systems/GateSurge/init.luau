@@ -22,12 +22,16 @@ local EDGE_SLACK = 5 -- an enemy this far past the ring is moved back
 local CREDIT_SLACK = 10 -- a hit only counts while the hitter is this close to the ring edge
 local PROMPT_DISTANCE = 10
 local HOLD_SLACK = 2
+local SPAWN_RETRY = 5
+local SPAWN_GIVE_UP = 60
 
 type Surge = {
 	id: number,
 	wave: number,
 	contribution: { [Player]: number },
 	alive: { [Model]: CFrame }, -- spawned enemies and where each came from
+	retryAt: number?, -- the current wave spawned nothing: try again at this time
+	giveUpAt: number?,
 }
 
 local gate: BasePart? = nil
@@ -42,9 +46,12 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
-local function gap(): number
-	local base = Waves.intervalMin + math.random() * (Waves.intervalMax - Waves.intervalMin)
-	return base * LiveConfig.number("GateSurge.intervalMult")
+local function gap(first: boolean?): number
+	local low, high = Waves.intervalMin, Waves.intervalMax
+	if first then
+		low, high = Waves.firstMin, Waves.firstMax
+	end
+	return (low + math.random() * (high - low)) * LiveConfig.number("GateSurge.intervalMult")
 end
 
 local function setState(state: string, wave: number, endsAt: number)
@@ -155,13 +162,19 @@ local function spawnWave(current: Surge)
 	if gate == nil or wave == nil or #spawns == 0 then
 		return
 	end
-	local inRing = #playersInRing(0)
+	local ring = playersInRing(0)
+	local inRing = #ring
+	local total = 0
+	for _, player in ring do
+		total += Progression.level(player)
+	end
+	local level = if inRing > 0 then math.max(1, math.floor(total / inRing + 0.5)) else wave.level
 	local mult = Rules.healthMult(wave, inRing)
 	for index = 1, Rules.count(wave, inRing, LiveConfig.number("GateSurge.enemyCountMult")) do
 		local marker = spawns[(index - 1) % #spawns + 1] :: BasePart
 		local at = marker.CFrame
 		local model =
-			Enemies.spawn(wave.kind, at, { respawn = false, level = wave.level, attributes = { SurgeId = current.id } })
+			Enemies.spawn(wave.kind, at, { respawn = false, level = level, attributes = { SurgeId = current.id } })
 		if model then
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			if humanoid then
@@ -173,17 +186,31 @@ local function spawnWave(current: Surge)
 	end
 end
 
--- Starts the next wave that actually spawns something; no waves left means the surge is won.
+-- Starts the next wave. A wave that cannot spawn (the global enemy cap is full) is retried every SPAWN_RETRY seconds
+-- for up to SPAWN_GIVE_UP seconds, then the surge fails with no pay; it never counts as won.
 local function nextWave(current: Surge)
-	repeat
+	local clock = now()
+	if current.retryAt then
+		if clock < current.retryAt then
+			return
+		end
+	else
 		current.wave += 1
 		if current.wave > #Waves.waves then
 			finish(true)
 			return
 		end
-		spawnWave(current)
-	until next(current.alive) ~= nil
+		current.giveUpAt = clock + SPAWN_GIVE_UP
+	end
 	setState("active", current.wave, (gate and gate:GetAttribute("SurgeEndsAt") :: number) or 0)
+	spawnWave(current)
+	if next(current.alive) ~= nil then
+		current.retryAt = nil
+	elseif clock >= (current.giveUpAt or 0) then
+		finish(false)
+	else
+		current.retryAt = clock + SPAWN_RETRY
+	end
 end
 
 local function begin()
@@ -329,7 +356,7 @@ function GateSurge.start()
 			watchPrompt(point)
 		end
 	end
-	nextAt = now() + gap()
+	nextAt = now() + gap(true)
 	Enemies.onKilled(onKilled)
 	Players.PlayerRemoving:Connect(function(player)
 		for _, list in holders do

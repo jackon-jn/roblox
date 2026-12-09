@@ -5,21 +5,23 @@
 export type Drop = { item: string, chance: number, min: number, max: number }
 
 local byKind: { [string]: { Drop } } = {
-	Dummy = {
-		{ item = "iron_ore", chance = 0.2, min = 1, max = 1 },
-	},
 	Bandit = {
 		{ item = "iron_ore", chance = 0.5, min = 1, max = 2 },
 		{ item = "spirit_shard", chance = 0.1, min = 1, max = 1 },
 		{ item = "iron_sword", chance = 0.04, min = 1, max = 1 },
 		{ item = "leather_vest", chance = 0.04, min = 1, max = 1 },
+		{ item = "steel_blade", chance = 0.02, min = 1, max = 1 },
+		{ item = "chain_mail", chance = 0.02, min = 1, max = 1 },
+		{ item = "swift_charm", chance = 0.03, min = 1, max = 1 },
+		{ item = "mender_bead", chance = 0.02, min = 1, max = 1 },
+		{ item = "essence_fire", chance = 0.03, min = 1, max = 1 },
+		{ item = "essence_frost", chance = 0.03, min = 1, max = 1 },
+		{ item = "charm_forge", chance = 0.01, min = 1, max = 1 },
 	},
-	Boss = {
-		{ item = "iron_ore", chance = 1, min = 3, max = 5 },
-		{ item = "spirit_shard", chance = 0.6, min = 1, max = 2 },
-		{ item = "steel_blade", chance = 0.15, min = 1, max = 1 },
-		{ item = "chain_mail", chance = 0.15, min = 1, max = 1 },
-		{ item = "swift_charm", chance = 0.1, min = 1, max = 1 },
+	-- Extra roll for every dungeon kill on floor 10 and deeper (the level-9 gear).
+	DeepFloor = {
+		{ item = "ember_katana", chance = 0.03, min = 1, max = 1 },
+		{ item = "warden_plate", chance = 0.03, min = 1, max = 1 },
 	},
 }
 
