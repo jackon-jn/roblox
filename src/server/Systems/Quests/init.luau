@@ -14,7 +14,6 @@ local Rules = require(ReplicatedStorage.Shared.Quests.Rules)
 local PlayerData = require(script.Parent.PlayerData)
 local Deps = require(script.Deps)
 local Encounters = require(script.Encounters)
-local Raid = require(script.Raid)
 
 type Save = { Active: { [string]: number }, Done: { [string]: number } }
 
@@ -207,7 +206,6 @@ function Module.start()
 	Net.on("Quests.Accept", { check = validId, perSecond = 2 }, accept)
 	Net.on("Quests.Abandon", { check = validId, perSecond = 2 }, abandon)
 	Encounters.start()
-	Raid.start()
 	for _, board in CollectionService:GetTagged("QuestBoard") do
 		addPrompt(board)
 	end

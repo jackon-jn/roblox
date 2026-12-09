@@ -25,5 +25,4 @@ return function()
 	end
 	assert(types.Bounty and types.Survival and types.Rescue, "needs one quest of each type")
 	assert(Quests.MAX_ACTIVE == 3, "at most 3 active quests")
-	assert(Quests.RAID.interval > Quests.RAID.lifetime, "a raid ends before the next one starts")
 end

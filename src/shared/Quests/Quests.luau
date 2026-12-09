@@ -19,7 +19,6 @@ return {
 	MAX_ACTIVE = 3,
 	BOARD_RANGE = 12, -- studs from a QuestBoard to accept
 	WAVE_SIZE = 3, -- Survival: enemies per wave
-	RAID = { interval = 240, size = 4, lifetime = 150, level = 3 }, -- seconds, enemies, seconds, enemy level
 	list = {
 		{
 			id = "bounty_garrick",
