@@ -691,15 +691,16 @@ Shared, code-free tables with specs: `src/shared/World/Nodes.luau`, `Shop.luau`,
 - **State per node (server, not saved):** `hitsLeft`, `hitters = { [userId] = hits }`, `depletedUntil`. A hit is accepted when: the player is alive, not in a dungeon run, within 14 studs of the part (the prompt allows 10; the server re-checks with the root position), the node is not depleted, the player's last hit on any node was at least 0.5 s ago and on this node at least 1.0 s ago. `HoldDuration` is client-side only, so these server cooldowns are what limit speed.
 - **Depletion:** at `hitsLeft` 0 the node sets attribute `Depleted = true` (the client hides it, the prompt is disabled) and starts its respawn. Each hitter with at least `minHits` (most hits first, up to `MAX_HITTERS` = 3) rolls their own yield, so nobody can steal another player's share. A full stack turns the overflow into gold at the item's merchant sell price, so nothing is lost. The reward popup goes through `Progression.grant(player, 0, 0, "Gather:<kind>", items)`.
 - **Respawn** is a server timer; players leaving do not change it. A node whose part is destroyed or untagged drops its state.
-- **Balance target** (assumption: a fight loop of about 4 kills a minute, to be measured in a playtest): fighting earns about 22 gold plus 3 ore a minute (about 31 gold with ore sold at 3). Four ore nodes in reach earn about 6.7 ore a minute (about 20 gold). Gathering is a break worth about 65% of fighting, never the best grind.
+- **Balance target** (assumption: a fight loop of about 4 kills a minute, to be measured in a playtest): fighting earns about 22 gold plus 3 ore a minute (about 31 gold with ore sold at 3). Four ore nodes in reach earn about 6.7 ore a minute (about 20 gold). Gathering is a break worth about 65% of fighting, never the best grind. (Overflow rule: see "Room, not trust" under the merchant.)
 
 ### NPC merchant
 
 - **Tag** `Merchant` on the NPC's part (ProximityPrompt `Trade`). The prompt makes the server fire `Shop.Open` to that player. Every buy and sell also re-checks the distance, so an open panel is not trusted.
-- **Data (`World/Shop`):** `sell = { [itemId] = gold }` and `buy = { [itemId] = gold }`. Proposal for sells: `iron_ore` 3, `spirit_shard` 12, `essence_fire` 10, `essence_frost` 10, `timber` 2, `healing_herb` 2. `charm_forge` is not sellable (it is a pity item). Gear sells for 25% of its buy price. The merchant sells the basics: `iron_sword` 100, `leather_vest` 100, `iron_ore` 12, `timber` 8, `healing_herb` 8.
+- **Data (`World/Shop`):** `sell = { [itemId] = gold }` and `buy = { [itemId] = gold }`. Proposal for sells: `iron_ore` 3, `spirit_shard` 12, `essence_fire` 10, `essence_frost` 10, `timber` 2, `healing_herb` 2, and gear `iron_sword` 25, `leather_vest` 25. `charm_forge` is not sellable (it is a pity item). `Shop.Sell` accepts only ids that have an explicit entry in `sell`; gear without one (`steel_blade`, `chain_mail`, `ember_katana`, `warden_plate`, charms, beads) cannot be sold. The merchant sells the basics: `iron_sword` 100, `leather_vest` 100, `iron_ore` 12, `timber` 8, `healing_herb` 8.
 - **Rule:** for every id that can be both bought and sold, `sell <= buy / 4`, checked by the spec, so buying and selling back always loses at least 75%.
-- **Gear:** only unequipped gear whose upgrade level is 0 can be sold, so forge investment is never sold by mistake.
-- **Atomic:** a sell checks the count, removes, then adds gold. A buy checks gold and room, spends, then adds. Either all of it happens or none. Gold is capped at 1e9 by `Progression`; a sell that would cross the cap is refused.
+- **Gear:** gear is stored as a count per id (`Items[id] = count`), upgrades per id (`Upgrades[id]`) and equipped per slot (`Equipped[slot] = id`). Only an id whose `Upgrades[id]` is 0 can be sold, so forge investment is never sold by mistake. While an id is equipped, one copy must stay: the sellable count is `count - 1` (so a player with 2 and 1 equipped sells 1; with 1 equipped sells 0).
+- **Room, not trust:** `Inventory.add` (src/server/Systems/Inventory/init.luau:79) clamps to `maxStack` and still returns true, dropping the rest. So every system computes `room = maxStack - Inventory.count(player, id)` before it adds: `Shop.Buy` refuses when `count > room`, and node and chest overflow becomes gold for the part above `room`, never a silent loss.
+- **Atomic:** a sell checks the count, removes, then adds gold. A buy checks gold and room, spends, then adds. All in one server step with no yield, so either all of it happens or none. Gold is capped at 1e9 by `Progression`; a sell that would cross the cap is refused.
 
 ### Treasure chests
 
@@ -707,7 +708,7 @@ Shared, code-free tables with specs: `src/shared/World/Nodes.luau`, `Shop.luau`,
 - **Once a day:** `Chests.Opened[chestId] = <day number>`, where day number = `os.time() // 86400` (UTC), from the server clock only. A chest opens when today's number differs from the saved one. On join, entries from earlier days are dropped, so the save holds at most one entry per tagged chest.
 - **Reward (`World/Chests`)**, per tier: a gold range plus a list of `{ item, chance, min, max }`. Proposal: Tier 1 gold 10-20, `iron_ore` 1-2; Tier 2 gold 30-50, `iron_ore` 2-3, `spirit_shard` 40%; Tier 3 gold 80-120, `spirit_shard` 1-2, an essence 50%, `steel_blade` or `chain_mail` 4%. It goes through `Progression.grant`, so the usual reward popup shows it. Items that do not fit turn into gold as above.
 - **Day total:** at most 24 tagged chests are active (the first 24 by `ChestId`; more gives one console warning). With about 15 Tier 1, 5 Tier 2 and 2 Tier 3, a whole day pays about 625 gold, which is about 20 minutes of fighting. Chests are a reason to walk the map, not a job.
-- **Order:** grant first, then write the claim, in one server step with no yield between them. If the grant fails, the claim is not written.
+- **Order:** `Progression.grant` (src/server/Systems/Progression/init.luau:121) only shows the reward popup and returns nothing; it does not add items. So `Chests` itself, in one server step with no yield: compute room per item, `Inventory.add` the items that fit, `Progression.addGold` the gold (plus overflow as gold), then write the claim. The same applies to `Gathering`. A player who is gone or has no loaded profile is refused before any of it.
 - **Sync:** `Chests.Sync { opened = { chestId } }` on join and after each open, so the client greys the chest.
 
 ### Waystones
@@ -722,7 +723,7 @@ Shared, code-free tables with specs: `src/shared/World/Nodes.luau`, `Shop.luau`,
 
 | Remote | Args | Server checks | Rate/s |
 |---|---|---|---|
-| `Shop.Sell` | `itemId: string, count: number` | string of at most 40 chars that is in `sell`; integer 1-99; within 14 studs of a `Merchant` part; alive; not in a dungeon run; the player owns `count` (gear: unequipped, upgrade 0); gold would not pass the cap | 5 |
+| `Shop.Sell` | `itemId: string, count: number` | string of at most 40 chars that is in `sell`; integer 1-99; within 14 studs of a `Merchant` part; alive; not in a dungeon run; the player owns `count` (gear: `Upgrades[id]` is 0 and one copy stays while equipped); gold would not pass the cap | 5 |
 | `Shop.Buy` | `itemId: string, count: number` | string of at most 40 chars that is in `buy`; integer 1-99; within 14 studs of a `Merchant`; alive; not in a dungeon run; enough gold; the result fits `maxStack` | 5 |
 | `Waystone.Travel` | `waystoneId: string` | string of at most 32 chars; found by this player; within 14 studs of any `Waystone` part and not the target; the not-allowed list above; fare; cooldown | 1 |
 
@@ -733,7 +734,7 @@ Server to client (the client sends nothing for these): `Shop.Open {}`, `Shop.Res
 - `Chests = { Opened = { [chestId: string] = dayNumber: number } }`.
 - `Waystones = { Found = { [waystoneId: string] = true } }`.
 - **Size:** ids are at most 32 characters. `Chests` holds today's claims only (at most 24 entries, under 1 KB). `Waystones` holds at most 32 entries (about 1 KB; extra ids are ignored with one warning). Both are far below the 4 MB limit of one DataStore key.
-- **Hook:** adding both keys to the `PlayerData` TEMPLATE is a two-line change in omivie's system. It goes through lead as a small PR that omivie reviews; nothing here edits `PlayerData` directly. Until it merges, a missing key is treated as empty and nothing is saved.
+- **Hook:** adding both keys to the `PlayerData` TEMPLATE is a two-line change in omivie's system. The two TEMPLATE keys go into the code PR as their own commit and are named in its body; this spec edits nothing in `PlayerData`. Until it merges, a missing key is treated as empty and nothing is saved.
 
 ### World tags
 
@@ -775,10 +776,10 @@ Every new source has a sink: node and chest materials go to the forge, the merch
 - **Travel to dodge combat or a dungeon:** refused while in combat, in a run or in a duel.
 - **Spam:** every remote has a `Net` rate limit.
 
-### Open forks for the user (nothing here is decided yet)
+### Forks: decided by jackon-jn, 2026-12-10
 
-1. **Shared or personal nodes.** Proposal: one node for everyone, each real hitter paid (cooperative, no stealing). Alternative: each player has their own copy that respawns for them only. Personal is friendlier alone, but needs per-player visibility and costs more to build.
-2. **Where fast travel starts.** Proposal: only while standing at a waystone. Alternative: from anywhere through the map, out of combat, with a higher fare (faster, but the world feels smaller).
-3. **Fare.** Proposal: a flat 10 gold. Alternatives: free, or priced by distance.
-4. **Chest reset.** Proposal: one shared UTC day boundary. Alternative: 24 hours after that player opened it (spreads out the rush, but harder to explain).
-5. **What timber and herbs are for** before bases exist. Proposal: merchant only for now, with recipes in the bases spec (#130).
+1. **Nodes:** shared, one node for everyone, each real hitter paid.
+2. **Fast travel:** only while standing at a waystone.
+3. **Fare:** a flat 10 gold.
+4. **Chest reset:** one shared UTC day boundary.
+5. **Timber and herbs:** merchant only until the bases spec (#130) gives them recipes.
