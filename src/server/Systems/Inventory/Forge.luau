@@ -12,6 +12,7 @@ local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Weather = require(ReplicatedStorage.Shared.Weather)
 
+local PlayerData = require(script.Parent.Parent.PlayerData)
 local Progression = require(script.Parent.Parent.Progression)
 
 -- shortcut: stands in for GateSurge.isForgeCold (#91); swap the require in when #91 merges.
@@ -375,7 +376,7 @@ function M.start(context: Context)
 		perSecond = 2,
 	}, bellows)
 
-	Players.PlayerRemoving:Connect(function(player)
+	PlayerData.onLeaving(function(player)
 		local a = attempts[player]
 		if a then
 			resolve(a, "Left")
