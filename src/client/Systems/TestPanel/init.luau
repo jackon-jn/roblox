@@ -104,7 +104,7 @@ function TestPanel.start()
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
 	-- Left edge, below the chat window: the top-right corner is under the Roblox player list.
-	-- Studio only (cosmetic gate; the server gate and a dev allowlist come with #68). Outside Studio there is no
+	-- Studio only (cosmetic gate; the server gate and a dev allowlist come in a follow-up issue). Outside Studio there is no
 	-- button and no T key, so a player never sees the panel.
 	if not RunService:IsStudio() then
 		return
