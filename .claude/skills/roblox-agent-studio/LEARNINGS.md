@@ -135,6 +135,62 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: skill
 - Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-09
 
+### L-017 · 2026-12-10 · The Rojo widget can be clicked without the user: it is a PluginGui, so pass plugin_gui_id to user_mouse_input
+- Trigger: connecting Rojo to a dev place needed the Connect click in the plugin widget (Windows, Studio with the built-in MCP, Rojo 7.7.1). The widget is not in the viewport, so a plain click does not reach it. An old error panel ("Couldn't connect...") sat over it with an Okay button.
+- Hypothesis: the widget is a PluginGui under PluginGuiService named "Rojo 7.7.1", and `user_mouse_input` reaches it only when given that gui's id.
+- Rule: in Edit mode read the AbsolutePosition of the widget's TextButton and TextBox with `execute_luau`, then click with `user_mouse_input` and `plugin_gui_id` `edit_user_RojoManagedPlugin.rbxm_Rojo 7.7.1`. Click Okay on an old error panel first. No Accept prompt appeared for a sync into a matching tree.
+- Evidence: live session 2026-12-10 (Windows, Rojo 7.7.1)
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-018 · 2026-12-10 · A second `rojo serve` fails on port 34872 (os error 10048); use another port, and stop your own serve when you release the Studio lock
+- Trigger: another session's serve held 34872, and a second serve failed with os error 10048. A session that released its Studio lock without stopping its own serve caused the same clash for the next session.
+- Hypothesis: one process per port; the plugin defaults to 34872.
+- Rule: never kill another session's process. Serve with `--port 34873` (or another free port), click the widget's Port TextBox (placeholder 34872), type the port with `user_keyboard_input` and the same `plugin_gui_id` as L-017, then Connect. When you release the Studio lock, stop your own serve first.
+- Evidence: live session 2026-12-10 (Windows, Rojo 7.7.1)
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-019 · 2026-12-10 · A client system can rewrite Lighting every frame in Play, so Lighting tuned in Edit mode does not show
+- Trigger: Lighting edits made in Edit mode did not appear in Play. A client Ambience system, driven by the Lighting attribute `AmbienceProfile` and a shared Palette module, rewrote Lighting every frame.
+- Hypothesis: any client system that owns Lighting overrides the place's saved values at runtime.
+- Rule: before tuning Lighting in the place, look for such an attribute or system (grep `Lighting` in `src/client`); change its profile or palette instead, and judge lighting from Play captures, not Edit captures.
+- Evidence: live session 2026-12-10
+- Scope: repo:roblox
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-020 · 2026-12-10 · screen_capture in Play: camera_position is ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
+- Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow.
+- Hypothesis: in Play the capture uses the player camera; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
+- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel.
+- Evidence: live session 2026-12-10 (Windows)
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
+- Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
+- Hypothesis: the screenshot includes area or scaling the input viewport does not (compare L-013, the Device Simulator offset).
+- Rule: convert screenshot coordinates by the ratio of viewport to screenshot size, or better read the target's AbsolutePosition and click that.
+- Evidence: live session 2026-12-10 (Windows)
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-022 · 2026-12-10 · The local studio-lock hook matches the text "rojo serve" anywhere in a shell command
+- Trigger: the PreToolUse hook `studio-lock.sh` blocked unrelated shell commands (grep, echo, a heredoc) that only contained the words "rojo serve".
+- Hypothesis: the hook greps the whole command string, not the program being run.
+- Rule: avoid that phrase in unrelated commands (write "the Rojo server", or put the text in a file with the Write tool).
+- Evidence: live session 2026-12-10
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-023 · 2026-12-10 · Counting instances at rest gives a false zero for assets that systems create on demand; grep the code too
+- Trigger: issue #81 said the place had zero sounds. The audit counted Sound instances in the DataModel at rest. The audio builder then found `src/client/Systems/Fx/Sfx.luau` and `SoundBank.luau` already playing combat sounds: Fx creates Sound instances only when a hit plays.
+- Hypothesis: runtime systems build sounds and effects when needed, so the idle DataModel does not hold them.
+- Rule: before reporting that an asset class (sounds, effects) is absent, also grep the code for `SoundId`, `AudioPlayer`, `Sound.new` and `Instance.new("Sound")` (same idea for particles and other effects), not only the DataModel.
+- Evidence: issue #81 and the audio builder's finding, 2026-12-10
+- Scope: repo:roblox
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts

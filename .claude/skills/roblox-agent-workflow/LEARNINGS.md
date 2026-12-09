@@ -30,6 +30,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-10-11
 
+### L-004 · 2026-12-10 · A builder's tests against a stub of another system hid integration bugs
+- Trigger: a system tested against a stub of another system passed all its checks, then broke against the real one.
+- Hypothesis: a stub encodes the builder's assumption about the other system, so it cannot catch a wrong assumption.
+- Rule: before review, run one Studio test against the real system once it is on main (rebase first if the stub was used).
+- Evidence: parallel builder sessions 2026-12-10
+- Scope: repo:roblox
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
