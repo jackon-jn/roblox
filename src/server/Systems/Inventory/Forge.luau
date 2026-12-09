@@ -13,6 +13,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Weather = require(ReplicatedStorage.Shared.Weather)
 
 local Progression = require(script.Parent.Parent.Progression)
+local Story = require(script.Parent.Parent.Story)
 
 -- shortcut: stands in for GateSurge.isForgeCold (#91); swap the require in when #91 merges.
 local GateSurge = {
@@ -153,6 +154,7 @@ local function resolve(a: Attempt, reason: string)
 		a.inv.Upgrades[a.itemId] = a.reach
 		data.Pity[a.itemId] = 0
 		history.Best = math.max(history.Best, a.reach)
+		Story.progress(a.player, "upgrade", nil)
 		if a.essence then
 			data.Elements[a.itemId] = Forge.essences[a.essence]
 		end

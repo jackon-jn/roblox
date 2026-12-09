@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Combat = require(script.Parent.Combat)
 local Deps = require(script.Deps)
 local LiveConfig = require(script.Parent.LiveConfig)
+local Story = require(script.Parent.Story)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Plan = require(ReplicatedStorage.Shared.Dungeon.Plan)
 
@@ -171,6 +172,7 @@ local function markCleared(run: Run)
 	if saved and run.floor > saved.BestFloor then
 		saved.BestFloor = run.floor
 	end
+	Story.progress(run.owner, "floor", tostring(run.floor))
 end
 
 local function spawnFloor(run: Run)

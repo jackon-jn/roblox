@@ -16,7 +16,6 @@ local Progression = require(script.Parent.Progression)
 
 local Story = {}
 
-local START_CHAPTER = "mortalis1"
 local REACH_INTERVAL = 0.5
 local DEFAULT_RADIUS = 12
 local RESEND_DELAY = 4 -- a client that connected after the first State still gets the objective
@@ -27,6 +26,16 @@ local OWN_EVENTS = { reach = true, level = true, enterDungeon = true }
 local function saved(player: Player)
 	local data = PlayerData.get(player)
 	return if data then data.Story else nil
+end
+
+-- The first chapter in the list the player has not finished ("" when all are done).
+local function nextChapterId(story): string
+	for _, chapter in Chapters.list do
+		if story.Done[chapter.id] == nil then
+			return chapter.id
+		end
+	end
+	return ""
 end
 
 local function current(player: Player): (Chapters.Chapter?, Chapters.Step?)
@@ -82,10 +91,11 @@ function advance(player: Player)
 	end
 	if story.Step > #chapter.steps then
 		story.Done[chapter.id] = os.time()
-		story.Chapter = ""
-		story.Step = 0
+		story.Chapter = nextChapterId(story)
+		story.Step = if story.Chapter == "" then 0 else 1
 		sendState(player)
 		Net.fire("Story.ChapterDone", player, { chapter = chapter.id, next = chapter.unlocks or {} })
+		checkConditions(player)
 	else
 		sendState(player, step.dialogue)
 		checkConditions(player)
@@ -166,10 +176,8 @@ local function onPlayer(player: Player)
 	local story = data.Story
 	local chapter = Chapters.byId[story.Chapter]
 	if chapter == nil or story.Step < 1 or story.Step > #chapter.steps then
-		story.Chapter, story.Step, story.Count = "", 0, 0
-		if story.Done[START_CHAPTER] == nil then
-			story.Chapter, story.Step = START_CHAPTER, 1
-		end
+		story.Chapter, story.Count = nextChapterId(story), 0
+		story.Step = if story.Chapter == "" then 0 else 1
 	end
 	player:GetAttributeChangedSignal("InDungeon"):Connect(function()
 		checkConditions(player)
