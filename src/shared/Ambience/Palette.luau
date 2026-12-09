@@ -38,7 +38,7 @@ end
 -- Fallen-kingdom dusk, start of the cycle: faded gold, hazy, a little desaturated, thin haze (no heavy global fog,
 -- the top player complaint in the 2026-12-10 look research). Atmosphere/grade/bloom from lead's tone sheet.
 local AFTERNOON: Values = {
-	clockTime = 16.5,
+	clockTime = 16.0, -- sun about 27 deg up at latitude 0; 16.5 would be 20 deg
 	brightness = 2.1,
 	exposure = -0.15,
 	ambient = rgb(96, 82, 66),
@@ -63,7 +63,7 @@ local AFTERNOON: Values = {
 
 -- End of the cycle: the sun sinks toward the horizon, the gold deepens, the haze stays thin.
 local DUSK: Values = {
-	clockTime = 17.5,
+	clockTime = 17.0, -- about 14 deg up
 	brightness = 1.5,
 	exposure = -0.15, -- was 0.35: with bloom 0.8 it clipped the sunlit plaster and the player to white at dusk (#135)
 	ambient = rgb(96, 70, 50),
