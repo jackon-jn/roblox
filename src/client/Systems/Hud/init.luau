@@ -102,6 +102,7 @@ local hint: TextLabel? = nil
 local chip: TextLabel? = nil -- "E → Steam Veil": takes the hint's place while a combo is primed
 local reticle: UIStroke? = nil -- touch only
 local hintWanted = false
+local noticeUp = false -- a notice is showing: the hint steps aside so the two never overlap
 local casts = 0 -- touch: counts toward TOUCH_HINT_CASTS
 local taught: { [string]: boolean } = {} -- input kinds (Hold, Recast) already explained this session
 local shown: { [TextLabel]: boolean } = {}
@@ -273,7 +274,7 @@ local function refreshPrimed()
 	end
 	if chip and hint then
 		show(chip, #names > 0)
-		show(hint, hintWanted and #names == 0)
+		show(hint, hintWanted and #names == 0 and not noticeUp)
 	end
 end
 
@@ -1042,9 +1043,13 @@ function Hud.start()
 		local id = noticeId
 		notice.Text = text
 		show(notice, true)
+		noticeUp = true
+		refreshPrimed()
 		task.delay(seconds or NOTICE_SECONDS, function()
 			if id == noticeId then
 				show(notice, false)
+				noticeUp = false
+				refreshPrimed()
 			end
 		end)
 	end
