@@ -474,6 +474,10 @@ local function growBall(
 			extra(SPARKS, CFrame.new(here), YELLOW, 0.6, 6 + 4 * step)
 			if step == 3 then
 				-- full: white flash, a shockwave off the ball and a heavier roar
+				if mine then
+					Feel.speedLines(0.35, 0.6, YELLOW)
+					Feel.zoomKick(4, 0.3)
+				end
 				Sfx.play("fire_whoosh", here)
 				Pool.flash(here, ORANGE, 18)
 				Shapes.play("ring", {
@@ -624,6 +628,10 @@ signatures["Fire.EmberBolt"] = {
 		})
 		if power > 0.9 then
 			rumble(fx.origin, 0.4, 20) -- the throw of a full one kicks back
+			if Space.nearMe(fx.origin, 6) then
+				Feel.zoomKick(6, 0.3)
+				Feel.shakeAlong(-direction, 0.6)
+			end
 		end
 		return nil -- the generic bolt flies, dressed by `bolt` below
 	end,
@@ -676,6 +684,8 @@ signatures["Fire.EmberBolt"] = {
 		end
 		if Space.nearMe(at, 30) then
 			Feel.impactFrame()
+			Feel.tilt(5, 0.4)
+			Feel.vignette(ORANGE, 0.5, 0.4)
 		end
 		rumble(at, 0.9, 40)
 		return true
@@ -763,6 +773,10 @@ signatures["Fire.FlameSweep"] = {
 			end)
 		end
 		extra(SPARKS, CFrame.new(fx.origin), YELLOW, 1.2, 16)
+		if caster == Players.LocalPlayer.Character then
+			Feel.tilt(8, 0.35) -- the spin rolls the view with it
+			Feel.zoomKick(5, 0.25)
+		end
 		local floor = Space.floor(fx.origin)
 		if floor then
 			Debris.mark(floor, T.scorch, range * 1.6, 3, nil, 0.25)
@@ -990,6 +1004,9 @@ signatures["Fire.BlazingStep"] = {
 			end
 		end
 		rumble(at, 0.35, 35)
+		if Space.nearMe(at, 20) then
+			Feel.shakeAlong(UP, 0.35)
+		end
 		return true
 	end,
 	Hit = fireHit,
@@ -1042,6 +1059,11 @@ signatures["Fire.InfernoPillar"] = {
 			Feel.impactFrame()
 		end
 		rumble(at, 1.4, 45)
+		if Space.nearMe(at, 45) then
+			Feel.zoomKick(9, 0.5)
+			Feel.tilt(-6, 0.5)
+			Feel.vignette(ORANGE, 0.7, 0.5)
+		end
 		Sfx.play("fire_explosion_big", at)
 		Sfx.play("bass_boom", at)
 		Sfx.play("shockwave", at)
