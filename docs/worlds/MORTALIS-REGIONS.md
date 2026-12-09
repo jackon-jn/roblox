@@ -112,6 +112,8 @@ The 32-stud skin asked for and the 5M target cannot both hold: 4-stud voxels nee
 
 ## Biome boxes (they tile the whole square; corners join a neighbour)
 
+A Part is at most 2048 studs on a side, so `R.makeBiomes` builds each 3072-long box as two halves (`Desert1`, `Desert2`, ...) with the same `Biome` attribute.
+
 | Biome | Centre (x, z) | Size (x, z) | Covers |
 |---|---|---|---|
 | Heartland | (0, 0) | 2048 x 2048 | the original map |
