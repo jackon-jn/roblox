@@ -5,6 +5,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local Items = require(ReplicatedStorage.Shared.Items.Items)
@@ -127,8 +128,36 @@ function Dungeon.start()
 		Net.fireServer("Dungeon.Leave")
 	end)
 
-	Net.onClient("Dungeon.State", function(state: any)
+	-- one line that says why the run is over, centred under the banners; gone after a few seconds
+	local overGui = Theme.screen("DungeonOver", 5)
+	local over = Theme.panel(overGui, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.3),
+		Size = UDim2.fromOffset(300, 44),
+		Visible = false,
+	})
+	Theme.pad(over, 8)
+	local overText = Theme.label(over, "", { Size = UDim2.fromScale(1, 1), TextSize = Theme.size.body })
+	Theme.fitText(overText, Theme.size.body)
+	local overId = 0
+	local function showOver(text: string)
+		overId += 1
+		local id = overId
+		overText.Text = text
+		over.Visible = true
+		task.delay(5, function()
+			if id == overId then
+				over.Visible = false
+			end
+		end)
+	end
+
+	local function show(state: any)
+		local wasRun, wasCleared = inRun, cleared
 		inRun = type(state) == "table"
+		if wasRun and not inRun then
+			showOver(if wasCleared then "Run over: bag banked." else "You were defeated. The run's bag is lost.")
+		end
 		for _, prompt in prompts do
 			prompt.Enabled = not inRun
 		end
@@ -145,6 +174,15 @@ function Dungeon.start()
 		buttons.Visible = state.cleared == true
 		if state.cleared ~= true then
 			bag.Text ..= "\nDefeat every enemy."
+		end
+	end
+
+	Net.onClient("Dungeon.State", show)
+	-- Safety net: a new character means the player is back in the overworld, so the run HUD goes even if the server's
+	-- "run over" message never arrived.
+	Players.LocalPlayer.CharacterAdded:Connect(function()
+		if inRun then
+			show(nil)
 		end
 	end)
 
