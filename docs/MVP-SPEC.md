@@ -238,12 +238,15 @@ Design and build order: `docs/LONG-TERM.md`. Numbers are starting proposals.
 | server + client | `Story` | new | personal story chapters: steps, dialogue, the objective line, the "what next" card |
 | server + client | `Bestiary` | new | per-enemy journal: kills, milestones, small rewards |
 | server + client | `Clans` | new | phase 1: create, invite, roles, banner, the weekly clan bar |
-| client | `Hud` | new | readability pass (equipped slots, bar weight, input-aware hints, fade out of combat) |
+| client | `Hud` | #75 | readability pass (equipped slots, bar weight, input-aware hints, fade out of combat). `Hud`, `Theme` and `PlayerData` are omivie's: a PR omivie may review. While jackon-jn works alone, the owner waived waiting for that review (2026-12-10). |
 | shared | `Story/Chapters`, `Bestiary/Entries`, `Clans/Config`, `Variety/Modifiers`, `Variety/Weekly`, `Variety/Week` | same | code-free tables with specs; `Variety/Week` is one pure function |
 
 ### Server functions between systems
 
-- `Progression.onXp(callback: (player, amount: number, source: string) -> ())`: fires after `addXp` with the amount actually given. `Clans` subscribes. The Clans PR adds it to `Progression`.
+- `Progression.onXp(callback: (player, amount: number, source: string) -> ())`:
+  - Fires on every `addXp` with the whole amount earned, at any level, including `MAX_LEVEL`, where `addXp` stores nothing.
+  - `Clans` subscribes. It ignores sources that start with `clan:`, so tier rewards never count toward the next tier.
+  - The Clans PR adds it to `Progression`.
 - Each system's PR adds its own saved key to the `PlayerData` template. Add one line each; the PR that merges second rebases.
 - `Story.progress(player, event: string, key: string?)`: other systems report a player's action (`"equip"`, `"upgrade"`, `"questDone"`, `"floor"`). Callers add it after `Story` merges. Until then, chapter steps use only the events `Story` sees by itself: `talk`, `reach`, `kill`, `level`, `enterDungeon`. `Story` requires `Enemies` and `Progression` only; it never requires `Inventory`, `Quests`, `Dungeon` or `Clans`, so the callers can require it without a cycle.
 - `Bestiary` and `Story` count kills through `Enemies.onKilled`. A player counts when their credit is above 0. An enemy's `Variant` attribute, once #68 adds it, is recorded too.
@@ -253,7 +256,10 @@ Design and build order: `docs/LONG-TERM.md`. Numbers are starting proposals.
 
 - `Story = { Chapter = "", Step = 0, Count = 0, Done = { [chapterId] = os.time() } }`
 - `Bestiary = { Kills = { [kind] = n }, Milestone = { [kind] = highest reached index }, Variants = { [kind .. "/" .. variant] = true } }`
-- `Clans = { ClanId = "", Claimed = { Week = 0, Tier = 0 } }`. A cache only: the clan's record is the truth. On join the server loads the record and clears `ClanId` if the player is no longer a member. `Claimed` is per player and per week, so switching clans mid-week cannot claim a tier twice.
+- `Clans = { ClanId = "", Week = 0, Points = 0, Claimed = { Week = 0, Tier = 0 } }`.
+  - `ClanId` is a display cache. The truth is the `member_<userId>` key below.
+  - `Week` and `Points` are the player's own weekly cap. They follow the player across clans, so leaving and joining another clan does not reset it.
+  - `Claimed` is per player and per week, so switching clans mid-week cannot claim a tier twice.
 
 Clan records live outside PlayerData, in DataStore `Clans` (`Clans_Dev_<PlaceId>` in Studio and dev places, the same rule as PlayerData):
 - `clan_<clanId>`, with fields:
@@ -263,21 +269,37 @@ Clan records live outside PlayerData, in DataStore `Clans` (`Clans_Dev_<PlaceId>
   - `Members = { [userId string] = "Leader" | "Officer" | "Member" }`
   - `Week`, `WeekPoints = { [userId string] = points }`, `Reached` (highest tier this week), `LastWeek`
   - `Created`
-- `name_<lowercase name>` → clanId. It is claimed with `UpdateAsync` only when empty, so two servers cannot create the same name.
+- `name_<name>` → clanId. The name is trimmed, runs of spaces become one, and it is lowercased. Claimed with `UpdateAsync` only when empty, so two servers cannot create the same name.
+- `member_<userId>` → clanId:
+  - Claimed with `UpdateAsync` only when empty, before any create or join.
+  - Released on leave, kick or disband.
+  - A key is released only if it still holds this clanId.
+  - On join the server reads this key, not the profile cache, and loads that clan. So a player is in at most one clan even across servers and crashes.
 
-Writes use `UpdateAsync` only, wrapped in `pcall`, with retry and backoff. Points are buffered on the server and flushed per clan every 60 s, on the player's leave and in `BindToClose`. A failed flush keeps the buffer. A change to membership, roles or banner publishes `{ clanId }` on MessagingService topic `Clans`, so other servers with members online reload the record.
+Writes:
+- **Updates:** `UpdateAsync` only, wrapped in `pcall`, with retry and backoff. Every rule (role, member cap, membership, tier) is re-checked inside the clan record's transform, against the stored record, never against a server's copy. A write that would change nothing is skipped.
+- **Create order:** member key, then name, then record, then gold. Any failure undoes the earlier steps.
+- **Points:**
+  - Points are buffered on the server, per clan and tagged with their week.
+  - The buffer is flushed every 60 s, on the player's leave and in `BindToClose`.
+  - A failed flush keeps the buffer, and points from a past week are dropped.
+- **Cross-server messages:**
+  - Membership, role, banner and `Reached` changes publish `{ clanId }` on MessagingService topic `Clans` (`Clans_Dev_<PlaceId>` in Studio and dev places), only after `UpdateAsync` has returned. Servers with members online reload the record.
+  - Messages can be lost: every server also reloads the records of its online clans each minute.
+- **Write cooldown:** each player has one 10 s cooldown across all clan writes (`os.clock` in the handlers; `RateLimiter` cannot go below 1 per second). Each clan has one pending invite per target.
 
 ### Story rules
 
 - One chapter per world, as data in `Story/Chapters`:
   - `{ id, world, name, steps, unlocks? }`
-  - each step: `{ id, text, event, key?, count, dialogue = { { speaker, line } }?, reward = { xp, gold, items }? }`
+  - each step: `{ id, text, event, key?, count, dialogue = { { speaker, line } }?, reward = { xp, gold }? }`. Step rewards are XP and gold only: `Progression.grant` only shows items, and giving items would make Story require Inventory, which reports `"equip"` to Story (a cycle).
 - The server advances a step only when its own check passes:
   - `talk`: a `StoryNpc` ProximityPrompt whose `StoryId` equals `key`, triggered by this player on the server
   - `reach`: the root part within the `Radius` attribute (default 12) of the `StoryPoint` whose `StoryId` equals `key`, checked every 0.5 s and only for players on a reach step
   - `kill`: credit above 0 on an enemy of kind `key`
   - `level`: `Progression.level` at least `count`
-  - `enterDungeon`: the player's `InDungeon` attribute turns true
+  - `enterDungeon`: the player's `InDungeon` attribute is true (the Dungeon PR sets it)
+- A step's condition is checked when it becomes the current step (and on join), then on each change. So a player who is already level 5 passes a "level 2" step at once.
 - Rewards go through `Progression.grant`, once per step, saved before they are given.
 - Chapter 1 (Mortalis) is a placeholder plot. It covers: the captain at the plaza, the wild gate, 3 bandits, level 2, back to the captain, the cave mouth, entering the dungeon. It ends with "to be continued" and the what-next card. Its last step becomes the boss dungeon when that exists.
 
@@ -291,7 +313,7 @@ Limits come from `Clans/Config`:
 - banner palette and emblem list
 
 The rules:
-- **Create:** the name is 3-20 letters, digits or spaces and the tag 2-4 characters A-Z or 0-9. Both are filtered with `TextService:FilterStringAsync`; if the filtered text differs from what was sent, it is rejected. The gold is taken only after the name claim succeeds, and the claim is released if taking the gold fails.
+- **Create:** the name is 3-20 letters, digits or spaces and the tag 2-4 characters A-Z or 0-9. Both are filtered with `TextService:FilterStringAsync(text, userId, Enum.TextFilterContext.PublicChat)` then `GetNonChatStringForBroadcastAsync()`, inside `pcall`. The name is rejected if the call errors or the filtered text differs from what was sent. The create order and the undo are in "Writes" above.
 - **Invite:**
   - phase 1 works within the same server only
   - Officer or Leader sends it; the target is not in a clan and the clan is below the cap
@@ -302,13 +324,12 @@ The rules:
   - The Leader kicks anyone.
   - A Leader with other members must transfer before leaving. A Leader alone disbands, which frees the name.
 - **Points:**
-  - Every XP a member earns (`Progression.onXp`) adds the same number of points, up to the weekly cap.
-  - When `Variety/Week` changes, the `UpdateAsync` transform first copies the old week to `LastWeek = { Week, Reached, Contributors = { userId string } }`, then resets `WeekPoints` and `Reached`.
+  - Every XP a member earns (`Progression.onXp`) adds the same number of points, up to the player's own weekly cap (`Clans.Points` in their profile).
+  - When `Variety/Week` changes, the `UpdateAsync` transform first copies the old week to `LastWeek = { Week, Reached, WeekPoints }`, then resets `WeekPoints` and `Reached`.
 - **Weekly bar:**
-  - A tier is reached when the week's total reaches the tier goal times the active members (members with points this week).
-  - The flush that raises the record's `Reached` publishes `{ clanId }`, so every server grants the tier to its online contributors through `Progression.grant`.
-  - A contributor who was offline collects on their next join, from the current week or from `LastWeek`, oldest first.
-  - `Claimed` stops any repeat.
+  - A tier is reached when the week's total reaches the tier goal times the active members. Every userId in `WeekPoints` counts as active, including members who have left.
+  - To collect, a player needs at least 300 points (the tier-1 goal) in that clan's `WeekPoints` for that week.
+  - One collect routine checks last week first, then this week, against `Claimed`, and grants through `Progression.grant` with source `clan:tier`. It runs on join, on every `Clans` message and after each successful flush.
 - Player attributes (read-only for clients): `ClanId`, `ClanTag`.
 
 ### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
@@ -317,13 +338,13 @@ The rules:
 |---|---|---|---|
 | `Clans.Create` | `name: string, tag: string` | not in a clan; level and gold from config; name and tag rules and filter; the name claim | 1 |
 | `Clans.Invite` | `userId: number` | the sender is Officer or Leader; the target is in this server and not in a clan; the clan is below the cap | 1 |
-| `Clans.Respond` | `clanId: string, accept: boolean` | a pending invite from that clan to this player; still below the cap | 1 |
+| `Clans.Respond` | `clanId: string, accept: boolean` | a pending invite from that clan to this player; the member key is empty (claimed before the record write); still below the cap inside the transform | 1 |
 | `Clans.Leave` | (none) | in a clan; the Leader-transfer rule | 1 |
 | `Clans.Kick` | `userId: number` | the role rule; the target is in the same clan | 1 |
 | `Clans.SetRole` | `userId: number, role: string` | the sender is Leader; `"Officer"`, `"Member"` or `"Leader"` (transfer); the target is in the same clan | 1 |
 | `Clans.SetBanner` | `primary: number, secondary: number, emblem: number` | the sender is Leader; whole numbers inside the config lists | 1 |
 
-Rates are at least 1: `RateLimiter` holds at most `perSecond` tokens, so a rate below 1 would refuse every call.
+Rates are at least 1: `RateLimiter` holds at most `perSecond` tokens, so a rate below 1 would refuse every call. Every clan remote that writes also has the 10 s per-player cooldown from "Writes".
 
 `Story` and `Bestiary` have no client-to-server remotes. Prompts are handled on the server, and dialogue paging happens on the client only.
 
@@ -387,5 +408,9 @@ The map builder places the chapter 1 tags in `Test`. To test in a dev place, pla
   - Points come only from server XP.
   - Each member has a weekly cap, and goals scale per active member, so a big clan or an alt army gains no edge.
   - Tier rewards are claimed once per player per week.
-- **Clans, data:** names are claimed atomically, gold is taken after the claim, and a failed write keeps the buffered points.
+- **Clans, data:**
+  - Names and member keys are claimed atomically, so a player is never in two clans and two clans never share a name.
+  - Gold is taken last and every failed step is undone.
+  - A failed write keeps the buffered points.
+  - The weekly cap lives in the player's own profile, so switching clans does not reset it, and joining late cannot collect tiers without 300 points of one's own.
 - **Clans, invites:** an invite expires after 60 s and needs both people in the same server, so there is no invite spam from outside.
