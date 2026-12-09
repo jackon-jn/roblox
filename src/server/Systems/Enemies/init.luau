@@ -147,6 +147,13 @@ local function spawnEnemy(kind: Kind, at: CFrame, opts: SpawnOptions?): Model?
 		level = level,
 	}
 	table.insert(enemies, enemy)
+	-- Destroying a model without killing it (quest abandoned, dungeon run over) must free its slot too.
+	model.Destroying:Once(function()
+		local index = table.find(enemies, enemy)
+		if index then
+			table.remove(enemies, index)
+		end
+	end)
 	humanoid.Died:Once(function()
 		local credit = creditFor(model)
 		for _, callback in killedCallbacks do
