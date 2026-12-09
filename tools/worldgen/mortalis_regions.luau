@@ -394,7 +394,7 @@ function R.region(x, z)
 end
 
 -- ---------------------------------------------------------------- the height
-function R.height(x, z)
+local function rawHeight(x, z)
 	local e = math.max(math.abs(x), math.abs(z))
 	local g = T.height(x, z)
 	if e <= 760 then
@@ -595,6 +595,23 @@ function R.height(x, z)
 	local cd = dist(x, z, R.CAMP) -- first Scrapper camp (progression's), flat pad at road level
 	if cd < 70 then
 		h += (36 - h) * (1 - smooth(30, 70, cd))
+	end
+	return h
+end
+
+-- the old square edge hill climbs 12 studs per 8 at the heartland edge (N side): outside the edge the ground may
+-- rise at most 5 per 8 from the edge height, so a walker meets no step above 8 at the seam
+local SEAM_RISE, SEAM_REACH = 5 / 8, 60
+function R.height(x, z)
+	local h = rawHeight(x, z)
+	local e = math.max(math.abs(x), math.abs(z))
+	if e > 768 and e < 768 + SEAM_REACH + 120 then
+		local edge = T.height(math.clamp(x, -768, 768), math.clamp(z, -768, 768))
+		local cap = edge + SEAM_RISE * (e - 768)
+		if h > cap then
+			-- release the cap over 120 studs past its reach so it does not leave a new cliff
+			h = cap + (h - cap) * smooth(768 + SEAM_REACH, 768 + SEAM_REACH + 120, e)
+		end
 	end
 	return h
 end
