@@ -137,7 +137,7 @@ def rotated(a, m, c, s, ang, rnd, taper=None):
     b = a.bm(m)
     vs = bmesh.ops.create_cube(b, size=1.0)["verts"]
     for v in vs:
-        v.co.z *= 1.1 if v.co.x > 0 else 0.88
+        v.co.z *= 1.2 if v.co.x > 0 else 0.8  # ring radii 18 / 11.5 around mid 14.75: neighbours meet without wedge gaps
     bmesh.ops.scale(b, vec=s, verts=vs)
     bmesh.ops.rotate(b, cent=(0, 0, 0), matrix=mathutils.Matrix.Rotation(-ang, 3, "Y"), verts=vs)
     bmesh.ops.translate(b, vec=c, verts=vs)
@@ -159,9 +159,9 @@ def gate():
         am = ang + da / 2
         ang += da
         wid = R_out - R_in + rnd.uniform(-0.6, 0.5)
-        arc = da * mid * 0.95
+        arc = da * mid * 0.985
         d = depth + rnd.uniform(-0.6, 0.7)
-        m = ("Stone", "StoneWorn", "StoneDark", "Stone", "Moss")[(i * 3 + i // 4) % 5] if i % 7 else "StoneDark"
+        m = ("Stone", "StoneWorn", "StoneDark", "Stone", "StoneWorn")[(i * 3 + i // 4) % 5] if i % 7 else "StoneDark"
         radial = mid + (rnd.uniform(-0.3, 0.3) if i not in broken else (0.9 if i == 4 else -1.0))
         if i in broken:  # cracked and chipped: shorter, offset block
             wid *= 0.72
@@ -197,6 +197,14 @@ def gate():
     for sgn in (-1, 1):
         for i, (yy, top) in enumerate(((7.2, 3.1), (6.0, 3.5), (4.8, 3.9))):
             a.box("StoneWorn" if i % 2 else "Stone", (rnd.uniform(-0.3, 0.3), sgn * yy, top / 2 + 0.6), (10 - i, 1.15, top - 1.2 + 0.0))
+    # moss only in crevices: small flat pads on the lowest dais tier and at the foot of the flanking plinths
+    mr = random.Random(11)
+    for _ in range(7):
+        t = mr.uniform(0, math.tau)
+        a.box("Moss", (25.5 * math.cos(t), 25.5 * math.sin(t), 0.92), (mr.uniform(2.5, 4.5), mr.uniform(2.0, 3.5), 0.18), rz=t)
+    for sgn in (-1, 1):
+        for sx in (-1, 1):
+            a.box("Moss", (sx * 14.5 + mr.uniform(-1, 1), sgn * 3.2, 4.0), (mr.uniform(2.0, 3.0), 1.4, 0.25))
     # the rift surface: a separate mesh so the game can animate / recolour it
     b = a.bm("Rift")
     cone = bmesh.ops.create_cone(b, cap_ends=True, segments=36, radius1=R_in - 0.4, radius2=R_in - 0.4, depth=0.3)
