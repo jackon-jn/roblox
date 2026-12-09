@@ -108,7 +108,6 @@ function ShopClient.start()
 			card.Visible = Shop.sellable(snapshot.items[id] or 0, snapshot.upgrades[id] or 0, equipped[id] == true) > 0
 		end
 	end)
-	Net.fireServer("Inventory.Request") -- the join snapshot may have been sent before this listener existed
 
 	close.Activated:Connect(function()
 		window.Visible = false
@@ -116,6 +115,7 @@ function ShopClient.start()
 	Net.onClient("Shop.Open", function()
 		window.Visible = true
 		status.Text = ""
+		Net.fireServer("Inventory.Request") -- the join snapshot may have come before this listener; Sync fills the Sell rows
 	end)
 	Net.onClient("Shop.Result", function(result: any)
 		if type(result) == "table" then
