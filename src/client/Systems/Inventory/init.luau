@@ -115,7 +115,9 @@ local function refreshDetail()
 	end
 	detailInfo.Text = `Lv {item.level} {item.slot}: {statText(item.id)}`
 	local equipped = snapshot.equipped[item.slot] == item.id
-	primary.Text = if equipped then "Unequip" else "Equip"
+	local tooLow = not equipped and (Players.LocalPlayer:GetAttribute("Level") or 1) < item.level
+	primary.Text = if equipped then "Unequip" elseif tooLow then `Needs Lv {item.level}` else "Equip"
+	primary.BackgroundTransparency = if tooLow then 0.6 else 0 -- the server still decides; this only says why it would refuse
 	forge.Text = upgradeText(item, level)
 end
 
@@ -143,7 +145,7 @@ local function refreshGrid()
 		local cell = Theme.button(grid, "", { LayoutOrder = order })
 		local equipped = item.slot ~= "Material" and snapshot.equipped[item.slot] == item.id
 		Theme.stroke(cell, Theme.color.stroke, Theme.line.thin)
-		mark(cell, selected == item.id or equipped)
+		mark(cell, selected == item.id) -- the border is the selection; an equipped item has a gold name
 		local name = Theme.label(cell, item.name, {
 			Position = UDim2.fromOffset(3, 3),
 			Size = UDim2.new(1, -6, 1, -16),
