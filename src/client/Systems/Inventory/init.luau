@@ -4,6 +4,7 @@
 -- B key. The client only shows the server's snapshot (Inventory.Sync) and sends item ids; the server decides every
 -- result (level, combat, forge distance, gold and materials).
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -79,7 +80,32 @@ local function upgradeText(item: Items.Item, level: number): string
 		return "Max"
 	end
 	local chance = math.floor(Forge.chance(target, 0, false, ForgePanel.weather) * 100)
-	return `Forge +{target} ({chance}%, {item.upgrade.gold * target}g{weatherCost(item, target)})`
+	local costs = { `{item.upgrade.gold * target}g` }
+	local ids = {}
+	for id in item.upgrade.materials do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	for _, id in ids do
+		table.insert(costs, `{item.upgrade.materials[id] * target} {itemName(id)}`)
+	end
+	-- two lines so the cost stays readable in the phone-width button
+	return `Forge +{target} ({chance}%)\n{table.concat(costs, " · ")}{weatherCost(item, target)}`
+end
+
+-- True when a part tagged Forge is within the server's range of the player (the server checks again).
+local function nearForge(): boolean
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return false
+	end
+	for _, part in CollectionService:GetTagged("Forge") do
+		if part:IsA("PVInstance") and (part:GetPivot().Position - root.Position).Magnitude <= Forge.RANGE then
+			return true
+		end
+	end
+	return false
 end
 
 -- A raised button with a border that turns gold when `on`.
@@ -362,6 +388,10 @@ local function buildRight(right: Frame)
 	forge.Activated:Connect(function()
 		local item = if selected then Items.byId[selected] else nil
 		if item == nil or item.slot == "Material" then
+			return
+		end
+		if not nearForge() then
+			detailInfo.Text = "Stand at a forge to forge"
 			return
 		end
 		panel.Visible = false
