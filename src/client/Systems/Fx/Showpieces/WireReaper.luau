@@ -256,7 +256,7 @@ Choreo.register("WireReaper", function(context)
 	local W2 = far.Position + stand
 	context.shot({
 		{ t = 0, eye = C - f * 9 + right * 3 + UP * 3, focus = C + UP, fov = 70 },
-		{ t = 0.22, eye = C + f * 5.5 + right * 5 + UP * 1.2, focus = C - f * 2 + UP * 2.5, fov = 64 },
+		{ t = 0.22, eye = C + f * 8 + right * 7 + UP * 2, focus = C - f * 1.5 + UP * 3, fov = 66 },
 		{ t = R.kick, eye = W1 + f * 0.4 + right * 2.4 + UP * 5.5, focus = Tg + UP, fov = 58 },
 		{ t = R.spinFrom, eye = Tg - f * 7 + right * 6 + UP * 3, focus = Tg, fov = 66 },
 		{ t = R.spinTo, eye = Tg + f * 2 + right * 7.5 + UP * 2.5, focus = Tg, fov = 68 },

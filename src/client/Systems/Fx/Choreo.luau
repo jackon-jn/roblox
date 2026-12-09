@@ -71,6 +71,10 @@ local function driveOwn(model: Model, path: Path.Path, t0: number, seconds: numb
 	end)
 end
 
+local blockParams = RaycastParams.new()
+blockParams.FilterType = Enum.RaycastFilterType.Exclude
+blockParams.RespectCanCollide = true
+
 -- The caster's camera follows `keys` (eye and focus, Catmull-Rom between keys) and hands the view back.
 local BLEND_IN, BLEND_OUT = 0.15, 0.3
 local function playShot(keys: { ShotKey }, t0: number, seconds: number)
@@ -116,6 +120,12 @@ local function playShot(keys: { ShotKey }, t0: number, seconds: number)
 		weight = weight * weight * (3 - 2 * weight)
 		local eye = Path.sample(eyes, age).Position
 		local focus = Path.sample(focuses, age).Position
+		-- never inside the world: a wall between the subject and the eye pulls the eye in front of it
+		blockParams.FilterDescendantsInstances = { character :: Instance, camera }
+		local blocked = workspace:Raycast(focus, eye - focus, blockParams)
+		if blocked then
+			eye = blocked.Position + blocked.Normal * 0.8
+		end
 		local shot = CFrame.lookAt(eye, focus)
 		camera.CFrame = (home + body):Lerp(shot, weight)
 		camera.FieldOfView = fov + (fovAt(age) - fov) * weight
