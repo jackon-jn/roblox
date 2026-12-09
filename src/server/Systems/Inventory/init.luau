@@ -14,42 +14,21 @@ local Roll = require(ReplicatedStorage.Shared.Items.Roll)
 local Combat = require(script.Parent.Combat)
 local Enemies = require(script.Parent.Enemies)
 local PlayerData = require(script.Parent.PlayerData)
+local Progression = require(script.Parent.Progression)
 
 local FORGE_RANGE = 12
 local SLOTS = { Weapon = true, Armor = true, Relic = true }
 
 type Saved = { Items: { [string]: number }, Equipped: { [string]: string }, Upgrades: { [string]: number } }
 
--- stub: until the progression PRs merge (Progression.level, Progression.spendGold). Reads and writes the `Level` and
--- `Gold` player attributes the contract promises, so the upgrade path can be tested.
-local Progression = {
-	level = function(player: Player): number
-		return (player:GetAttribute("Level") :: number?) or 1
-	end,
-	spendGold = function(player: Player, amount: number, _reason: string): boolean
-		local gold = (player:GetAttribute("Gold") :: number?) or 0
-		if amount < 0 or gold < amount then
-			return false
-		end
-		player:SetAttribute("Gold", gold - amount)
-		return true
-	end,
-}
-
 local Inventory = {}
 
 local equipCallbacks: { (Player) -> () } = {}
 
--- The player's saved table, or nil until their data has loaded. Adds the key if the template has not got it yet.
+-- The player's saved table, or nil until their data has loaded.
 local function saved(player: Player): Saved?
 	local data: any = PlayerData.get(player)
-	if data == nil then
-		return nil
-	end
-	if data.Inventory == nil then
-		data.Inventory = { Items = {}, Equipped = { Weapon = "", Armor = "", Relic = "" }, Upgrades = {} }
-	end
-	return data.Inventory
+	return if data then data.Inventory else nil
 end
 
 -- Sends the snapshot. `equipAffected` also tells the onEquipChanged listeners (the gear's stats changed).
@@ -292,11 +271,7 @@ function Inventory.start()
 		perSecond = 2,
 	}, upgrade)
 
-	-- stub: until Enemies.onKilled merges (#56 part 2), kills give no drops.
-	local onKilledHook = (Enemies :: any).onKilled
-	if type(onKilledHook) == "function" then
-		onKilledHook(onKilled)
-	end
+	Enemies.onKilled(onKilled)
 
 	local function sendWhenLoaded(player: Player)
 		if PlayerData.whenLoaded(player) then
