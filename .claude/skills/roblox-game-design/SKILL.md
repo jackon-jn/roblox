@@ -17,11 +17,12 @@ sources:
 
 ## When to Load
 
-Load for the structural craft of a Roblox experience: core loop and meta-game architecture, tutorial/FTUE structure, level design, economy design, retention-phase planning, juice/game feel, Bartle balance, grind avoidance, Today's Picks or Moments readiness. Route elsewhere: metrics/discovery → `roblox-growth-design`; persuasion/pricing → `roblox-player-psychology`; VFX → `roblox-animation-vfx`; economy telemetry → `roblox-analytics`.
+Load for the structural craft of a Roblox experience: core loop and meta-game architecture, tutorial/FTUE structure, level design, economy design, retention-phase planning, juice/game feel, Bartle balance, grind avoidance, Today's Picks or Moments readiness. Route elsewhere: metrics/discovery/LiveOps → `roblox-best-practices/references/growth-apis.md` and `roblox-best-practices/references/live-ops.md`; pricing and purchase rules → `roblox-monetization`; VFX → `roblox-animation-vfx`; economy telemetry → `roblox-best-practices/references/growth-apis.md`.
 
 
 ## Quick Reference
 
+- **Target age band first**: ask the owner, or state the assumed band, before recommending revenue or content levers. Age- and region-gated levers (PolicyService fields, rewarded ads for 13+ only, the 18+ DevEx rate) are only recommendations once the band is known; do not build revenue around the 18+ rate for a teen audience (see `roblox-monetization`).
 - **Core loop first**: three layers must each work: core loop (moment-to-moment), meta-game (hour-to-hour), long-term progression (day-to-day). If the raw actions aren't fun, nothing above them survives.
 - **Retention phases**: D0–7 understandability/novelty/stability → D7–30 progression/mastery/return triggers → D30–90 social comparison/LiveOps → D90+ community.
 - **Teach invisibly**: teach through experience, never popups; environmental teaching, dynamic UI, kinesthetic learning, show don't tell, inverted pyramid of complexity.

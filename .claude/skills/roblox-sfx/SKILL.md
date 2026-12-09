@@ -5,8 +5,8 @@ description: Source, verify and wire the sound for a Roblox game from the Creato
 
 # Roblox sound, by id, verified
 
-> **First time on this machine?** Read `LOCAL.md` in this folder. If it does not exist, run the
-> `roblox-skills-setup` skill (or copy `LOCAL.template.md` to `LOCAL.md` and fill it in).
+> **First time on this machine?** Read `LOCAL.md` in this folder. If it does not exist, copy
+> `LOCAL.template.md` to `LOCAL.md` and fill it in.
 > `LOCAL.md` holds your paths and tool locations; it is yours and is never shared.
 
 The whole skill rests on one fact, measured not assumed:

@@ -114,6 +114,8 @@ The skill's verification ladder ends with a playtest. Two parts:
 - Push every tuning value to its extremes (walk speed, enemy count, spawn rate) and see what breaks.
 - Log each death with its position and cause to the console during the test; a list of positions is a cheap heat map of the unfair spots.
 
+Before calling a feature done, apply roblox-agent-studio Step 4's normal-flow rule (reached from a cold join through the normal flow, or the gate that keeps it out named) and its Studio-only-switch rule (each new mode run once with the test switches off, or its own state asserted).
+
 **The human playtest the reply hands over.** Give the user this checklist, because only a person can judge feel:
 
 1. Set the questions before the session: can a new player find the goal, read the objective, finish the first stage, use the UI, on both desktop and a phone?

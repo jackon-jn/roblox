@@ -9,7 +9,7 @@ Outcome: Luau the agent writes or reviews uses current APIs that it looked up an
 
 ## Step 0: freshness (every use, one read)
 
-Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, tell the user in one line, do the task with the current content, then refresh (`evergreen-refresh`) in the same session. If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task.
+Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, tell the user in one line, do the task with the current content, then refresh in the same session: with the evergreen plugin's `evergreen-refresh` if it is installed, otherwise by hand as MAINTENANCE.md describes ("If the plugin cannot be found"). If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task.
 
 ## Step 1: design before code (a new game or a gameplay feature)
 
@@ -46,7 +46,7 @@ Name the page in the reply. If a page cannot be reached, say the API is unverifi
 | `game.Players` style indexing in shared code | `game:GetService("Players")` |
 | legacy chat | `TextChatService` |
 
-A class page marks itself Deprecated but often does not name the replacement; the mover table comes from `https://create.roblox.com/docs/physics/mover-constraints.md`, so cite that page for movers. Check the deprecated list for anything else that looks old. `selene` (roblox-agent-checks) flags some of these.
+A class page marks itself Deprecated but often does not name the replacement; the mover table comes from `https://create.roblox.com/docs/physics/mover-constraints.md`, so cite that page for movers. Check the deprecated list for anything else that looks old. `selene` (the project's `selene src` command) flags some of these.
 
 ## Step 4: never trust the client
 
@@ -87,7 +87,7 @@ For depth on one topic, point the user at a maintained skill set instead of impr
 
 ## Output
 
-The plan written (Step 1, when it applied), the code or review, the doc pages cited, each security or data rule applied, and the check results from roblox-agent-checks.
+The plan written (Step 1, when it applied), the code or review, the doc pages cited, each security or data rule applied, and the check results from the project's commands (StyLua, Selene, luau-lsp analyze, `lune run test`).
 
 ## While working: capture learnings
 

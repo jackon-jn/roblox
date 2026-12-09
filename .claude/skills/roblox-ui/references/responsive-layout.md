@@ -10,6 +10,7 @@ Contents:
 - Density and visual rhythm
 - Required verification matrix
 - Bundled Instance fixture
+- Measuring the phone rows (under Required verification matrix)
 
 ## Choose structure before coordinates
 
@@ -100,6 +101,18 @@ keep role sizes/weights stable. Use consistent icon boxes even when source art h
 | mobile landscape | reserved controls, low vertical space, modal height |
 | tablet-like | density and excessive empty space |
 | console/gamepad | initial focus, every directional edge, back action, TV readability |
+
+### Measuring the phone rows
+
+`scripts/phone-layout-audit.luau` is one `execute_luau` chunk for the `Client` datamodel. Per device and orientation:
+
+1. `SetDeviceAsync(id)` (ids from `GetDeviceListAsync`), wait 0.5 s, then `SetOrientationAsync`. Orientation before device errors on a desktop viewport.
+2. Open the screen under test, then run the chunk. It first reads back `PreferredInput` (Touch) and the character, and returns `ABORT ...` when the setup did not take: do not trust or report anything after an ABORT.
+3. Read the findings: `OVERLAP` (button on button), `OVERLAP-LABEL` (button on visible text), `ONJUMP`, `INSTICK` (on Roblox's jump button or thumbstick), `TEXTCLIP`, `SMALL`. Then the rect table.
+4. Project specifics are the `CONFIG` table at the top (GUIs to skip, minimum target, what to expect). `TouchGui` and billboard UI are skipped because their positions are not screen space.
+5. Reset with `SetOrientationAsync(LandscapeLeft)`, then `StopSimulationAsync()`.
+
+Selftest of the overlap logic on a fixture: `lune run scripts/phone-layout-audit.luau`. The Studio half has not been run against a live place.
 
 For every configuration, exercise open/close, content-empty/content-full, long localized-like text,
 disabled and error states, scrolling to both ends, and character respawn. Record observed defects

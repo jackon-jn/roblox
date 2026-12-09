@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261209-1 · 2026-12-09 · Playtest protocol points at the normal-flow and Studio-only-switch rules; routes point at installed skills
+- because: observation 60 (carrier for 0010, 0012) and observation 39; task-observer backlog review 2026-12-09
+- files: references/game-design.md (section 7), SKILL.md (Step 0, Step 3 closing paragraph, Output), references/AGENTS-snippet.md (Roblox rules), MAINTENANCE.md (Step 0)
+- One sentence after the break-it list sends the reader to roblox-agent-studio Step 4 items 7 and 8, where the rules live. `roblox-agent-checks` mentions now name the project's own commands; the evergreen refresh falls back to the by-hand steps in MAINTENANCE.md. `evals/evals.json` decoy-1 still names `roblox-agent-project`, and no eval expectation binds the new sentence; not changed, no eval re-run.
+
 ### C-20261106-1 · 2026-11-06 · Sfxwright, when installed
 - because: user request
 - files: SKILL.md (sfxwright note)

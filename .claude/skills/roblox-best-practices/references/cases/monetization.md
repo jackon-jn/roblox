@@ -14,7 +14,7 @@ Blueprints for anything involving Robux. Money bugs are the most expensive kind:
 2. On receipt: look up the `PurchaseId` in the player's durably stored history. Already present means already granted, so return `PurchaseGranted` immediately.
 3. Otherwise apply the grant, record the `PurchaseId` in the same data profile, and **persist it**.
 4. Only after the write is durable, return `PurchaseGranted`.
-5. Return `NotProcessedYet` when the player left, their data is not loaded, or the grant or save failed. Roblox retries; that is the mechanism, not an error.
+5. Return `NotProcessedYet` when the player left, their data is not loaded, or the grant or save failed. Roblox redelivers the receipt later (next join, or to the server the player is in; no documented interval); that is the mechanism, not an error.
 6. Wrap the whole handler body in `pcall` so a thrown error cannot silently drop the receipt.
 **Never:** return `PurchaseGranted` before the grant is saved · grant from the client · assume the player is online during a retry.
 **Failure modes:** a server crash between granting and saving. Ordering the grant, the save, and the acknowledgement in that exact sequence is what makes the retry safe.

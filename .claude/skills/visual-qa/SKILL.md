@@ -16,6 +16,7 @@ description: Produces the evidence for a visual change in this game - fixed-came
 
 - Parts, lights, emitters, Beams under the map's model.
 - Frame time: mean and 99th percentile `RunService.Heartbeat` delta over 5 s at the same camera, before and after. Desktop numbers do not prove phone performance; say so.
+- UI changes: run `roblox-ui/scripts/phone-layout-audit.luau` on the Client at phone size (device first, then orientation; it aborts when the simulation did not take) and attach its findings and rect table.
 - Console: no new errors.
 
 ## Review
