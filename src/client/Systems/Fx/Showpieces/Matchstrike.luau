@@ -818,6 +818,7 @@ local function ownShot(
 	local home: CFrame? = nil -- the player's own view, relative to their body, taken when the shot begins
 	local fov = camera.FieldOfView
 	local name = "FxMatchShot"
+	local faded: { [BasePart]: boolean } = {}
 	pcall(RunService.UnbindFromRenderStep, RunService, name)
 	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
 		local age = workspace:GetServerTimeNow() - t0
@@ -833,6 +834,7 @@ local function ownShot(
 		local own = (home :: CFrame) + body
 		if age >= to or root.Parent == nil then
 			RunService:UnbindFromRenderStep(name)
+			Choreo.fadeNearBodies(Vector3.one * 1e6, character, faded)
 			camera.CFrame = own
 			camera.FieldOfView = fov
 			camera.CameraType = Enum.CameraType.Custom
@@ -848,6 +850,7 @@ local function ownShot(
 		local u = if span > 0 then math.clamp((age - before.t) / span, 0, 1) else 1
 		local wide = (before.fov or fov) + ((after.fov or fov) - (before.fov or fov)) * u
 		camera.CFrame = own:Lerp(CFrame.lookAt(eye, focus), weight) + side * math.sin(math.pi * weight) * 6
+		faded = Choreo.fadeNearBodies(camera.CFrame.Position, character, faded)
 		camera.FieldOfView = fov + (wide - fov) * weight
 	end)
 end

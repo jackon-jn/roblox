@@ -96,6 +96,29 @@ function Choreo.clearEye(focus: Vector3, eye: Vector3, ignore: { Instance }): Ve
 	return eye
 end
 
+-- Other bodies the shot's eye passes close to would fill the screen: they turn see-through for the caster while
+-- the eye is within NEAR studs of them. Returns the set now faded; pass it back each frame, and {} at the end.
+local NEAR = 4
+local nearParams = OverlapParams.new()
+nearParams.FilterType = Enum.RaycastFilterType.Exclude
+function Choreo.fadeNearBodies(eye: Vector3, caster: Instance?, faded: { [BasePart]: boolean }): { [BasePart]: boolean }
+	local now: { [BasePart]: boolean } = {}
+	nearParams.FilterDescendantsInstances = if caster then { caster } else {}
+	for _, part in workspace:GetPartBoundsInRadius(eye, NEAR, nearParams) do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model and model:FindFirstChildOfClass("Humanoid") then
+			now[part] = true
+			part.LocalTransparencyModifier = 0.85
+		end
+	end
+	for part in faded do
+		if not now[part] then
+			part.LocalTransparencyModifier = 0
+		end
+	end
+	return now
+end
+
 -- The caster's camera follows `keys` (eye and focus, Catmull-Rom between keys) and hands the view back.
 local BLEND_IN, BLEND_OUT = 0.15, 0.3
 local function playShot(keys: { ShotKey }, t0: number, seconds: number)
@@ -127,11 +150,15 @@ local function playShot(keys: { ShotKey }, t0: number, seconds: number)
 		return a + (b - a) * u
 	end
 	local name = `FxChoreoShot{t0}`
+	local faded: { [BasePart]: boolean } = {}
 	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
 		local age = serverNow() - t0
 		local body = root.Position
 		if age >= seconds or root.Parent == nil then
 			RunService:UnbindFromRenderStep(name)
+			for part in faded do
+				part.LocalTransparencyModifier = 0
+			end
 			camera.CFrame = home + body
 			camera.FieldOfView = fov
 			camera.CameraType = Enum.CameraType.Custom
@@ -149,6 +176,7 @@ local function playShot(keys: { ShotKey }, t0: number, seconds: number)
 		eye = free
 		local shot = CFrame.lookAt(eye, focus)
 		camera.CFrame = (home + body):Lerp(shot, weight)
+		faded = Choreo.fadeNearBodies(camera.CFrame.Position, character, faded)
 		camera.FieldOfView = fov + (fovAt(age) - fov) * weight
 	end)
 end
