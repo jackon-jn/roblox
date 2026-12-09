@@ -4,6 +4,7 @@
 -- server code. Runs only in places whose Lighting has the attribute AmbienceProfile = "Mortalis".
 
 local Lighting = game:GetService("Lighting")
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +13,7 @@ local Palette = require(ReplicatedStorage.Shared.Ambience.Palette)
 local Ambience = {}
 
 local UPDATE_SECONDS = 0.25
+local BIOME_FADE_SECONDS = 3
 local FIREFLY_RATE = 26 -- particles per second at full dusk
 local FIREFLY_BOX = Vector3.new(110, 12, 110)
 
@@ -97,20 +99,49 @@ local function apply(v: Palette.Values)
 	end
 end
 
+-- The biome whose marker box holds `pos`. Markers sit in one Persistent model, so they are always streamed in.
+local function biomeAt(pos: Vector3): string
+	for _, part in CollectionService:GetTagged("Biome") do
+		local name = part:GetAttribute("Biome")
+		if part:IsA("BasePart") and typeof(name) == "string" then
+			local rel = part.CFrame:PointToObjectSpace(pos)
+			local half = part.Size / 2
+			if math.abs(rel.X) <= half.X and math.abs(rel.Y) <= half.Y and math.abs(rel.Z) <= half.Z then
+				return name
+			end
+		end
+	end
+	return "Heartland"
+end
+
 function Ambience.start()
 	if Lighting:GetAttribute("AmbienceProfile") ~= "Mortalis" then
 		return
 	end
 	local box, emitter = makeFireflies()
 	local player = Players.LocalPlayer
+	local shown, alpha = "Heartland", 0 -- the biome being faded in or out
 	while true do
-		local v = Palette.at(Palette.phase(workspace:GetServerTimeNow()))
-		apply(v)
-		emitter.Rate = FIREFLY_RATE * v.fireflies
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local target = shown
 		if root and root:IsA("BasePart") then
 			box.CFrame = CFrame.new(root.Position + Vector3.new(0, 4, 0))
+			target = biomeAt(root.Position)
+			player:SetAttribute("Biome", target) -- client-only; lets a playtest read what was resolved
 		end
+		-- fade the old biome out, then the new one in, so the day cycle never jumps
+		local step = UPDATE_SECONDS / BIOME_FADE_SECONDS
+		if target == shown then
+			alpha = math.min(1, alpha + step)
+		else
+			alpha = math.max(0, alpha - step)
+			if alpha == 0 then
+				shown = target
+			end
+		end
+		local v = Palette.blend(Palette.at(Palette.phase(workspace:GetServerTimeNow())), shown, alpha)
+		apply(v)
+		emitter.Rate = FIREFLY_RATE * v.fireflies
 		task.wait(UPDATE_SECONDS)
 	end
 end
