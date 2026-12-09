@@ -22,6 +22,8 @@ type Sync = { active: { [string]: { progress: number, goal: number } }, availabl
 local PROMPT_NAME = "QuestPrompt"
 local ROW_HEIGHT = 64
 local CLOSE_RANGE = QuestData.BOARD_RANGE + 8 -- the board screen closes this far from every board
+-- Theme has no danger colour for text (Theme.color.health is too dark to read on the card), so Abandon's red lives here
+local DANGER_TEXT = Color3.fromRGB(240, 110, 100)
 
 local function rewardText(rewards: { xp: number, gold: number, items: { [string]: number } }): string
 	local text = `{rewards.xp} XP, {rewards.gold} gold`
@@ -89,7 +91,7 @@ local function row(
 		Size = UDim2.fromOffset(84, 44), -- a full thumb target
 		FontFace = Theme.font.bold,
 		-- Accept is the one filled gold button; Abandon is a quiet red outline
-		TextColor3 = if primary then Theme.color.ink else Color3.fromRGB(240, 110, 100),
+		TextColor3 = if primary then Theme.color.ink else DANGER_TEXT,
 		BackgroundColor3 = if primary then Theme.color.gold else Theme.color.ink,
 	})
 	Theme.stroke(press, if primary then Theme.color.gold else Theme.color.stroke, 1)
@@ -117,9 +119,13 @@ function Quests.start()
 		Size = UDim2.fromScale(0.9, 0.8),
 		Visible = false,
 	})
-	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
-		window.Size = UDim2.fromScale(0.9, 0.92) -- a phone is short: use the height, the scrim hides the HUD
+	local function fitWindow()
+		-- a phone is short: use the height, the scrim hides the HUD
+		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		window.Size = UDim2.fromScale(0.9, if touch then 0.92 else 0.8)
 	end
+	fitWindow()
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(fitWindow)
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(440, 460)
 	limit.Parent = window
