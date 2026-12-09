@@ -36,6 +36,7 @@ export type ModelState = {
 	dodgeUntil: number,
 	nextDot: number,
 	lastAttacker: Player?,
+	damageBy: { [Player]: number }, -- health each player took off this model (kill credit, Enemies)
 	armors: { [string]: number }, -- super armor (no stagger, no knockback) per source: key -> end time
 	castTax: number, -- extra windup on this model's next casts (Stasis from Delay Dart)
 	castTaxUntil: number,
@@ -200,6 +201,7 @@ function Core.state(model: Model): ModelState
 		dodgeUntil = 0,
 		nextDot = 0,
 		lastAttacker = nil,
+		damageBy = {},
 		armors = {},
 		castTax = 0,
 		castTaxUntil = 0,
@@ -713,7 +715,11 @@ function Core.damage(target: Model, hit: Hit): number
 	if targetPlayer and humanoid.Health - amount <= 0 and Core.provider.preventDeath(targetPlayer, humanoid) then
 		amount = 0
 	else
-		humanoid.Health = math.max(0, humanoid.Health - amount)
+		local before = humanoid.Health
+		humanoid.Health = math.max(0, before - amount)
+		if source then
+			state.damageBy[source] = (state.damageBy[source] or 0) + (before - humanoid.Health)
+		end
 	end
 	state.lastAttacker = source or state.lastAttacker
 	markCombat(target)

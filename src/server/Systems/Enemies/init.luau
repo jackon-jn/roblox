@@ -36,6 +36,7 @@ local BANDIT_ATTACK_TIME = 1.5
 local BANDITS_PER_CAMP = 3
 local MAX_ENEMIES = 40
 local MAX_LEVEL = 100
+local CREDIT_SHARE = 0.1 -- least share of the damage that earns a kill's credit
 local LEVEL_SCALE = 0.2 -- health and damage added per level above 1
 
 local SETTINGS: {
@@ -136,13 +137,25 @@ local function build(kind: Kind, at: CFrame, level: number): Model?
 	return model
 end
 
--- Last hitter takes the whole credit: Combat does not track damage per player (shortcut: upgrade when it does).
+-- Everyone who took at least CREDIT_SHARE of the model's damage gets full credit (1), so the last hitter cannot take
+-- a kill from the others; the last hitter alone still gets it when nobody reaches the share.
 local function creditFor(model: Model): { [Player]: number }
-	local last = Core.state(model).lastAttacker
-	if last and last.Parent == Players then
-		return { [last] = 1 }
+	local state = Core.state(model)
+	local total = 0
+	for _, dealt in state.damageBy do
+		total += dealt
 	end
-	return {}
+	local credit = {}
+	for player, dealt in state.damageBy do
+		if player.Parent == Players and total > 0 and dealt >= total * CREDIT_SHARE then
+			credit[player] = 1
+		end
+	end
+	local last = state.lastAttacker
+	if next(credit) == nil and last and last.Parent == Players then
+		credit[last] = 1
+	end
+	return credit
 end
 
 local function spawnEnemy(kind: Kind, at: CFrame, opts: SpawnOptions?): Model?
