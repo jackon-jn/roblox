@@ -27,6 +27,7 @@ R.OASIS = Vector2.new(1500, 100)
 R.SETTLEMENT = Vector2.new(160, 1450)
 R.HARBOUR = Vector2.new(-1500, 120)
 R.TEMPLE = Vector2.new(150, 1650)
+R.CAMP = Vector2.new(35, 890) -- flat pad r30, y36, for the first Scrapper camp beside the S road
 R.LIGHTHOUSE = Vector2.new(-1900, -300)
 R.ISLANDS = { Vector2.new(-1850, 500), Vector2.new(-1950, -650), Vector2.new(-1750, 900) }
 R.JUNGLE_RIVER = { Vector2.new(420, 1024), Vector2.new(330, 1300), Vector2.new(260, 1650), Vector2.new(300, 2048) }
@@ -158,6 +159,10 @@ function R.height(x, z)
 	local rd = R.roadDist(x, z)
 	if rd < 50 then
 		h += (math.min(h, roadHeight(z)) - h) * (1 - smooth(10, 50, rd)) * smooth(760, 860, e)
+	end
+	local cd = dist(x, z, R.CAMP) -- first Scrapper camp (progression's), flat pad at road level
+	if cd < 70 then
+		h += (36 - h) * (1 - smooth(30, 70, cd))
 	end
 	return h
 end
