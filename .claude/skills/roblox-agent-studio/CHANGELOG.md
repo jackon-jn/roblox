@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261209-1 · 2026-12-09 · Playtest loop: camera turn, device order, start-state helper; routes point at installed skills
+- because: L-009, L-010, L-015 (observations 44, 46, 49, 39; task-observer backlog review 2026-12-09)
+- files: SKILL.md (description, Step 0, Step 1 rung 1, Step 4 items 2, 3 and 9), MAINTENANCE.md (Step 0), scripts/start-state.luau (new)
+- Step 4 now says to turn the camera after `character_navigation`, to call `SetDeviceAsync` before `SetOrientationAsync` and prove the simulation took, and to run `scripts/start-state.luau` as the start barrier. The routes to `roblox-agent-project`, `roblox-agent-checks` and the evergreen plugin's refresh now point at `roblox-best-practices`, the CLAUDE.md commands and the by-hand refresh in MAINTENANCE.md. `evals/evals.json` decoy-1 still names `roblox-agent-project`; not changed, no eval re-run.
+
 ### C-20261206-1 · 2026-12-06 · Known bug: long execute_luau waits drop the call
 - because: L-014 (observation 19; task-observer review slice 2026-12-06)
 - files: SKILL.md (Step 3: working rules)

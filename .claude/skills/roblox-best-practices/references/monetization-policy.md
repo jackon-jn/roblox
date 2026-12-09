@@ -19,9 +19,9 @@ Taking money correctly and staying inside platform rules. The validation layers 
 `MarketplaceService.ProcessReceipt` is the single most bug-prone monetization API. Rules:
 
 - **Exactly one** callback game-wide; set it in one server script.
-- **Idempotent:** Roblox retries receipts (server crash, prior `NotProcessedYet`, rejoin). Record processed `PurchaseId`s durably (in the player's data profile, as a capped history list) and return `PurchaseGranted` immediately for already-processed IDs: never grant twice.
+- **Idempotent:** Roblox redelivers receipts (server crash, prior `NotProcessedYet`, rejoin); `BindReceiptHandler` is the newer receipt API (see `roblox-monetization`). Record processed `PurchaseId`s durably (in the player's data profile, as a capped history list) and return `PurchaseGranted` immediately for already-processed IDs: never grant twice.
 - **Grant, persist, then acknowledge:** apply the product effect, *save it* (or mark it inside the already-managed data profile), and only then return `Enum.ProductPurchaseDecision.PurchaseGranted`. Returning `PurchaseGranted` before the grant is durable = paid item lost on crash.
-- Return `NotProcessedYet` when: the player left, their data isn't loaded, or the grant failed. Roblox will retry: that's the mechanism, not an error.
+- Return `NotProcessedYet` when: the player left, their data isn't loaded, or the grant failed. Roblox redelivers the receipt later (next join, or to the server the player is in; no documented interval): that's the mechanism, not an error.
 - Wrap the whole handler logic in `pcall`; an error inside ProcessReceipt otherwise silently drops the receipt until retry.
 - Player may be offline on retry: either handle `player == nil` by returning `NotProcessedYet`, or design grants to work through the data store directly.
 

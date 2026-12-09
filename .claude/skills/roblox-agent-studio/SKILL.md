@@ -1,6 +1,6 @@
 ---
 name: "roblox-agent-studio"
-description: "Connect an AI coding agent (Claude Code, Codex, Cursor, Copilot) to a running Roblox Studio through its built-in MCP server and use it safely: Roblox's official plugin first, one manual entry otherwise, never two; prove the connection with list_roblox_studios; run the playtest-and-verify loop (start_stop_play, execute_luau, get_console_output); reach Roblox's Studio skills through the skill tool; work around known bugs (disconnects, the execute_luau sandbox, stale reads before multi_edit). Use whenever the user asks to 'connect Claude to Roblox Studio', 'set up the Roblox MCP', 'let the agent see my place', 'playtest it for me', 'why can't Claude insert scripts', reports the Studio MCP disconnecting or not listing Studio, asks which Roblox MCP server to use, or says 'refresh roblox-agent-studio'. Code on disk is roblox-agent-project; checks without Studio are roblox-agent-checks."
+description: "Connect an AI coding agent (Claude Code, Codex, Cursor, Copilot) to a running Roblox Studio through its built-in MCP server and use it safely: Roblox's official plugin first, one manual entry otherwise, never two; prove the connection with list_roblox_studios; run the playtest-and-verify loop (start_stop_play, execute_luau, get_console_output); reach Roblox's Studio skills through the skill tool; work around known bugs (disconnects, the execute_luau sandbox, stale reads before multi_edit). Use whenever the user asks to 'connect Claude to Roblox Studio', 'set up the Roblox MCP', 'let the agent see my place', 'playtest it for me', 'why can't Claude insert scripts', reports the Studio MCP disconnecting or not listing Studio, asks which Roblox MCP server to use, or says 'refresh roblox-agent-studio'. Code on disk and checks without Studio are `roblox-best-practices` plus the project's CLAUDE.md commands."
 ---
 
 # Roblox Studio over MCP
@@ -9,13 +9,13 @@ Outcome: the agent is connected to the right Studio window, proven by a `list_ro
 
 ## Step 0: freshness (every use, one read)
 
-Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, tell the user in one line, do the task with the current content, then refresh (`evergreen-refresh`) in the same session. If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task. Never block the task on a refresh unless the task depends on the stale claim.
+Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, tell the user in one line, do the task with the current content, then refresh in the same session: with the evergreen plugin's `evergreen-refresh` if it is installed, otherwise by hand as MAINTENANCE.md describes ("If the plugin cannot be found"). If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task (or fix by hand per MAINTENANCE.md). Never block the task on a refresh unless the task depends on the stale claim.
 
 ## Step 1: is Studio the right tool for this job?
 
 Pick the lowest rung that covers the job and say which one in one line:
 
-1. Files only (roblox-agent-project, roblox-agent-checks): scripts, modules, tests and CI. Most coding work. Studio MCP is not needed while code lives on disk.
+1. Files only (`roblox-best-practices`, the CLAUDE.md commands): scripts, modules, tests and CI. Most coding work. Studio MCP is not needed while code lives on disk.
 2. Studio MCP, read mostly: inspect the DataModel (`search_game_tree`, `inspect_instance`), read console output, take screenshots, run a playtest. This is what experienced users settle on.
 3. Studio MCP, edits: instances, properties, UI, terrain and places that are not on disk. Each edit is followed by a read-back.
 
@@ -49,14 +49,15 @@ Studio must be open on Windows or macOS with a place loaded. There is no Linux S
 ## Step 4: the playtest-and-verify loop
 
 1. `get_studio_state`: confirm Edit mode and the right place.
-2. `start_stop_play` to start. Then `execute_luau` with `datamodel_type` Server or Client to check state (a value, an instance, an attribute) and return it.
-3. `get_console_output` for errors and your own prints. `screen_capture` when the change is visual. `character_navigation` or `user_keyboard_input` to drive the player.
+2. `start_stop_play` to start. Then run `scripts/start-state.luau` through `execute_luau` (Client): it reads back phase, character position, viewport and input, and returns `ABORT ...` when they differ from the state the test expects (edit its `EXPECT` table). Measure nothing after an ABORT (L-011). Then `execute_luau` with `datamodel_type` Server or Client to check state (a value, an instance, an attribute) and return it.
+3. `get_console_output` for errors and your own prints. `screen_capture` when the change is visual. `character_navigation` or `user_keyboard_input` to drive the player. `character_navigation` never turns the camera: before checking a prompt or anything on screen, turn it once in the Client DM with `cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir)`, and confirm `WorldToViewportPoint` gives onScreen=true before reporting a prompt or visual bug (L-009).
 4. `start_stop_play` to stop. Report the returned values and log lines as the evidence.
 5. The `subagent` tool (`playtest` type, beta) can run a longer test. It has reported false passes, so check its claims against console output.
 6. Gameplay: the break-it pass and the human checklist are in [game-design.md](../roblox-agent-workflow/references/game-design.md) section 7.
 7. Normal-flow rule: a feature counts as verified only when you reached it from a cold join through the normal flow (Studio always starts a fresh profile, so every Studio run is the tutorial path). If it sits behind a gate (class, round unlock, tutorial), name the gate. Report "works in a harness" apart from "reachable and visible in normal play", and compare a `screen_capture` of the real screen with the approved reference where one exists.
 8. Studio-only switches: list them (workspace `Test*` attributes, a Training module or flag). Run each new mode once with them off, or assert the mode's own state (CameraMode, bound actions) rather than an outcome a test switch can also produce.
-9. Device Simulator input: `user_mouse_input` can land off-target (a tap at (300,200) arrived at (238,180) on a 750x381 phone; the offset was zero on desktop). A click that does nothing is a tool suspect until an `InputBegan` log shows where it landed. Measure the offset per device (tap a known point, read the logged position), then send `AbsolutePosition + AbsoluteSize/2 + offset`. Chain multi-step taps (tab, then BUY) in one `user_mouse_input` call after a blocking `execute_luau` that waits for the screen to open, because Buy phases are shorter than several MCP round trips.
+9. Device Simulator setup: call `SetDeviceAsync(id)` before `SetOrientationAsync` (it errors on a desktop viewport), then prove the simulation took: the viewport size changed and `PreferredInput` is Touch (`start-state.luau` with `touch = true`). Reset with `SetOrientationAsync(LandscapeLeft)`, then `StopSimulationAsync()` (L-010). For a phone layout audit use `roblox-ui/scripts/phone-layout-audit.luau`.
+10. Device Simulator input: `user_mouse_input` can land off-target (a tap at (300,200) arrived at (238,180) on a 750x381 phone; the offset was zero on desktop). A click that does nothing is a tool suspect until an `InputBegan` log shows where it landed. Measure the offset per device (tap a known point, read the logged position), then send `AbsolutePosition + AbsoluteSize/2 + offset`. Chain multi-step taps (tab, then BUY) in one `user_mouse_input` call after a blocking `execute_luau` that waits for the screen to open, because Buy phases are shorter than several MCP round trips.
 
 ## Step 5: when the connection breaks
 

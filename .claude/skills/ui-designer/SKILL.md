@@ -18,5 +18,5 @@ Load `roblox-ui` for API detail. Read `docs/production/UI_POLISH_PLAN.md` and `s
 
 1. Capture the current screen at 1920x1080 and a phone size in the Device Simulator.
 2. Build in the screen's client module.
-3. Recapture at both sizes; read element sizes back with `execute_luau` (text must not truncate).
+3. Recapture at both sizes; run `roblox-ui/scripts/phone-layout-audit.luau` (set the device before the orientation) for element sizes, overlaps and clipped text.
 4. Hand to `visual-qa`.

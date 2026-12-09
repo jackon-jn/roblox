@@ -4,15 +4,16 @@ description: >
   Roblox UI with ScreenGui and PlayerGui: ResetOnSpawn, UDim2 scale and offset, UIListLayout flex,
   safe areas, StyleSheet, gamepad selection and touch controls. Use for Roblox HUDs, shops or
   settings menus, or UI that clips on phones, resets on respawn or loses controller focus. Load
-  `game-ui-ux` too. Not for input mapping (`input-systems`) or purchase checks
-  (`roblox-networking`).
+  `ui-designer` too for design rules. Not for input mapping
+  (`roblox-best-practices/references/ui-crossplatform.md`) or purchase checks
+  (`roblox-best-practices/references/server-authority.md`).
 ---
 
 # Roblox UI
 
 Build editable Roblox interfaces that keep the experience's visual language and work on every
-supported device. This skill owns the Roblox Instances and APIs; `game-ui-ux` owns the design
-rules, so load both for menu and HUD work.
+supported device. This skill owns the Roblox Instances and APIs; `ui-designer` and the project's
+`src/client/Theme.luau` own the design rules, so load both for menu and HUD work.
 
 ## Workflow
 
@@ -40,7 +41,10 @@ rules, so load both for menu and HUD work.
    screen from `execute_luau` on the `Client` datamodel, print `GuiService.SelectedObject` and the
    `AbsoluteSize` of the root and scroll canvas, then `screen_capture`; Studio's built-in
    `rbx-device-simulator-lua` skill (through the `skill` tool) switches device presets for the
-   viewport matrix. Without MCP, ask the user to check the matrix in
+   viewport matrix. For the phone sizes, run `scripts/phone-layout-audit.luau` on the `Client`
+   datamodel after the device is set: it measures overlap, jump-button and thumbstick clashes,
+   clipped text and small targets, and aborts if the simulation did not take (see
+   `references/responsive-layout.md`). Without MCP, ask the user to check the matrix in
    `references/responsive-layout.md` with Device Simulator and Controller Emulator and report
    clipping, overlap, focus path, and respawn behavior.
 
@@ -228,10 +232,10 @@ close cannot leave the panel invisible but interactive.
 
 ## Related skills
 
-- `game-ui-ux`: information hierarchy, screen flow, accessibility, and design rules.
-- `input-systems`: gameplay action mapping and device switching.
-- `roblox-networking`: server-authoritative requests started from UI.
-- `roblox-studio-workflow`: Explorer-first editing and Studio verification.
+- `ui-designer`: one screen at a time from a reference, with the `src/client/Theme.luau` tokens; design rules.
+- `roblox-best-practices/references/ui-crossplatform.md`: gameplay action mapping and device switching.
+- `roblox-best-practices/references/server-authority.md`: server-authoritative requests started from UI.
+- `roblox-agent-studio`: Studio MCP editing and playtest verification.
 
 ## Version notes
 
