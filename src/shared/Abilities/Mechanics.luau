@@ -139,11 +139,11 @@ local LIST: { Mechanic } = {
 	m(
 		"Reaper",
 		"Burst",
-		0.1,
+		0.35,
 		0.4,
-		"Step off the cable's line before it snaps; out of reach it whiffs",
+		"Dodge (Shift) as the windup ends and the cable misses; beyond 14 studs it cannot start",
 		"One press on an enemy: a conjured wall, a kick off it, a cable, a spinning slash, a drag into a second wall",
-		{ channel = 2.4 }
+		{ channel = 2.8 }
 	),
 	m(
 		"TimeStop",

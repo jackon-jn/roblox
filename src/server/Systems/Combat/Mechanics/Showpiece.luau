@@ -200,9 +200,10 @@ end
 
 -- Wire Reaper ------------------------------------------------------------------------------------------------------
 
-local REAPER_REACH = 26 -- studs: the target must be this close
+-- A lock-on move needs no aim to land, so its pay-off (a long drag) is paid for with a short reach and a dodge window
+local REAPER_REACH = 14 -- studs: the target must be this close
 local AIM_PICK = 9 -- an enemy this close to the aim point is the target, else the nearest ahead
-local FAR_WALL = 16 -- studs past the target where the second wall rises (a real wall nearer is used instead)
+local FAR_WALL = 32 -- studs past the target where the second wall rises (a real wall nearer is used instead)
 local R = Choreo.REAPER
 
 -- Moves an NPC along its path on the server (anchored, kinematic) from `t0` (server time) to the end.
@@ -277,6 +278,11 @@ handlers.Reaper = function(cast, character, root, aim, context)
 		Core.notice(cast.player, "Wire Reaper: no enemy in reach")
 		return true
 	end
+	-- counterplay: a target dodging (Shift) as the windup ends slips the cable; the cast is spent
+	if Core.state(target).dodgeUntil > os.clock() then
+		Core.notice(cast.player, "Wire Reaper: dodged")
+		return true
+	end
 	local flat = (targetRoot.Position - root.Position) * Vector3.new(1, 0, 1)
 	local forward = if flat.Magnitude > 0.5 then flat.Unit else kit.flatLook(root, aim)
 	worldOnly({ character, target })
@@ -346,7 +352,7 @@ handlers.Reaper = function(cast, character, root, aim, context)
 		Hit.apply(cast, target, 0.12)
 	end)
 	for tick = 1, 4 do
-		beat(R.dragFrom + tick * 0.22, function()
+		beat(R.dragFrom + tick * (R.slam - R.dragFrom) / 5, function()
 			Hit.apply(cast, target, 0.06)
 		end)
 	end
