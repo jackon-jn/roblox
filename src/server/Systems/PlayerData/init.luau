@@ -16,6 +16,14 @@ local TEMPLATE = {
 	Avatar = { Body = "", Look = nil :: any, Outfits = {} :: { [string]: boolean } },
 	Affinity = { Active = "Unbound" },
 	Abilities = { Loadout = { "", "", "", "", "", "", "", "", "", "" } }, -- Frames.SLOTS
+	Progression = { Xp = 0, Level = 1, Gold = 0, SkillPoints = 0 },
+	Inventory = {
+		Items = {} :: { [string]: number },
+		Equipped = { Weapon = "", Armor = "", Relic = "" },
+		Upgrades = {} :: { [string]: number },
+	},
+	Quests = { Active = {} :: { [string]: number }, Done = {} :: { [string]: number } },
+	Dungeon = { BestFloor = 0 },
 }
 
 export type Data = typeof(TEMPLATE)
