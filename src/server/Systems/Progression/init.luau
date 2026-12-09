@@ -140,6 +140,7 @@ function Progression.onLevelChanged(callback: (player: Player) -> ())
 	table.insert(levelUpCallbacks, callback)
 end
 
+local XP_PER_ENEMY_LEVEL = 0.25 -- kill XP grows by this share of the base for each enemy level above 1
 local FADE_PER_LEVEL = 0.25 -- share of a reward lost per level above its `fadeAbove`
 
 local function onKilled(kind: string, model: Model, credit: { [Player]: number })
@@ -148,6 +149,9 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 		return
 	end
 	-- Dungeon enemies (RunId) pay their gold into the run bag, not to the player.
+	local enemyLevel = model:GetAttribute("Level")
+	local levelsAbove = math.max(if type(enemyLevel) == "number" then enemyLevel else 1, 1) - 1
+	local baseXp = reward.xp * (1 + XP_PER_ENEMY_LEVEL * levelsAbove)
 	local gold = if model:GetAttribute("RunId") ~= nil then 0 else math.random(reward.gold.min, reward.gold.max)
 	for player, share in credit do
 		if player.Parent == Players and type(share) == "number" and share > 0 then
@@ -155,7 +159,7 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 			if reward.fadeAbove then
 				fraction *= math.clamp(1 - FADE_PER_LEVEL * (Progression.level(player) - reward.fadeAbove), 0, 1)
 			end
-			local xpGain, goldGain = math.floor(reward.xp * fraction), math.floor(gold * fraction)
+			local xpGain, goldGain = math.floor(baseXp * fraction), math.floor(gold * fraction)
 			if xpGain > 0 or goldGain > 0 then
 				Progression.grant(player, xpGain, goldGain, `kill:{kind}`)
 			end

@@ -12,6 +12,8 @@ export type Wave = {
 }
 
 return {
+	firstMin = 720, -- the first surge after a server starts: 12-18 minutes
+	firstMax = 1080,
 	intervalMin = 2400, -- seconds between surges (random in the range)
 	intervalMax = 3600,
 	warning = 60,

@@ -55,7 +55,7 @@ return function()
 	assert(next(Weather.roll("Storm", "Dummy", false, 1, sure)) == nil, "dummies drop nothing")
 	assert(next(Weather.roll("Storm", "Mystery", false, 1, sure)) == nil, "unknown kinds drop nothing")
 	assert(next(Weather.roll("clear", "Bandit", false, 1, sure)) == nil, "clear weather drops nothing")
-	assert(Weather.roll("Mist", "Boss", false, 1, sure).mist_pearl == 1, "the Boss dummy drops at normal rates")
+	assert(next(Weather.roll("Mist", "Boss", false, 1, sure)) == nil, "the Boss dummy drops nothing")
 	local never = function()
 		return 0.99
 	end
