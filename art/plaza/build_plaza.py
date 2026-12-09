@@ -13,6 +13,7 @@ COL = {  # linear-ish display colours, only used for the preview and as the glTF
     "Stone": (0.42, 0.40, 0.36), "StoneDark": (0.24, 0.23, 0.22), "Rune": (0.12, 0.11, 0.10),
     "Plaster": (0.80, 0.72, 0.58), "Timber": (0.30, 0.18, 0.09), "Roof": (0.45, 0.17, 0.10),
     "StoneWorn": (0.55, 0.51, 0.44), "Moss": (0.27, 0.33, 0.19), "RoofDark": (0.30, 0.12, 0.08),
+    "ClothWhite": (0.85, 0.82, 0.75), "Sack": (0.62, 0.5, 0.3), "Produce": (0.6, 0.15, 0.1),
     "Rift": (0.35, 0.65, 1.0), "Wood": (0.50, 0.34, 0.18), "Cloth": (0.55, 0.12, 0.14), "Iron": (0.18, 0.18, 0.2),
 }
 
@@ -364,6 +365,51 @@ def stage():
     a.finish()
 
 
-gate()
-tavern()
-stage()
+def stall():
+    """Market stall, one mesh set placed 5 times. Faces -Y, front awning edge at y -4.9, ground z 0, bbox about 14 x 10 x 10.6."""
+    a = Asset("Stall")
+    rnd = random.Random(11)
+    a.box("Wood", (0, -1.4, 1.6), (11.0, 2.8, 3.2))  # counter body
+    a.box("Timber", (0, -1.4, 3.35), (11.8, 3.4, 0.4))  # counter top
+    for i in range(11):  # front planks, proud and uneven
+        a.box("Wood" if i % 3 else "Timber", (-5.0 + i * 1.0, -2.95, 1.55 + rnd.uniform(-0.05, 0.05)), (0.95, 0.25, 3.0 + rnd.uniform(-0.15, 0.1)))
+    a.box("Timber", (0, -3.05, 0.35), (11.4, 0.4, 0.5))  # foot rail
+    a.box("Wood", (0, 3.45, 3.0), (11.2, 0.3, 6.0))  # back board
+    for x in (-3.7, 0, 3.7):
+        a.box("Timber", (x, 3.25, 3.0), (0.45, 0.2, 6.0))
+    for x in (-1.9, 1.9):
+        a.box("Timber", (x, 3.2, 3.6), (3.4, 0.5, 0.3))  # shelf
+    for sx in (-1, 1):
+        a.cyl("Timber", (sx * 5.8, -3.6, 4.1), 0.38, 8.2, seg=8)  # front posts
+        a.cyl("Timber", (sx * 5.8, 3.5, 5.1), 0.42, 10.2, seg=8)  # back posts
+        a.box("Timber", (sx * 5.8, -3.6, 0.25), (1.0, 1.0, 0.5))
+        a.box("Timber", (sx * 5.8, 3.5, 0.25), (1.1, 1.1, 0.5))
+        a.box("Timber", (sx * 5.0, 0.0, 6.5), (0.3, 7.6, 0.3), rx=0.24)  # side rafter
+    a.box("Timber", (0, -3.6, 8.2), (12.8, 0.45, 0.45))  # front beam
+    a.box("Timber", (0, 3.5, 10.2), (12.8, 0.45, 0.45))  # back beam
+    ang = math.atan2(2.0, 7.1)
+    n = 9
+    for i in range(n):  # striped awning: alternating cloth strips on the slope
+        x = -6.4 + (i + 0.5) * 12.8 / n
+        m = "Cloth" if i % 2 == 0 else "ClothWhite"
+        a.box(m, (x, -0.1, 9.25 + 0.06), (12.8 / n + 0.02, 8.1, 0.18), rx=ang)
+        a.box(m, (x, -4.35, 7.7 - 0.1 * (i % 2)), (12.8 / n + 0.02, 0.14, 1.0 - 0.15 * (i % 2)))  # valance
+    for x in (-3.4, 0.2, 3.6):  # goods: crates, sacks, produce basket
+        pass
+    a.box("Wood", (-3.6, -1.6, 4.35), (1.7, 1.7, 1.7), rz=0.2)
+    a.box("Wood", (-3.4, -1.9, 5.95), (1.3, 1.3, 1.3), rz=-0.3)
+    a.cyl("Sack", (0.2, -1.6, 4.1), 0.85, 1.4, seg=8, r2=0.6)
+    a.cyl("Sack", (1.5, -1.3, 4.0), 0.75, 1.2, seg=8, r2=0.55)
+    a.cyl("Wood", (3.7, -1.5, 3.8), 1.2, 0.6, seg=10, r2=1.4)  # basket
+    a.cyl("Produce", (3.7, -1.5, 4.25), 1.15, 0.45, seg=8, r2=0.7)
+    a.cyl("Wood", (7.3, -1.0, 1.1), 1.0, 2.2, seg=10, r2=0.9)  # barrel beside
+    a.cyl("Wood", (-7.0, -0.5, 0.75), 0.8, 1.5, seg=10, r2=0.7)
+    a.box("Iron", (5.8, -4.1, 6.3), (0.15, 0.15, 0.5))  # lantern hook and lantern
+    a.box("Iron", (5.8, -4.5, 5.6), (0.6, 0.6, 0.9))
+    a.finish()
+
+
+ONLY = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
+for f in (gate, tavern, stage, stall):
+    if not ONLY or f.__name__ in ONLY:
+        f()
