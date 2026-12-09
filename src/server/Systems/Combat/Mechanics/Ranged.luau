@@ -238,9 +238,31 @@ local SMALL_RADIUS, FULL_RADIUS = 0.9, 3.2
 local FULL_BLAST = 9 -- studs: a full-size fireball explodes where it ends
 
 local LOB_RANGE = 30 -- Ember Bolt lobbed: lands at most this far (flat)
+-- Leashed Sun's release beats (the client plays them from the Choreo message: Fx/Showpieces/LeashedSun)
+local SPIN_TIME = 0.3 -- throw: one full hammer spin on the leash, then the ball leaves
+local HOP_TIME = 0.45 -- lob: a hop with the ball overhead, then the spike
+local SPIKE_FLIGHT = 0.25 -- lob: the spiked ball's flight to the ground
 
--- Ember Bolt lobbed (right click): the fireball arcs to the aim and bursts into a burning crater, wider the bigger
--- it grew.
+-- Runs `release` after the release beat, unless the caster left, died or was stopped (stunned, held) meanwhile:
+-- then the ball fizzles in the hand.
+local function afterBeat(cast: Hit.Cast, character: Model, seconds: number, release: (root: BasePart) -> ())
+	task.delay(seconds, function()
+		local root = Core.root(character)
+		local player = cast.player
+		if
+			root
+			and player.Parent
+			and player.Character == character
+			and Core.alive(character)
+			and Core.canAct(character)
+		then
+			release(root)
+		end
+	end)
+end
+
+-- Ember Bolt lobbed (right click): the caster hops with the ball overhead (HOP_TIME, the landing circle shows
+-- from the start), then spikes it down to the aim, where it bursts into a burning crater, wider the bigger it grew.
 local function lobFireball(cast: Hit.Cast, character: Model, root: BasePart, aim: Vector3, context: any, grown: number)
 	local kit = context.kit
 	local flat = (aim - root.Position) * Vector3.new(1, 0, 1)
@@ -252,51 +274,69 @@ local function lobFireball(cast: Hit.Cast, character: Model, root: BasePart, aim
 	local ground = workspace:Raycast(above, Vector3.new(0, -40, 0), worldParams)
 	local landing = if ground then ground.Position else above - Vector3.new(0, 11, 0)
 	local radius = 4 + 5 * grown
-	local flight = 0.45 + 0.3 * grown
 	local color = kit.colorOf(cast)
-	local style = { domain = cast.domain, technique = cast.technique.id, size = SMALL_RADIUS * 1.6 + 3.5 * grown }
+	local size = SMALL_RADIUS * 1.6 + 3.5 * grown
+	local style = { domain = cast.domain, technique = cast.technique.id, size = size }
 	Core.fx({
 		kind = "Telegraph",
 		position = landing,
 		radius = radius,
-		duration = flight,
+		duration = HOP_TIME + SPIKE_FLIGHT,
 		color = color,
 		domain = cast.domain,
 		technique = cast.technique.id,
 	})
-	Projectiles.lob(muzzle(root) + Vector3.new(0, 1.5, 0), landing, flight, color, style, function(position)
-		if cast.player.Parent == nil then
-			return
-		end
-		Core.fx({
-			kind = "Blast",
-			position = position,
-			radius = radius,
-			lob = true, -- the crater, not the full-shot explosion
-			color = color,
-			domain = cast.domain,
-			technique = cast.technique.id,
-		})
-		for _, enemy in ReactionEngine.enemiesNear(position, radius, nil, cast.player) do
-			Hit.apply(cast, enemy, 0.5 + 0.6 * grown)
-		end
-		local burning = table.clone(cast)
-		burning.coef = cast.coef * 0.4
-		Entities.field(burning, position, radius, 3 + 2 * grown)
+	afterBeat(cast, character, HOP_TIME, function(now)
+		-- from above the head, where the hop holds the ball
+		local origin = now.Position + Vector3.new(0, 4.5 + size / 2, 0)
+		Projectiles.lob(origin, landing, SPIKE_FLIGHT, color, style, function(position)
+			if cast.player.Parent == nil then
+				return
+			end
+			Core.fx({
+				kind = "Blast",
+				position = position,
+				radius = radius,
+				lob = true, -- the crater, not the full-shot explosion
+				color = color,
+				domain = cast.domain,
+				technique = cast.technique.id,
+			})
+			for _, enemy in ReactionEngine.enemiesNear(position, radius, nil, cast.player) do
+				Hit.apply(cast, enemy, 0.5 + 0.6 * grown)
+			end
+			local burning = table.clone(cast)
+			burning.coef = cast.coef * 0.4
+			Entities.field(burning, position, radius, 3 + 2 * grown)
+		end)
 	end)
 end
 
 --[[
-	Ember Bolt: a fireball grows in the hand while charging (full at GROW_TIME, kept up to 2 s more). A click (or
-	letting go of the key) throws it straight and far: size, speed and damage follow the charge, and a full one
-	explodes where it ends. A right click lobs it close instead, into a burning crater (lobFireball).
+	Ember Bolt ("Leashed Sun"): a fireball grows on a flame leash round the open hand while charging (full at
+	GROW_TIME, kept up to 2 s more). A click (or letting go of the key) slings it: one full spin (SPIN_TIME, the
+	tell), then it flies straight and far: size, speed and damage follow the charge, and a full one explodes
+	where it ends. A right click lobs it close instead: a hop, then a spike into a burning crater (lobFireball).
+	The release beats are sent once (fx "Choreo"); the projectile itself leaves here, after the beat.
 ]]
 function handlers.ChargeBolt(cast, character, root, aim, context)
 	if context.phase ~= "Release" then
-		return true -- growing: the client draws the ball in the hand from the Cast tell
+		return true -- growing: the client draws the ball on its leash from the Cast tell
 	end
 	local maxHold = Mechanics.byId.ChargeBolt.maxHold or GROW_TIME
 	local grown = math.clamp(context.hold * maxHold / GROW_TIME, 0, 1)
+	Core.fx({
+		kind = "Choreo",
+		move = "LeashedSun",
+		caster = character,
+		t0 = workspace:GetServerTimeNow(),
+		lob = context.lob == true,
+		grown = grown,
+		aim = aim,
+		color = context.kit.colorOf(cast),
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
 	if context.lob then
 		lobFireball(cast, character, root, aim, context, grown)
 		return true
@@ -306,37 +346,39 @@ function handlers.ChargeBolt(cast, character, root, aim, context)
 	local params = paramsOf(cast)
 	local direct = 0.6 + 0.75 * grown -- at most 1.35, the per-cast clamp
 	local exploded: { [Model]: boolean } = {}
-	shoot(cast, root, aim, context, {
-		radius = radius,
-		scale = direct,
-		speed = (params.speed or Frames.BOLT_SPEED) * (1.15 - 0.3 * grown), -- a big one is heavier
-		pierce = if full then 2 else 0,
-		onHit = function(target)
-			exploded[target] = true
-			onBoltHit(withOptions(cast, { push = 4 + 8 * grown }), target, direct)
-		end,
-		onEnd = if full
-			then function(position)
-				if cast.player.Parent == nil then
-					return
-				end
-				Core.fx({
-					kind = "Blast",
-					position = position,
-					radius = FULL_BLAST,
-					color = context.kit.colorOf(cast),
-					domain = cast.domain,
-					technique = cast.technique.id,
-				})
-				local blastCast = withOptions(cast, { push = 10 })
-				for _, enemy in ReactionEngine.enemiesNear(position, FULL_BLAST, nil, cast.player) do
-					if not exploded[enemy] then
-						Hit.apply(blastCast, enemy, 0.7)
+	afterBeat(cast, character, SPIN_TIME, function(now)
+		shoot(cast, now, aim, context, {
+			radius = radius,
+			scale = direct,
+			speed = (params.speed or Frames.BOLT_SPEED) * (1.15 - 0.3 * grown), -- a big one is heavier
+			pierce = if full then 2 else 0,
+			onHit = function(target)
+				exploded[target] = true
+				onBoltHit(withOptions(cast, { push = 4 + 8 * grown }), target, direct)
+			end,
+			onEnd = if full
+				then function(position)
+					if cast.player.Parent == nil then
+						return
+					end
+					Core.fx({
+						kind = "Blast",
+						position = position,
+						radius = FULL_BLAST,
+						color = context.kit.colorOf(cast),
+						domain = cast.domain,
+						technique = cast.technique.id,
+					})
+					local blastCast = withOptions(cast, { push = 10 })
+					for _, enemy in ReactionEngine.enemiesNear(position, FULL_BLAST, nil, cast.player) do
+						if not exploded[enemy] then
+							Hit.apply(blastCast, enemy, 0.7)
+						end
 					end
 				end
-			end
-			else nil,
-	})
+				else nil,
+		})
+	end)
 	return true
 end
 
