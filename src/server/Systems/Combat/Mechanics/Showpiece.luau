@@ -4,8 +4,9 @@
 	- Horizon (Event Horizon): a black hole pulls enemies in and swallows the ones that reach it into a pocket
 	  dimension (hidden at the orb, anchored, untargetable; a player sees the void on their own screen). The
 	  recast tears a rift where the caster points and spits them out there, launched (the chase can follow).
-	- Drag (Ground Drag): lunge, pin the first enemy touched face-down, and drag it where the caster steers,
-	  bowling other enemies over; the recast flings it (launched), a wall ends it in a wall slam.
+	- Reaper (Wire Reaper): one press on an enemy plays a whole choreography (Shared.Abilities.Choreo): a wall
+	  erupts behind the caster, a kick off it, a cable, a spinning slash pass, a drag through a spark trench and
+	  a smash into a second wall.
 	- TimeStop (Zero Hour): a dome where time stops. Frozen enemies are anchored; every hit the caster lands on
 	  them waits in Core's time queue and they all land, one after another, when time resumes.
 	Nothing here teleports a player across the map: the swallowed stay at the orb, only their client shows the
@@ -15,7 +16,9 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
+local Choreo = require(ReplicatedStorage.Shared.Abilities.Choreo)
 local Core = require(script.Parent.Parent.Core)
 local Hit = require(script.Parent.Parent.Hit)
 local Hold = require(script.Parent.Parent.Hold)
@@ -195,121 +198,159 @@ handlers.Horizon = function(cast, character, _root, aim, context)
 	return true
 end
 
--- Ground Drag -----------------------------------------------------------------------------------------------------
+-- Wire Reaper ------------------------------------------------------------------------------------------------------
 
-local LUNGE = 12
-local LUNGE_TIME = 0.22
-local CATCH = 5 -- studs: the first enemy this close to the caster during the lunge is pinned
-local DRAG_TIME = 1.5
-local DRAG_SPEED = 42
-local BOWL_RADIUS = 4.5
-local WALL_REACH = 4.5
+local REAPER_REACH = 26 -- studs: the target must be this close
+local AIM_PICK = 9 -- an enemy this close to the aim point is the target, else the nearest ahead
+local FAR_WALL = 16 -- studs past the target where the second wall rises (a real wall nearer is used instead)
+local R = Choreo.REAPER
 
-local function stopRunning(cast: Hit.Cast, look: Vector3)
-	Net.fire("Combat.Move", cast.player, look, 0.5, 0.05, false) -- a tiny braking move replaces the sprint
-end
-
-local function fling(cast: Hit.Cast, data: { [string]: any }, strong: boolean)
-	if data.done then
+-- Moves an NPC along its path on the server (anchored, kinematic) from `t0` (server time) to the end.
+local function drive(model: Model, path: Choreo.Path, t0: number, seconds: number, onEnd: () -> ())
+	local root = Core.root(model)
+	if root == nil then
+		onEnd()
 		return
 	end
-	data.done = true
-	local target: Model = data.target
-	if data.handle then
-		Hold.release(data.handle, data.look * (if strong then 60 else 30))
-	end
-	stopRunning(cast, data.look)
-	Hit.apply(cast, target, if strong then 1 else 0.6)
-	Status.launch(target, cast.player, if strong then 90 else 60)
-	Core.fx({ kind = "DragFling", caster = cast.player.Character, target = target, strong = strong })
-end
-
-handlers.Drag = function(cast, character, root, aim, context)
-	local kit = context.kit
-	if context.phase == "Recast" then
-		local data = (context.recast :: any).data
-		context.closeRecast()
-		fling(cast, data, true)
-		return true
-	end
-	local look = kit.flatLook(root, aim)
-	local data: { [string]: any } = { done = false, look = look }
-	Net.fire("Combat.Move", cast.player, look, LUNGE, LUNGE_TIME, false)
-	fx(cast, kit, { kind = "DragLunge", caster = character, direction = look })
-	task.spawn(function()
-		-- the server sees the lunge late: watch a little longer than it lasts
-		local deadline = os.clock() + LUNGE_TIME + 0.35
-		local target: Model? = nil
-		while os.clock() < deadline and Core.alive(character) and target == nil do
-			task.wait()
-			for _, enemy in ReactionEngine.enemiesNear(root.Position, CATCH, nil, cast.player) do
-				if not Core.isBoss(enemy) then
-					target = enemy
-					break
-				end
-			end
-		end
-		if target == nil then
+	root.Anchored = true
+	Core.state(model).heldUntil = os.clock() + seconds + 0.3
+	local connection: RBXScriptConnection
+	connection = RunService.Heartbeat:Connect(function()
+		local age = workspace:GetServerTimeNow() - t0
+		if age >= seconds or root.Parent == nil or not Core.alive(model) then
+			connection:Disconnect()
+			onEnd()
 			return
 		end
-		local pinned = target :: Model
-		data.target = pinned
-		Hit.apply(cast, pinned, 0.4)
-		data.handle = Hold.grab(character, pinned, DRAG_TIME + 0.2, Vector3.new(0, -2.3, -3.2))
-		if data.handle == nil then
-			return -- too heavy to drag (a boss, armored): the lunge just hit it
+		model:PivotTo(Choreo.sample(path, age))
+	end)
+end
+
+local function pickTarget(cast: Hit.Cast, root: BasePart, aim: Vector3, kit: any): Model?
+	for _, enemy in ReactionEngine.enemiesNear(aim, AIM_PICK, nil, cast.player) do
+		local enemyRoot = Core.root(enemy)
+		if enemyRoot and (enemyRoot.Position - root.Position).Magnitude <= REAPER_REACH then
+			return enemy
 		end
-		fx(cast, kit, { kind = "DragPin", caster = character, target = pinned })
-		Net.fire("Combat.Move", cast.player, look, DRAG_SPEED * DRAG_TIME, DRAG_TIME, true) -- steer the drag
-		context.openRecast(data)
-		local bowled: { [Model]: boolean } = { [pinned] = true }
-		local ends = os.clock() + DRAG_TIME
-		local nextTick = 0
-		while os.clock() < ends and not data.done and Core.alive(character) and Core.alive(pinned) do
-			task.wait(0.1)
-			local pinnedRoot = Core.root(pinned)
-			if pinnedRoot == nil then
-				break
+	end
+	local look = kit.flatLook(root, aim)
+	local best, bestScore = nil, -math.huge
+	for _, enemy in ReactionEngine.enemiesNear(root.Position, REAPER_REACH, nil, cast.player) do
+		local enemyRoot = Core.root(enemy)
+		local offset = if enemyRoot then (enemyRoot.Position - root.Position) * Vector3.new(1, 0, 1) else nil
+		if offset and offset.Magnitude > 0.5 then
+			local score = offset.Unit:Dot(look) - offset.Magnitude / REAPER_REACH
+			if offset.Unit:Dot(look) > 0.3 and score > bestScore then
+				best, bestScore = enemy, score
 			end
-			local heading = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
-			if heading.Magnitude > 1 then
-				data.look = heading.Unit
-			end
-			Core.fx({ kind = "DragTrail", position = pinnedRoot.Position, direction = data.look })
-			if os.clock() >= nextTick then
-				nextTick = os.clock() + 0.3
-				Hit.apply(cast, pinned, 0.12)
-			end
-			for _, other in ReactionEngine.enemiesNear(pinnedRoot.Position, BOWL_RADIUS, pinned, cast.player) do
-				if not bowled[other] then
-					bowled[other] = true -- bowled over by the body being dragged through them
-					Hit.apply(cast, other, 0.5)
-					Status.launch(other, cast.player, 60)
+		end
+	end
+	return best
+end
+
+--[[
+	Wire Reaper: one press on an enemy plays the whole choreography (Shared.Abilities.Choreo.REAPER). The server
+	picks the geometry and sends it once (fx "Choreo"); the caster's client flies its own body along the caster
+	path, an NPC target is driven along its path here, a player target's own client drives itself. Hits land on
+	the beats; the caster cannot be hit while it plays.
+]]
+handlers.Reaper = function(cast, character, root, aim, context)
+	local kit = context.kit
+	local target = pickTarget(cast, root, aim, kit)
+	local targetRoot = if target then Core.root(target) else nil
+	if target == nil or targetRoot == nil or Core.isBoss(target) or Hold.isHeld(target) then
+		Core.notice(cast.player, "Wire Reaper: no enemy in reach")
+		return true
+	end
+	local flat = (targetRoot.Position - root.Position) * Vector3.new(1, 0, 1)
+	local forward = if flat.Magnitude > 0.5 then flat.Unit else kit.flatLook(root, aim)
+	worldOnly({ character, target })
+	local below = workspace:Raycast(root.Position, Vector3.new(0, -12, 0), worldParams)
+	local ground = if below then below.Position.Y else root.Position.Y - R.standY
+	-- a real wall in the way ends the drag against it; else a conjured one rises FAR_WALL past the target
+	local ahead = workspace:Raycast(targetRoot.Position, forward * (FAR_WALL + 1), worldParams)
+	local realWall = ahead ~= nil and ahead.Distance >= 6
+	local wallFar = if ahead and realWall
+		then ahead.Position - forward * 0.6
+		else targetRoot.Position + forward * FAR_WALL
+	local geo: Choreo.Geometry = {
+		caster = root.Position,
+		target = targetRoot.Position,
+		forward = forward,
+		ground = ground,
+		wallFar = wallFar,
+	}
+	local t0 = workspace:GetServerTimeNow()
+	Core.state(character).dodgeUntil = os.clock() + R.slam + 0.1 -- untouchable while it plays
+	Core.fx({
+		kind = "Choreo",
+		move = "WireReaper",
+		caster = character,
+		target = target,
+		t0 = t0,
+		caster0 = geo.caster,
+		target0 = geo.target,
+		forward = forward,
+		ground = ground,
+		wallFar = wallFar,
+		realWall = realWall,
+		color = kit.colorOf(cast),
+		domain = cast.domain,
+		technique = cast.technique.id,
+	})
+	local victimPlayer = Players:GetPlayerFromCharacter(target)
+	if not victimPlayer then
+		drive(target, Choreo.reaperVictim(geo), t0, R.ends, function()
+			local after = Core.root(target)
+			if after and after.Parent then
+				after.Anchored = false
+				after.AssemblyLinearVelocity = -forward * 25 + Vector3.new(0, 18, 0)
+				local humanoid = Core.humanoid(target)
+				if humanoid then
+					humanoid:ChangeState(Enum.HumanoidStateType.FallingDown)
 				end
 			end
-			-- a wall ahead: the drag ends with the body slammed into it
-			worldOnly({ character, pinned })
-			local wall = workspace:Raycast(root.Position, data.look * WALL_REACH, worldParams)
-			if wall then
-				data.done = true
-				Hold.release(data.handle, nil)
-				stopRunning(cast, data.look)
-				Hit.apply(cast, pinned, 1)
-				Core.addStagger(pinned, 40)
-				Core.fx({
-					kind = "WallSlam",
-					position = wall.Position,
-					normal = wall.Normal,
-					color = kit.colorOf(cast),
-					delay = 0,
-				})
-				context.closeRecast()
-				break
+		end)
+	else
+		Core.state(target).heldUntil = os.clock() + R.ends
+	end
+	-- the hits, on the beats
+	local function beat(at: number, callback: () -> ())
+		task.delay(math.max(at - (workspace:GetServerTimeNow() - t0), 0), function()
+			if Core.alive(character) and Core.alive(target) then
+				callback()
 			end
+		end)
+	end
+	for index = 1, 3 do
+		beat(R.spinFrom + 0.05 * index, function()
+			Hit.apply(cast, target, 0.18)
+		end)
+	end
+	beat(R.hook, function()
+		Hit.apply(cast, target, 0.12)
+	end)
+	for tick = 1, 4 do
+		beat(R.dragFrom + tick * 0.22, function()
+			Hit.apply(cast, target, 0.06)
+		end)
+	end
+	beat(R.slam, function()
+		Hit.apply(cast, target, 0.75)
+		Core.addStagger(target, 45)
+		-- bystanders at the impact are hit by the wall breaking
+		for _, other in ReactionEngine.enemiesNear(wallFar, 7, target, cast.player) do
+			Hit.apply(cast, other, 0.35)
 		end
-		if not data.done then
-			context.closeRecast()
-			fling(cast, data, false) -- not flung in time: a weaker toss at the end of the drag
+	end)
+	-- the caster's own client flew the path: if it ended somewhere else (lag, cheat), put it at the path's end
+	task.delay(R.ends + 0.2, function()
+		local here = Core.root(character)
+		if here and Core.alive(character) then
+			local finish = Choreo.sample(Choreo.reaperCaster(geo), R.ends)
+			if (here.Position - finish.Position).Magnitude > 14 then
+				character:PivotTo(finish)
+			end
 		end
 	end)
 	return true

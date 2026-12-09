@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Choreo = require(script.Parent.Choreo)
 local Debris = require(script.Parent.Debris)
 local EntityFx = require(script.Parent.EntityFx)
 local Feel = require(script.Parent.Feel)
@@ -585,67 +586,9 @@ function handlers.HorizonExit(fx, _color)
 	end
 end
 
--- Ground Drag: the lunge, the pin, the trench the body carves, the fling.
-function handlers.DragLunge(fx, color)
-	local root = rootOf(fx.caster)
-	if root == nil then
-		return
-	end
-	Sfx.play("dash_whoosh", root)
-	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(Space.ground(root.Position)), WHITE, 1, 6)
-	if mine(fx.caster) then
-		Feel.speedLines(0.35, 0.8, color)
-	end
-end
-
-function handlers.DragPin(fx, color)
-	local targetRoot = rootOf(fx.target)
-	if targetRoot == nil then
-		return
-	end
-	Sfx.play("hit_heavy", targetRoot.Position)
-	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, 2.4, 2)
-	Feel.hitstop({ fx.caster, fx.target }, 0.12)
-	if mine(fx.caster) or mine(fx.target) then
-		Feel.zoomKick(8, 0.35)
-		Feel.speedLines(1.5, 0.9, color)
-	end
-end
-
-local lastTrench = 0
-function handlers.DragTrail(fx, _color)
-	if typeof(fx.position) ~= "Vector3" then
-		return
-	end
-	local at = Space.ground(fx.position)
-	local floor = Space.floor(fx.position)
-	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(at), Color3.fromRGB(150, 130, 100), 1, 3)
-	Pool.burst(Kits.shared.lines, CFrame.new(at), Color3.fromRGB(255, 220, 160), 0.8, 4)
-	if floor then
-		Debris.mark(floor, T.crack, 4, 4, nil, 0.1)
-		if os.clock() - lastTrench > 0.25 then
-			lastTrench = os.clock()
-			Debris.slabs(floor, 2.5, 2, 3)
-			Debris.fling(floor, 3, 25, 0.3)
-			Sfx.play("ground_crack", at, { volume = 0.6 })
-		end
-	end
-	if Space.nearMe(at, 25) then
-		Feel.shake(0.25)
-	end
-end
-
-function handlers.DragFling(fx, color)
-	local targetRoot = rootOf(fx.target)
-	if targetRoot == nil then
-		return
-	end
-	Sfx.play("whoosh_heavy", targetRoot.Position)
-	Pool.burst(Kits.shared.impact, CFrame.new(targetRoot.Position), color, if fx.strong then 2.5 else 1.5, 2)
-	if mine(fx.caster) and fx.strong then
-		Feel.tilt(-8, 0.4)
-		Feel.zoomKick(7, 0.35)
-	end
+-- A choreographed move (Fx/Choreo plays it; Fx/Showpieces/<Move> is its script).
+function handlers.Choreo(fx, _color)
+	Choreo.play(fx)
 end
 
 -- Zero Hour: a pale dome; inside, the world loses its colour and frozen bodies turn to grey statues.
@@ -864,8 +807,6 @@ function Interact.handle(fx: any): boolean
 	local needsCaster = fx.kind ~= "WallSlam"
 		and fx.kind ~= "Throw"
 		and not string.match(fx.kind, "^Horizon[SEC]")
-		and fx.kind ~= "DragTrail"
-		and fx.kind ~= "DragFling"
 		and fx.kind ~= "TimeMark"
 		and fx.kind ~= "TimeResume"
 		and fx.kind ~= "Slam"
@@ -973,6 +914,15 @@ end
 
 function Interact.start()
 	Net.onClient("Combat.Chase", onChase)
+	-- every choreographed move registers its script with Choreo
+	local showpieces = script.Parent:FindFirstChild("Showpieces")
+	if showpieces then
+		for _, module in showpieces:GetChildren() do
+			if module:IsA("ModuleScript") then
+				(require :: any)(module)
+			end
+		end
+	end
 	CollectionService:GetInstanceAddedSignal("Swallowed"):Connect(function(model)
 		hideSwallowed(model, true)
 	end)

@@ -445,13 +445,12 @@ t(
 	"Gravity lines up enemies for the shot."
 )
 t(
-	"Metal.IronSentinel",
-	"Iron Sentinel",
+	"Metal.WireReaper",
+	"Wire Reaper",
 	3,
-	"Minion",
-	"As now.",
-	"Rune reinforces it; Lightning uses it as a relay (R11, R13).",
-	{ summon = "Ranged" }
+	"Reaper",
+	"Press on an enemy: an iron wall erupts behind you, you kick off it, a cable snaps onto them, a spinning slash pass, then you drag them through a spark trench and smash them into a second wall.",
+	"Lightning arcs along the cable (R11)."
 )
 
 -- 12.09 Light
@@ -773,11 +772,11 @@ t(
 	{ allyStamina = 20, heal = 0 }
 )
 t(
-	"Beast.GroundDrag",
-	"Ground Drag",
+	"Beast.ApexPounce",
+	"Apex Pounce",
 	3,
-	"Drag",
-	"Pounce and pin an enemy, then drag it face-first across the ground where you steer, bowling others over. Recast to fling it; a wall ends it in a crater.",
+	"Leap",
+	"Telegraphed pounce; bonus vs Hunted.",
 	"Gravity groups targets for the pounce.",
 	{ bonusVs = { mult = 1.25, status = "Hunted" } }
 )
