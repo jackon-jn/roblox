@@ -15,10 +15,9 @@ local Choreo = require(script.Parent.Parent.Choreo)
 local Sky = require(script.Parent.Parent.Sky)
 local Debris = require(script.Parent.Parent.Debris)
 local Feel = require(script.Parent.Parent.Feel)
+local KaguraWheel = require(script.Parent.Parent.Showpieces.KaguraWheel)
 local Kits = require(script.Parent.Parent.Kits)
 local LeashedSun = require(script.Parent.Parent.Showpieces.LeashedSun)
-local MoveBook = require(script.Parent.Parent.MoveBook)
-local Moves = require(script.Parent.Parent.Moves)
 local Pool = require(script.Parent.Parent.Pool)
 local Quality = require(script.Parent.Parent.Quality)
 local Sfx = require(script.Parent.Parent.Sfx)
@@ -492,78 +491,10 @@ signatures["Fire.EmberBolt"] = {
 	end,
 }
 
--- Flame Sweep: a spinning kick; a ring of fire rolls out all the way round to its reach, flames burst up along
--- its edge and blades of flame whirl with the body.
+-- Flame Sweep is Kagura Wheel: the heel draws a brush ring that blooms into twelve flame petals. The windup is
+-- drawn from the Cast event and the rest from its Choreo event, both in Fx/Showpieces/KaguraWheel.
 signatures["Fire.FlameSweep"] = {
-	Slash = function(fx, _color, _kit, big)
-		if fx.spin ~= true then
-			return nil
-		end
-		local range = fx.range * big
-		local center = Space.ground(fx.origin)
-		local caster = fx.caster
-		if typeof(caster) == "Instance" and caster:IsA("Model") then
-			Moves.play(caster, MoveBook.spinKick, 0)
-		end
-		Sfx.play("fire_whoosh", fx.origin)
-		Sfx.play("whoosh_heavy", fx.origin, { volume = 0.9 })
-		task.delay(0.08, Sfx.play, "whoosh_heavy", fx.origin, { pitch = 1.2, volume = 0.6 })
-		-- the whirl: two flame crescents spinning round the body, a white-hot one inside
-		for index, angle in { 0, 180 } do
-			Shapes.play("crescent", {
-				cframe = CFrame.new(fx.origin) * CFrame.Angles(0, math.rad(angle), 0),
-				from = Vector3.new(range * 0.6, 1.2, range * 0.3),
-				to = Vector3.new(range * 1.9, 2, range * 0.8),
-				color = if index == 1 then ORANGE else YELLOW,
-				life = 0.3,
-				alpha = { 0, 0.2, 1 },
-				spin = -1300,
-				material = Enum.Material.ForceField,
-			})
-		end
-		Shapes.play("crescent", {
-			cframe = CFrame.new(fx.origin + UP * 0.3),
-			from = Vector3.new(range * 0.5, 0.4, range * 0.2),
-			to = Vector3.new(range * 1.4, 0.5, range * 0.45),
-			color = WHITE_HOT,
-			life = 0.18,
-			alpha = { 0.1, 1 },
-			spin = -1600,
-		})
-		-- the ring of fire rolls out to the reach
-		Shapes.play("ring", {
-			cframe = CFrame.new(center),
-			base = true,
-			from = Vector3.new(2, 2.5, 2),
-			to = Vector3.new(range * 2.1, 0.6, range * 2.1),
-			color = ORANGE,
-			life = 0.32,
-			alpha = { 0, 0.3, 1 },
-			ease = 4,
-		})
-		Pool.burst(SHOCK, CFrame.new(center), YELLOW, range * 1.4, 1)
-		-- flames burst up round the edge, chasing the spin
-		local points = Quality.count(12)
-		for index = 1, points do
-			local angle = index / points * math.pi * 2
-			local point = Space.ground(fx.origin + Vector3.new(math.cos(angle), 0, math.sin(angle)) * range * 0.85)
-			task.delay(0.015 * index, function()
-				Pool.burst(LICK, CFrame.new(point), ORANGE, 1.1 * big, 2)
-				extra(BURST, CFrame.new(point + UP), ORANGE, 0.7 * big, 1)
-			end)
-		end
-		extra(SPARKS, CFrame.new(fx.origin), YELLOW, 1.2, 16)
-		if caster == Players.LocalPlayer.Character then
-			Feel.tilt(8, 0.35) -- the spin rolls the view with it
-			Feel.zoomKick(5, 0.25)
-		end
-		local floor = Space.floor(fx.origin)
-		if floor then
-			Debris.mark(floor, T.scorch, range * 1.6, 3, nil, 0.25)
-		end
-		rumble(fx.origin, 0.45, 30)
-		return true
-	end,
+	Cast = KaguraWheel.cast,
 	entity = burningGround,
 	Hit = fireHit,
 }
