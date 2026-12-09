@@ -141,6 +141,7 @@ local function abandon(player: Player, questId: string)
 	local s = save(player)
 	if s and s.Active[questId] ~= nil then
 		s.Active[questId] = nil
+		s.Done[questId] = os.time() -- abandoning starts the repeat cooldown, so Abandon/Accept cannot farm enemies
 		Encounters.stop(player, questId)
 		sync(player)
 	end

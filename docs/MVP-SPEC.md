@@ -175,7 +175,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 | `Inventory.Unequip` | `slot: string` | `"Weapon"`, `"Armor"` or `"Relic"`; alive; not in combat | 3 |
 | `Inventory.Upgrade` | `itemId: string` | owned gear; below its max upgrade; within 12 studs of a `Forge`. Checks the gold and the materials first, then takes both; never part of the cost | 2 |
 | `Quests.Accept` | `questId: string` | known id; within 12 studs of a `QuestBoard`; level at least the quest's level; not already active; at most 3 active; repeat cooldown passed (from the saved `Done` time) | 2 |
-| `Quests.Abandon` | `questId: string` | active | 2 |
+| `Quests.Abandon` | `questId: string` | active. Abandoning starts the quest's repeat cooldown, as a completion does, so Abandon/Accept cannot farm enemies | 2 |
 | `Dungeon.Enter` | (none) | within 12 studs of a `DungeonEntrance`; alive; not in combat, a duel or a run | 1 |
 | `Dungeon.Continue` | (none) | in a run; the current floor is cleared | 1 |
 | `Dungeon.Leave` | (none) | in a run; the current floor is cleared. Banks the bag (`Progression.addGold`, `Inventory.add`) and returns the player to the entrance | 1 |
