@@ -185,10 +185,13 @@ function Story.start()
 	-- the chapter card
 	local card = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(360, 400),
+		Position = UDim2.new(0.5, 0, 0.5, 24), -- clears the objective banner
+		Size = UDim2.new(0, 360, 0.85, 0),
 		Visible = false,
 	})
+	local cardLimit = Instance.new("UISizeConstraint")
+	cardLimit.MaxSize = Vector2.new(360, 400)
+	cardLimit.Parent = card
 	Theme.pad(card, 12)
 	local cardTitle = Theme.label(card, "Chapter complete", {
 		Size = UDim2.new(1, 0, 0, 40),
@@ -209,7 +212,7 @@ function Story.start()
 		FontFace = Theme.font.bold,
 		TextSize = Theme.size.heading,
 	})
-	local choices = Theme.box(card, {
+	local choices = Theme.scroll(card, {
 		Position = UDim2.fromOffset(0, 102),
 		Size = UDim2.new(1, 0, 1, -102 - BUTTON_HEIGHT - 6),
 	})
