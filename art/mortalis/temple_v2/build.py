@@ -288,6 +288,41 @@ nt.links.new(col, bsdf.inputs["Base Color"])
 bsdf.inputs["Roughness"].default_value = 0.92
 outn = node("ShaderNodeOutputMaterial")
 nt.links.new(bsdf.outputs[0], outn.inputs[0])
+if os.environ.get("BAKE"):
+    # 1024 px PBR pass: roughness and fine relief come from the procedural material, edge wear from a bevelled HIGH copy
+    rough = math_("ADD", 0.72, math_("ADD", math_("MULTIPLY", mossmask, 0.2), math_("MULTIPLY", noise(3.0, 4), 0.12)))
+    nt.links.new(rough, bsdf.inputs["Roughness"])
+    relief = math_("SUBTRACT", math_("MULTIPLY", noise(2.2, 8), 0.5), math_("MULTIPLY", seam, 0.6))
+    bump = node("ShaderNodeBump")
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = float(os.environ.get("BUMP", "0.6")), 0.2
+    nt.links.new(relief, bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    high = obj.copy()
+    high.data = obj.data.copy()
+    high.name = "temple_HIGH"
+    sc.collection.objects.link(high)
+    bev = high.modifiers.new("b", "BEVEL")
+    bev.width, bev.segments, bev.limit_method, bev.angle_limit = 0.07, 2, "ANGLE", math.radians(35)
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = high
+    high.select_set(True)
+    bpy.ops.object.modifier_apply(modifier="b")
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(30))
+    print("HIGH tris", sum(len(p.vertices) - 2 for p in high.data.polygons))
+    for name, o in (("LOW", obj), ("HIGH", high)):
+        c = bpy.data.collections.new(name)
+        sc.collection.children.link(c)
+        sc.collection.objects.unlink(o)
+        c.objects.link(o)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "temple_bake_scene.blend"))
+    raise SystemExit
 img = bpy.data.images.new("temple_color", 512, 512)
 imn = node("ShaderNodeTexImage")
 imn.image = img

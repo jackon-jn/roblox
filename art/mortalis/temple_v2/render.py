@@ -2,9 +2,12 @@
 import bpy, math, os
 from mathutils import Vector as V
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "turnaround")
+OUT = os.environ.get("OUTDIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "turnaround")
 os.makedirs(OUT, exist_ok=True)
 sc = bpy.context.scene
+for o in bpy.data.objects:
+    if o.name.endswith("_HIGH"):
+        o.hide_render = o.hide_viewport = True
 sc.render.engine = "BLENDER_EEVEE"
 sc.view_settings.view_transform = "Standard"
 sc.render.resolution_x = sc.render.resolution_y = 900
