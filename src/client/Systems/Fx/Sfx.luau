@@ -33,6 +33,10 @@ type Unit = {
 
 local NO_HANDLE: Handle = { stop = function() end }
 
+-- Local test files (unpublished, PlaceId 0, opened in Studio for automated tests) play no combat sound: the user
+-- works next to them and hears every test otherwise. Published places (Test and the real game) are unaffected.
+local SILENT = game:GetService("RunService"):IsStudio() and game.PlaceId == 0
+
 local folder: Folder? = nil
 local host: Part? = nil
 local free: { Unit } = {}
@@ -194,16 +198,25 @@ end
 
 -- A 3D one-shot at a point, or riding a part. Skipped when MAX_LIVE sounds are already playing.
 function Sfx.play(role: string, at: Vector3 | Instance, options: Options?)
+	if SILENT then
+		return
+	end
 	pcall(start, role, at, false, options)
 end
 
 -- A 2D one-shot (menus, the local player's own feedback).
 function Sfx.ui(role: string, options: Options?)
+	if SILENT then
+		return
+	end
 	pcall(start, role, nil, false, options)
 end
 
 -- A 3D loop. Always returns a handle; handle:stop(fade?) fades it out (default FADE seconds).
 function Sfx.loop(role: string, at: Vector3 | Instance, options: Options?): Handle
+	if SILENT then
+		return NO_HANDLE
+	end
 	local ok, unit = pcall(start, role, at, true, options)
 	if not ok or not unit then
 		return NO_HANDLE
