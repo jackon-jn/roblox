@@ -25,6 +25,9 @@ Players spawn in the commoners' gate square on the main street, with the castle 
 | `BanditCamp` | invisible 4-stud part at each camp centre | `CampId` (1-3), `Radius` (50) |
 | `PlayerSpawn` | the SpawnLocation | |
 | `TrainingDummySpawn` (3), `BossDummySpawn` (1) | invisible markers in `Workspace.Map.Mortalis.TrainingGround`, a fenced dirt yard at (15, 31.5, 670) just south of the spawn gate | read by `Enemies` |
+| `QuestBoard` | `Slice.QuestBoard.Board`, anchored 8.6 x 5.4 x 0.7 part at (-20, 33.2, 556), in the spawn square | stations: the server checks 12 studs (MVP-SPEC) |
+| `Forge` | `Slice.Forge.ForgeBase`, anchored 9 x 4 x 6.4 part at (-99.1, 30, 556.3), west side of the spawn square | same |
+| `DungeonEntrance` | `Slice.DungeonMouth.Entrance`, invisible 10 x 8 x 3 part (CanCollide off) in the cave mouth at (-130, 33.9, 669.5) | same; the cave is about 137 studs (roughly 30 s on foot) from the spawn, outside the SafeZone (centre distance about 318, radius 240) |
 
 `Workspace.Map.Mortalis` has `WorldName` = "Mortalis". `Lighting` has `AmbienceProfile` = "Mortalis" (turns on the client Ambience system).
 
@@ -43,6 +46,15 @@ Performance pass (2026-12-07, Studio playtest, character inside Thornwood): the 
 In play, the client system `src/client/Systems/Ambience` runs a slow cycle (20 minutes) from golden afternoon to warm dusk and back, computed from server time so every player sees the same sky. Values live in `src/shared/Ambience/Palette.luau` (tuned against the user's reference screenshots). Fireflies appear around the player at dusk (a local particle box parented to the camera).
 
 The edit-time Lighting in `Test` is the golden-afternoon end of the palette, plus ColorShift_Top (255, 196, 128), a Clouds object under Terrain, Sky SunAngularSize 14, DepthOfField removed, LightingStyle Soft. Lighting is shared: tell the other dev before changing it.
+
+Slice pass (2026-12-10, `map`, issue #64): Studio-side Lighting values that Ambience does not set, old to new: ShadowSoftness 0.25 to 0.35; EnvironmentDiffuseScale 0.5 to 0.6; EnvironmentSpecularScale 0.25 to 0.45; ColorShift_Top (255, 196, 128) to (255, 214, 170); Bloom Size 24 to 32; Bloom Threshold 1.2 to 1.0. SunRays Spread stays 0.6. `Technology` could not be read from script, so it was not changed.
+
+## Slice: spawn square and castle front (2026-12-10)
+
+Folder `Workspace.Map.Mortalis.Slice`, built by `tools/worldgen/mortalis_slice.luau` (`M.run()` then `M.cave()`; `cave()` only adds terrain and is not re-runnable): cobble plaza, QuestBoard, Forge (chimney smoke, furnace light), signpost with three boards, castle front (gatehouse plinths, string courses, corbels, arrow slits, pennants, jambs, lintel, banners, 8 braziers up the approach), the cave mouth (Rock/Slate terrain mound at about (-130, 30, 700) with a carved tunnel, `DungeonMouth` frame, violet glow) and `CaveDressing` (slate jambs, lintel, boulders, flagstone path to town). The `CaveDressing` folder was added by hand in Studio, not by the script.
+New MaterialVariants in MaterialService (made with Studio generate_material, no upload by hand): LimestoneBrick (Limestone), WeatheredCobble (Cobblestone), SlateRoof (Slate), DarkOakPlank (WoodPlanks). Decoration has CanCollide, CanTouch, CanQuery off; QuestBoard and Forge bases are solid.
+`Slice.Breakup` (also in the generator, `M.breakup`): overlay on the two manors flanking the approach, as the existing Limestone boxes stay untouched: darker plinth and cap, cornice with a shadow line, recessed windows (sill, head, reveals, shutters). The big castle curtain wall, round towers and the manor boxes themselves are Limestone/Plastic parts WITHOUT a MaterialVariant, so the four variants show only on Slice parts (not applied to the old geometry yet; that is a decision for the owner).
+Not measured: triangles and draw calls (not readable from script). A 10 s frame-time A/B in Studio Play (Slice present vs `Slice.Parent = nil` on the client) gave 66.7 ms in both, twice: Studio held about 15 fps, so it says nothing about the slice's cost.
 
 ## Rebuild
 
