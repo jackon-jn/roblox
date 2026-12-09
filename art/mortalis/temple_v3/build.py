@@ -428,7 +428,7 @@ edge = math_("MULTIPLY", math_("SUBTRACT", 0.93, axisness), 12.0, True)
 stone = mix(math_("MULTIPLY", edge, 0.8), stone, (0.45, 0.43, 0.38, 1))
 # vegetation tagged in geometry: veg 1 = moss/vine green, 0.5 = root brown
 veg = node("ShaderNodeAttribute", attribute_name="veg").outputs["Fac"]
-moss = ramp(noise(5.0, 3), [(0.2, (0.075, 0.115, 0.03, 1)), (0.8, (0.15, 0.21, 0.055, 1))])
+moss = ramp(noise(5.0, 3), [(0.2, (0.045, 0.07, 0.025, 1)), (0.8, (0.095, 0.13, 0.045, 1))])
 root = ramp(noise(7.0, 3), [(0.2, (0.06, 0.04, 0.025, 1)), (0.8, (0.13, 0.095, 0.055, 1))])
 col = mix(math_("GREATER_THAN", veg, 0.25), stone, root)
 col = mix(math_("GREATER_THAN", veg, 0.75), col, moss)
