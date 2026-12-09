@@ -9,13 +9,12 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
-local Mechanics = require(ReplicatedStorage.Shared.Abilities.Mechanics)
 local Debris = require(script.Parent.Parent.Debris)
 local Feel = require(script.Parent.Parent.Feel)
 local Kits = require(script.Parent.Parent.Kits)
+local LeashedSun = require(script.Parent.Parent.Showpieces.LeashedSun)
 local MoveBook = require(script.Parent.Parent.MoveBook)
 local Moves = require(script.Parent.Parent.Moves)
 local Pool = require(script.Parent.Parent.Pool)
@@ -37,8 +36,6 @@ local PARALLEL = Enum.ParticleOrientation.VelocityParallel
 local FIELD_LIFE = Frames.byId.Field.life
 local PILLAR_RADIUS = Frames.byId.Burst.radius
 local RUN = 4.5 -- Blazing Step's sprint (the server's Movement PARAMS run); the Cast tell does not carry it
-local GROW = 1.2 -- seconds of holding to full size (the server's GROW_TIME in Ranged.ChargeBolt, Area.ChargeLob)
-local LOB_RANGE = 30 -- Ember Bolt lobbed lands at most this far (the server's LOB_RANGE in Ranged)
 
 local function spec(key: string, props: { [string]: any }): Kits.Spec
 	props.key = "Fire." .. key
@@ -360,172 +357,6 @@ local function burningGround(
 	}
 end
 
--- Where the local player's mouse (or screen centre on touch) meets the ground.
-local function pointerGround(): Vector3?
-	local camera = workspace.CurrentCamera
-	if camera == nil then
-		return nil
-	end
-	local at = if UserInputService.MouseEnabled then UserInputService:GetMouseLocation() else camera.ViewportSize / 2
-	local ray = camera:ViewportPointToRay(at.X, at.Y)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { Players.LocalPlayer.Character :: any, camera }
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 300, params)
-	return if hit then hit.Position else nil
-end
-
--- Charging a ball of fire ---------------------------------------------------------------------------------------
-
-type Charge = {
-	parts: { Part },
-	circle: Part?,
-	flames: Pool.Unit?,
-	embers: Pool.Unit?,
-	roar: Sfx.Handle,
-	connection: RBXScriptConnection,
-}
-local charging: { [Model]: Charge } = {}
-
-local function stopCharge(caster: Model)
-	local charge = charging[caster]
-	if charge == nil then
-		return
-	end
-	charging[caster] = nil
-	charge.connection:Disconnect()
-	charge.roar:stop(0.15)
-	if charge.flames then
-		Pool.finish(charge.flames)
-	end
-	if charge.embers then
-		Pool.finish(charge.embers)
-	end
-	for _, part in charge.parts do
-		part:Destroy()
-	end
-	if charge.circle then
-		charge.circle:Destroy()
-	end
-end
-
---[[
-	A ball of fire grows at `where(diameter)` while the key is held: three steps, each with a pop and a deeper roar,
-	full at GROW (a white flash, then it throbs and shakes the caster's view until it is thrown). `small` / `full`:
-	its diameter at the start and at full size (the server's bolt or meteor size). `circle`: the caster's own client
-	shows where it would land, `circle(grown)` = the radius there.
-]]
-local function growBall(
-	fx: any,
-	where: (diameter: number) -> Vector3?,
-	small: number,
-	full: number,
-	circle: ((grown: number) -> number)?
-)
-	local caster: Model = fx.caster
-	stopCharge(caster)
-	local mechanic = Mechanics.byId[fx.mechanic]
-	local startAt = os.clock() + (if mechanic then mechanic.windup else 0.1)
-	local giveUp = os.clock() + math.clamp(fx.windup, 0.2, 6) + 0.5
-	local shell, core = Pool.part("ChargeShell"), Pool.part("ChargeCore")
-	for _, part in { shell, core } do
-		part.Shape = Enum.PartType.Ball
-		part.Material = Enum.Material.Neon
-	end
-	shell.Color, core.Color = ORANGE, WHITE_HOT
-	shell.Transparency, core.Transparency = 0.2, 0
-	local mine = caster == Players.LocalPlayer.Character
-	local ring: Part? = nil
-	if circle and mine then
-		local made = Pool.part("LandingCircle")
-		made.Shape = Enum.PartType.Cylinder
-		made.Material = Enum.Material.Neon
-		made.Color = ORANGE
-		made.Transparency = 0.65
-		ring = made
-	end
-	local at0 = where(small) or Vector3.zero
-	local charge: Charge = {
-		parts = { shell, core },
-		circle = ring,
-		flames = Pool.stream(LICK, CFrame.new(at0), ORANGE, 0.5, 30),
-		embers = Pool.stream(EMBER, CFrame.new(at0), YELLOW, 0.8, 14),
-		roar = Sfx.loop("flame_loop", shell, { volume = 0.8 }),
-		connection = nil :: any,
-	}
-	charging[caster] = charge
-	Sfx.play("charge_up", caster.PrimaryPart or at0, { volume = 0.8 })
-	local stage = 0
-	local nextShake = 0
-	charge.connection = RunService.RenderStepped:Connect(function()
-		local now = os.clock()
-		if now > giveUp or caster.Parent == nil then
-			stopCharge(caster)
-			return
-		end
-		local grown = math.clamp((now - startAt) / GROW, 0, 1)
-		-- three visible steps (0.4, 0.8, 1.2 s), eased between
-		local step = math.min(math.floor(grown * 3 + 0.001), 3)
-		if step > stage then
-			stage = step
-			local here = shell.Position
-			Sfx.play("fire_ignite", here, { pitch = 0.9 + 0.15 * step })
-			Pool.burst(STAR, CFrame.new(here), YELLOW, 0.5 + 0.35 * step, 1)
-			extra(SPARKS, CFrame.new(here), YELLOW, 0.6, 6 + 4 * step)
-			if step == 3 then
-				-- full: white flash, a shockwave off the ball and a heavier roar
-				if mine then
-					Feel.speedLines(0.35, 0.6, YELLOW)
-					Feel.zoomKick(4, 0.3)
-				end
-				Sfx.play("fire_whoosh", here)
-				Pool.flash(here, ORANGE, 18)
-				Shapes.play("ring", {
-					cframe = CFrame.new(here) * CFrame.Angles(math.pi / 2, 0, 0),
-					from = Vector3.new(full, 0.3, full),
-					to = Vector3.new(full * 3, 0.1, full * 3),
-					color = WHITE_HOT,
-					life = 0.25,
-					alpha = { 0, 1 },
-				})
-			end
-		end
-		local throb = if stage >= 3 then 1 + 0.08 * math.sin(now * 22) else 1
-		local diameter = (small + (full - small) * (stage / 3 + (grown * 3 - stage) / 3 * 0.35)) * throb
-		local at = where(diameter)
-		if at == nil then
-			return
-		end
-		shell.Size = Vector3.one * diameter
-		core.Size = Vector3.one * diameter * 0.55
-		local spin = CFrame.Angles(now * 3, now * 5, 0)
-		shell.CFrame = CFrame.new(at) * spin
-		core.CFrame = CFrame.new(at) * spin
-		if charge.flames then
-			charge.flames.attachment.WorldPosition = at
-		end
-		if charge.embers then
-			charge.embers.attachment.WorldPosition = at
-		end
-		if mine and stage >= 3 and now >= nextShake then
-			nextShake = now + 0.25
-			Feel.shake(0.12)
-		end
-		local root = caster.PrimaryPart
-		if ring and circle and root then
-			local pointer = pointerGround() or root.Position
-			local offset = (pointer - root.Position) * Vector3.new(1, 0, 1)
-			if offset.Magnitude > LOB_RANGE then
-				pointer = root.Position + offset.Unit * LOB_RANGE
-			end
-			local radius = circle(grown)
-			local floor = Space.ground(pointer)
-			ring.Size = Vector3.new(0.15, radius * 2, radius * 2)
-			ring.CFrame = CFrame.new(floor + UP * 0.12) * CFrame.Angles(0, 0, math.pi / 2)
-		end
-	end)
-end
-
 -- Techniques -----------------------------------------------------------------------------------------------------
 
 local signatures: { [string]: Signature } = {}
@@ -573,80 +404,21 @@ local function craterBlast(fx: any): boolean?
 	return true
 end
 
--- Ember Bolt: a fireball grows in the hand (three steps, full at 1.2 s, throbbing after) while a faint circle shows
--- where a lob would land. A click throws it straight and far as a solid ball of fire (a full one goes off in a big
--- explosion); a right click lobs it close, where it smashes a burning crater.
-local SMALL_BALL, FULL_BALL = 0.9 * 1.6, 3.2 * 1.6 -- the server's bolt radius x 1.6 (Projectiles' fx size)
+-- Ember Bolt ("Leashed Sun"): the charge on its flame leash, the sling, the hop and spike, and the comet in flight
+-- are Showpieces/LeashedSun (it borrows the fire looks here). The explosion, the crater and its fire stay below.
+local leashedSun = LeashedSun.build({
+	hot = HOT,
+	smoke = SMOKE_TRAIL,
+	star = STAR,
+	sparks = SPARKS,
+	explode = explode,
+})
 
 signatures["Fire.EmberBolt"] = {
-	Cast = function(fx, _color, _kit, _big)
-		local caster: Model = fx.caster
-		if fx.recast == true then
-			return nil
-		end
-		growBall(
-			fx,
-			function(diameter)
-				local hand = Space.hand(caster, false)
-				local root = caster.PrimaryPart
-				if hand == nil or root == nil then
-					return nil
-				end
-				return hand + root.CFrame.LookVector * (diameter / 2 + 0.3)
-			end,
-			SMALL_BALL,
-			FULL_BALL,
-			function(grown)
-				return 4 + 5 * grown -- the lob's crater (Ranged.lobFireball)
-			end
-		)
-		return nil -- the generic pose and hand glow still play
-	end,
-	CastEnd = function(fx)
-		stopCharge(fx.caster)
-		Moves.play(fx.caster, if fx.lob == true then MoveBook.release.hurl else MoveBook.release.throw, 0)
-		return nil
-	end,
-	Bolt = function(fx, _color, _kit, big)
-		if fx.direction.Magnitude == 0 then
-			return nil
-		end
-		local size = if type(fx.size) == "number" then fx.size else SMALL_BALL
-		local power = math.clamp(size / FULL_BALL, 0.3, 1)
-		Sfx.play("fireball_launch", fx.origin, { pitch = 1.15 - 0.35 * power })
-		Sfx.play("fire_ignite", fx.origin, { volume = 0.7 })
-		local direction = fx.direction.Unit
-		Pool.burst(LICK, Space.facing(fx.origin, direction), ORANGE, (0.6 + power) * big, 6)
-		Pool.burst(STAR, CFrame.new(fx.origin), YELLOW, (0.4 + power) * big, 1)
-		Shapes.play("cone", {
-			cframe = CFrame.lookAlong(fx.origin + direction * 1.2, -direction),
-			from = Vector3.new(0.8, 0.8, 1) * (0.6 + power),
-			to = Vector3.new(2.6, 2.6, 3.2) * (0.6 + power),
-			color = ORANGE,
-			life = 0.16,
-			alpha = { 0.1, 1 },
-		})
-		if power > 0.9 then
-			rumble(fx.origin, 0.4, 20) -- the throw of a full one kicks back
-			if Space.nearMe(fx.origin, 6) then
-				Feel.zoomKick(6, 0.3)
-				Feel.shakeAlong(-direction, 0.6)
-			end
-		end
-		return nil -- the generic bolt flies, dressed by `bolt` below
-	end,
-	bolt = {
-		trailWidth = 0.35, -- a thin heat streak: the flames and smoke carry the look
-		core = FLAME_BALL,
-		orb = SMOKE_TRAIL,
-		head = HOT,
-		ball = true,
-		impact = function(at, direction, _color, scale)
-			Sfx.play("fire_explosion_small", at)
-			explode(at, scale, direction)
-			rumble(at, 0.25, 25)
-		end,
-	},
+	Cast = leashedSun.Cast,
+	CastEnd = leashedSun.CastEnd,
+	Bolt = leashedSun.Bolt,
+	bolt = leashedSun.bolt,
 	-- a full fireball's explosion: a dome of fire, a shockwave and a scorched crater (a lob: the crater)
 	Blast = function(fx, _color, _kit, _big)
 		if fx.lob == true then
@@ -709,7 +481,13 @@ signatures["Fire.EmberBolt"] = {
 		}
 		return layers
 	end,
-	Hit = fireHit,
+	-- the one it hits feels the heat on their own screen
+	Hit = function(fx, color, kit, big, technique)
+		if fx.target == Players.LocalPlayer.Character then
+			Feel.vignette(ORANGE, 0.5, 0.45)
+		end
+		return fireHit(fx, color, kit, big, technique)
+	end,
 }
 
 -- Flame Sweep: a spinning kick; a ring of fire rolls out all the way round to its reach, flames burst up along
