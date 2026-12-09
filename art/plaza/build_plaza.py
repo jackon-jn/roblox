@@ -10,7 +10,7 @@ OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "."
 os.makedirs(OUT, exist_ok=True)
 
 COL = {  # linear-ish display colours, only used for the preview and as the glTF base colour
-    "Stone": (0.42, 0.40, 0.36), "StoneDark": (0.24, 0.23, 0.22), "Rune": (0.25, 0.55, 0.9),
+    "Stone": (0.42, 0.40, 0.36), "StoneDark": (0.24, 0.23, 0.22), "Rune": (0.12, 0.11, 0.10),
     "Plaster": (0.80, 0.72, 0.58), "Timber": (0.30, 0.18, 0.09), "Roof": (0.45, 0.17, 0.10),
     "StoneWorn": (0.55, 0.51, 0.44), "Moss": (0.27, 0.33, 0.19), "RoofDark": (0.30, 0.12, 0.08),
     "Rift": (0.35, 0.65, 1.0), "Wood": (0.50, 0.34, 0.18), "Cloth": (0.55, 0.12, 0.14), "Iron": (0.18, 0.18, 0.2),
@@ -25,9 +25,9 @@ def mat(name):
         b = m.node_tree.nodes["Principled BSDF"]
         b.inputs["Base Color"].default_value = (*COL[name], 1)
         b.inputs["Roughness"].default_value = 0.9
-        if name in ("Rune", "Rift"):
+        if name == "Rift":
             b.inputs["Emission Color"].default_value = (*COL[name], 1)
-            b.inputs["Emission Strength"].default_value = 0.7 if name == "Rift" else 1.5
+            b.inputs["Emission Strength"].default_value = 0.7
     return m
 
 
@@ -144,6 +144,22 @@ def rotated(a, m, c, s, ang, rnd, taper=None):
     return vs
 
 
+def marks(a, k, am, mid, wid, arc, y, cz, rnd):
+    """Carved mark from parallel strokes and dots only (never crossing strokes, no letters). Position (u radial, v tangential)."""
+    kind = k % 3
+    parts = []  # (u, v, size_u, size_v)
+    if kind == 0:
+        parts = [(0, 0, wid * 0.5, 0.28), (wid * 0.3, arc * 0.3, 0.4, 0.4), (wid * 0.3, -arc * 0.3, 0.4, 0.4)]
+    elif kind == 1:
+        parts = [(0, arc * 0.14, wid * 0.5, 0.26), (0, -arc * 0.14, wid * 0.5, 0.26), (-wid * 0.3, 0, 0.4, 0.4)]
+    else:
+        parts = [(0, -arc * 0.2, wid * 0.55, 0.26), (wid * 0.08, 0, wid * 0.35, 0.26), (-wid * 0.05, arc * 0.2, wid * 0.45, 0.26)]
+    for u, v, su, sv in parts:
+        r = mid + u
+        t = am + v / mid
+        rotated(a, "Rune", (r * math.cos(t), y, cz + r * math.sin(t)), (su, 0.3, sv), t, rnd)
+
+
 def gate():
     a = Asset("WorldGate")
     R_out, R_in, depth, cz = 18.0, 11.5, 6.0, 21.0  # ring in the X-Z plane, facing +-Y
@@ -165,20 +181,18 @@ def gate():
         radial = mid + (rnd.uniform(-0.3, 0.3) if i not in broken else (0.9 if i == 4 else -1.0))
         if i in broken:  # cracked and chipped: shorter, offset block
             wid *= 0.72
-        rotated(a, m, (radial * math.cos(am), rnd.uniform(-0.3, 0.3), cz + radial * math.sin(am)), (wid, d, arc), am, rnd)
-        if i % 3 == 0 and i not in broken:  # carved rune plate on both faces
+        yj = rnd.uniform(-0.3, 0.3)
+        rotated(a, m, (radial * math.cos(am), yj, cz + radial * math.sin(am)), (wid, d, arc), am, rnd)
+        if i % 3 == 0 and i not in broken:  # carved mark on both faces, 0.5 thick so it stands 0.1-0.2 proud of the face
             for sgn in (-1, 1):
-                rotated(a, "Rune", (mid * math.cos(am), sgn * (d / 2 + 0.05), cz + mid * math.sin(am)), (wid * 0.4, 0.3, arc * 0.5), am, rnd)
+                marks(a, i // 3, am, mid, wid, arc, yj + sgn * (d / 2 + 0.05), cz, rnd)
     # keystone: tall wedge, clearly larger than its neighbours, with a rune diamond
     a.box("StoneDark", (0, 0, cz + R_out - 0.8), (5.0, depth + 1.8, 6.4), taper=1.0)
     a.box("StoneWorn", (0, 0, cz + R_out + 2.6), (6.4, depth + 2.4, 1.2))
-    for sgn in (-1, 1):
-        a.box("Rune", (0, sgn * (depth / 2 + 1.2), cz + R_out - 0.6), (1.6, 0.35, 2.6))
-    # inner-face rune band, 24 glowing marks round the opening
-    for i in range(16):
-        t = i / 16 * math.tau
-        r = R_in - 0.15
-        rotated(a, "Rune", (r * math.cos(t), 0, cz + r * math.sin(t)), (0.35, 1.6, 2.0), t, rnd)
+    for sgn in (-1, 1):  # two parallel strokes and a dot, no crossing strokes
+        for dx in (-0.45, 0.45):
+            a.box("Rune", (dx, sgn * (depth / 2 + 1.2), cz + R_out - 0.6), (0.3, 0.12, 2.2))
+        a.box("Rune", (0, sgn * (depth / 2 + 1.2), cz + R_out + 0.7), (0.4, 0.12, 0.4))
     # rubble from the broken stones
     for k in range(4):
         t = rnd.uniform(0, math.tau)

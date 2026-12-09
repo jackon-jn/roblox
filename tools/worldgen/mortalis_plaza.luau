@@ -119,18 +119,21 @@ function M.run()
 		)
 		blk.MaterialVariant = "LimestoneBrick"
 	end
-	for i = 0, 63 do
-		local th = i / 64 * 360
-		local p = at(th, R + 0.8, TOP + 0.5)
-		part(
+	-- outer kerb: same stone, size and variant as the inner kerb (160 blocks, 1.0 high, 1.5 wide)
+	for i = 0, 159 do
+		local th = i / 160 * 360
+		local p = at(th, R + 0.8, TOP + 0.45)
+		local v = rnd:NextInteger(-4, 4)
+		local blk = part(
 			folder,
 			"Kerb",
-			Vector3.new(4.6, 1.6, 2.4 + rnd:NextNumber(0, 0.6)),
-			p,
+			Vector3.new(1.5, 1, 2 * math.pi * (R + 0.8) / 160 * 1.02),
+			p * CFrame.Angles(0, math.pi / 2, 0),
 			"stone",
-			Color3.fromRGB(176, 164, 142),
+			Color3.fromRGB(130 + v, 120 + v, 108 + v),
 			true
 		)
+		blk.MaterialVariant = "LimestoneBrick"
 	end
 	-- paving seams: a few darker slabs and scuffs so the disc does not read as one texture
 	for _ = 1, 36 do
