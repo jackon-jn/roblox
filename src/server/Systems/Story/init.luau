@@ -44,6 +44,26 @@ local function current(player: Player): (Chapters.Chapter?, Chapters.Step?)
 	return chapter, if chapter and story then chapter.steps[story.Step] else nil
 end
 
+-- Where the objective pointer aims: the NPC or point the step names, or the first camp of the enemy kind.
+-- shortcut: first match only, so a kill step with several camps points at one; pick the nearest if that matters.
+local function targetOf(step: Chapters.Step): Vector3?
+	local tag = if step.event == "talk"
+		then "StoryNpc"
+		elseif step.event == "reach" then "StoryPoint"
+		elseif step.event == "kill" then "BanditCamp"
+		else nil
+	if tag == nil then
+		return nil
+	end
+	local attribute = if step.event == "kill" then "Kind" else "StoryId"
+	for _, instance in CollectionService:GetTagged(tag) do
+		if instance:IsA("PVInstance") and instance:GetAttribute(attribute) == step.key then
+			return instance:GetPivot().Position
+		end
+	end
+	return nil
+end
+
 local function sendState(player: Player, dialogue: { Chapters.Line }?)
 	local story = saved(player)
 	local chapter, step = current(player)
@@ -58,6 +78,7 @@ local function sendState(player: Player, dialogue: { Chapters.Line }?)
 		count = story.Count,
 		goal = if step.event == "level" then 1 else step.count,
 		dialogue = dialogue,
+		target = targetOf(step),
 	})
 end
 
@@ -94,7 +115,18 @@ function advance(player: Player)
 		story.Chapter = nextChapterId(story)
 		story.Step = if story.Chapter == "" then 0 else 1
 		sendState(player)
-		Net.fire("Story.ChapterDone", player, { chapter = chapter.id, next = chapter.unlocks or {} })
+		local xp, gold = 0, 0
+		for _, each in chapter.steps do
+			xp += if each.reward then each.reward.xp else 0
+			gold += if each.reward then each.reward.gold else 0
+		end
+		Net.fire("Story.ChapterDone", player, {
+			chapter = chapter.id,
+			name = chapter.name,
+			xp = xp,
+			gold = gold,
+			next = chapter.unlocks or {},
+		})
 		checkConditions(player)
 	else
 		sendState(player, step.dialogue)
