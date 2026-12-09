@@ -72,6 +72,18 @@ function Inventory.count(player: Player, itemId: string): number
 	return if inv then inv.Items[itemId] or 0 else 0
 end
 
+function Inventory.isEquipped(player: Player, itemId: string): boolean
+	local inv = saved(player)
+	if inv then
+		for _, equipped in inv.Equipped do
+			if equipped == itemId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Adds up to maxStack; false for an unknown id, a bad count or when nothing fits.
 function Inventory.add(player: Player, itemId: string, count: number): boolean
 	local inv = saved(player)
