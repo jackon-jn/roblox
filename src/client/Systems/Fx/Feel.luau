@@ -1,8 +1,9 @@
 --!strict
 -- Hit feel: camera shake (trauma model), a short field-of-view punch, hitstop (the animations of the bodies in a
 -- strong hit freeze for a few frames; the client cannot freeze server physics), the white impact flash on a
--- target, anime impact frames and a release blur. Local and cosmetic only; Reduced Motion turns the screen
--- effects off.
+-- target, anime impact frames and a release blur. The anime screen language on top: speed lines, a zoom kick, a
+-- dutch tilt, a vignette pulse and a shake along the hit's direction. All of it modifies the player's own camera
+-- (never takes it over). Local and cosmetic only; Reduced Motion turns the screen effects off.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -40,6 +41,15 @@ local impactAt = 0
 local white: Frame? = nil
 local blur: BlurEffect? = nil
 local frozen: { [AnimationTrack]: number } = {} -- tracks held by hitstop, with the speed to give back
+local kickDegrees, kickFrom, kickSeconds = 0, 0, 0 -- zoom kick: narrower by kickDegrees, easing back
+local tiltDegrees, tiltFrom, tiltSeconds = 0, 0, 0 -- dutch roll, easing back
+local along = Vector2.zero -- directional shake, in screen axes (studs), a damped spring
+local alongFrom = 0
+local lines: { Frame } = {}
+local linesGui: ScreenGui? = nil
+local linesUntil, linesStrength, linesColor = 0, 0, Color3.new(1, 1, 1)
+local vignetteGui: ScreenGui? = nil
+local LINE_COUNT = 30
 
 -- Adds shake: 0.3-0.55 is a light hit, 1 a strong one, up to 1.6 a heavy quake.
 function Feel.shake(amount: number)
@@ -47,7 +57,173 @@ function Feel.shake(amount: number)
 end
 
 local function fovIdle(now: number): boolean
-	return punchAge > PUNCH_HOLD + PUNCH_EASE and now > chargeUntil + CHARGE_SNAP
+	return punchAge > PUNCH_HOLD + PUNCH_EASE and now > chargeUntil + CHARGE_SNAP and now > kickFrom + kickSeconds
+end
+
+--[[
+	Zoom kick: the view narrows by `degrees` almost at once (a punch-in on the impact), then eases back over
+	`seconds`. Stronger kicks replace weaker ones still running.
+]]
+function Feel.zoomKick(degrees: number, seconds: number)
+	local camera = workspace.CurrentCamera
+	local now = os.clock()
+	if camera == nil or GuiService.ReducedMotionEnabled then
+		return
+	end
+	local left = if now < kickFrom + kickSeconds then kickDegrees * (1 - (now - kickFrom) / kickSeconds) else 0
+	if degrees < left then
+		return
+	end
+	if fovIdle(now) then
+		baseFov = camera.FieldOfView
+	end
+	kickDegrees, kickFrom, kickSeconds = degrees, now, math.max(seconds, 0.05)
+end
+
+-- Dutch tilt: the view rolls `degrees` (sign = side) on a big hit, easing level over `seconds`.
+function Feel.tilt(degrees: number, seconds: number)
+	if GuiService.ReducedMotionEnabled then
+		return
+	end
+	tiltDegrees, tiltFrom, tiltSeconds = degrees, os.clock(), math.max(seconds, 0.05)
+end
+
+-- A shake that throws the view along `direction` (world) and springs back: the hit's force reads on screen.
+function Feel.shakeAlong(direction: Vector3, amount: number)
+	local camera = workspace.CurrentCamera
+	if camera == nil or GuiService.ReducedMotionEnabled or direction.Magnitude < 1e-3 then
+		return
+	end
+	local local_ = camera.CFrame:VectorToObjectSpace(direction.Unit)
+	local flat = Vector2.new(local_.X, local_.Y)
+	if flat.Magnitude < 0.2 then
+		flat = Vector2.new(0, -1) -- straight into or out of the screen: a downward thump
+	end
+	along = flat.Unit * amount
+	alongFrom = os.clock()
+end
+
+local function linesLayer(): ScreenGui
+	local gui = linesGui
+	if gui and gui.Parent then
+		return gui
+	end
+	local made = Instance.new("ScreenGui")
+	made.Name = "FxSpeedLines"
+	made.IgnoreGuiInset = true
+	made.ResetOnSpawn = false
+	made.DisplayOrder = 40
+	table.clear(lines)
+	for index = 1, LINE_COUNT do
+		local line = Instance.new("Frame")
+		line.BorderSizePixel = 0
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.BackgroundTransparency = 1
+		line:SetAttribute("Angle", (index + math.random() * 0.6) / LINE_COUNT * math.pi * 2)
+		line:SetAttribute("Phase", math.random())
+		line.Parent = made
+		table.insert(lines, line)
+	end
+	made.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	linesGui = made
+	return made
+end
+
+--[[
+	Speed lines: thin streaks rushing out from the screen centre for `seconds` (a dash, a dive, a charge at full).
+	`strength` 0..1 sets how many and how bright.
+]]
+function Feel.speedLines(seconds: number, strength: number, color: Color3?)
+	if GuiService.ReducedMotionEnabled then
+		return
+	end
+	linesLayer()
+	linesUntil = math.max(linesUntil, os.clock() + seconds)
+	linesStrength = math.clamp(strength, 0, 1)
+	linesColor = color or Color3.new(1, 1, 1)
+end
+
+--[[
+	Vignette: the screen's edges darken toward `color` and clear over `seconds` (a heavy blow, a dark power).
+	Four gradient frames, one per edge.
+]]
+function Feel.vignette(color: Color3, seconds: number, strength: number?)
+	if GuiService.ReducedMotionEnabled then
+		return
+	end
+	local gui = vignetteGui
+	if gui == nil or gui.Parent == nil then
+		local made = Instance.new("ScreenGui")
+		made.Name = "FxVignette"
+		made.IgnoreGuiInset = true
+		made.ResetOnSpawn = false
+		made.DisplayOrder = 39
+		for _, side in { 0, 90, 180, 270 } do
+			local edge = Instance.new("Frame")
+			edge.BorderSizePixel = 0
+			edge.AnchorPoint = Vector2.new(0.5, 0.5)
+			edge.Position = UDim2.fromScale(0.5, 0.5)
+			local vertical = side == 90 or side == 270
+			edge.Size = if vertical then UDim2.fromScale(1, 1) else UDim2.fromScale(1, 1)
+			local gradient = Instance.new("UIGradient")
+			gradient.Rotation = side
+			gradient.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.28, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			gradient.Parent = edge
+			edge.BackgroundTransparency = 1
+			edge.Parent = made
+		end
+		made.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+		vignetteGui = made
+		gui = made
+	end
+	local strongest = 1 - math.clamp(strength or 0.55, 0, 1)
+	for _, edge in (gui :: ScreenGui):GetChildren() do
+		if edge:IsA("Frame") then
+			edge.BackgroundColor3 = color
+			edge.BackgroundTransparency = strongest
+			TweenService:Create(edge, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				BackgroundTransparency = 1,
+			}):Play()
+		end
+	end
+end
+
+local function drawLines(now: number)
+	local gui = linesGui
+	if gui == nil then
+		return
+	end
+	local on = now < linesUntil
+	gui.Enabled = on
+	if not on then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local size = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local centre = size / 2
+	local reach = size.Magnitude / 2
+	local fade = math.clamp((linesUntil - now) / 0.15, 0, 1)
+	for index, line in lines do
+		local angle = line:GetAttribute("Angle") :: number
+		local phase = line:GetAttribute("Phase") :: number
+		local shown = index <= math.ceil(LINE_COUNT * (0.35 + 0.65 * linesStrength))
+		-- each streak rushes outward and starts again, a different speed each
+		local t = (now * (2.2 + phase) + phase) % 1
+		local distance = reach * (0.42 + 0.55 * t)
+		local length = reach * (0.12 + 0.18 * phase) * (0.6 + linesStrength)
+		local direction = Vector2.new(math.cos(angle), math.sin(angle))
+		local at = centre + direction * distance
+		line.Visible = shown
+		line.BackgroundColor3 = linesColor
+		line.BackgroundTransparency = 1 - (0.25 + 0.5 * linesStrength) * fade * (1 - t * 0.6)
+		line.Size = UDim2.fromOffset(length, 1 + math.floor(2 * phase + linesStrength))
+		line.Position = UDim2.fromOffset(at.X, at.Y)
+		line.Rotation = math.deg(angle)
+	end
 end
 
 function Feel.punch()
@@ -278,13 +454,30 @@ local function step(dt: number)
 		end
 	end
 	local now = os.clock()
+	drawLines(now)
+	if not GuiService.ReducedMotionEnabled then
+		-- the directional shake: thrown along the hit, springing back over about 0.3 s
+		local age = now - alongFrom
+		if age < 0.35 then
+			local spring = math.exp(-age * 11) * math.cos(age * 38)
+			camera.CFrame *= CFrame.new(along.X * spring, along.Y * spring, 0)
+		end
+		-- the dutch tilt: a roll about the view axis, easing level
+		local tiltAge = now - tiltFrom
+		if tiltAge < tiltSeconds then
+			local ease = 1 - tiltAge / tiltSeconds
+			camera.CFrame *= CFrame.Angles(0, 0, math.rad(tiltDegrees) * ease * ease)
+		end
+	end
 	if not fovIdle(now) then
 		punchAge += dt
 		local punch = 1 - math.clamp((punchAge - PUNCH_HOLD) / PUNCH_EASE, 0, 1)
 		local charge = if now <= chargeUntil
 			then ((now - chargeFrom) / (chargeUntil - chargeFrom)) ^ 2
 			else 1 - math.clamp((now - chargeUntil) / CHARGE_SNAP, 0, 1)
-		camera.FieldOfView = baseFov - PUNCH_FOV * punch + chargeWiden * charge
+		local kickAge = now - kickFrom
+		local kick = if kickAge < kickSeconds then math.min(kickAge / 0.04, 1) * (1 - kickAge / kickSeconds) ^ 2 else 0
+		camera.FieldOfView = baseFov - PUNCH_FOV * punch + chargeWiden * charge - kickDegrees * kick
 		fovTouched = true
 	elseif fovTouched then
 		camera.FieldOfView = baseFov -- both just ended: land exactly on the player's own view
@@ -293,7 +486,7 @@ local function step(dt: number)
 end
 
 function Feel.start()
-	RunService:BindToRenderStep("FxFeel", Enum.RenderPriority.Camera.Value + 2, step) -- after Cine
+	RunService:BindToRenderStep("FxFeel", Enum.RenderPriority.Camera.Value + 2, step) -- after the default camera
 end
 
 return Feel

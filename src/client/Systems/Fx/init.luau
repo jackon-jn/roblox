@@ -585,6 +585,7 @@ function handlers.Cast(fx, color, kit, big)
 	end
 	if fx.recast == true and caster == Players.LocalPlayer.Character and fx.technique == SkyAim.technique() then
 		SkyAim.dived() -- the dive started (whatever sent it): the circle goes and the view eases back
+		Feel.speedLines(0.6, 1)
 	end
 	if technique and technique.rank == 3 and caster == Players.LocalPlayer.Character and fx.recast ~= true then
 		Feel.charge(CHARGE_WIDEN, windup) -- a big move's wind-up pulls the view wide; the release snaps it back
@@ -731,6 +732,7 @@ local function onMove(direction: any, distance: any, duration: any)
 	end
 	local unit = direction.Unit
 	Sfx.ui("dash_whoosh", { volume = 0.7 })
+	Feel.speedLines(math.clamp(duration, 0.15, 0.6) + 0.1, 0.45) -- the rush of a dash on your own screen
 	Pool.burst(Kits.byDomain.Basic.haze, CFrame.new(ground(root.Position)), DUST, 0.7, 4)
 	Pool.burst(Kits.shared.lines, facing(root.Position + unit * 2, -unit), WHITE, 1, 7)
 	local ghost = Pool.stream(Kits.shared.ghost, CFrame.new(root.Position), WHITE, 1.1, 30)
