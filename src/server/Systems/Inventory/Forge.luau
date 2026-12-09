@@ -38,6 +38,7 @@ type Attempt = {
 	bonus: number,
 	lastStrike: number,
 	guaranteed: boolean,
+	fails: number, -- pity count before this attempt's +1, so a full bar (fails >= needed) means guaranteed
 	charm: boolean,
 	essence: string?,
 	pumps: number,
@@ -103,18 +104,24 @@ local function audience(a: Attempt): { Player }
 	return list
 end
 
+-- The chance the quench will roll with: 1 on a guaranteed attempt, else base + strike bonus (capped).
+local function shownChance(a: Attempt, bonus: number): number
+	return if a.guaranteed then 1 else Forge.chance(a.reach, bonus, a.charm)
+end
+
 local function sendState(a: Attempt, empty: boolean)
-	local payload = nil
+	local payload: any = { owner = a.player.UserId, over = true } -- tells watchers whose attempt ended
 	if not empty then
-		local data = forgeData(a.inv)
 		payload = {
 			itemId = a.itemId,
+			owner = a.player.UserId,
 			reach = a.reach,
-			chance = Forge.chance(a.reach, a.bonus, a.charm),
-			pityFails = data.Pity[a.itemId] or 0,
+			chance = shownChance(a, 0),
+			pityFails = a.fails,
 			pityNeeded = Forge.pityNeeded(a.reach),
 			startAt = a.startAt,
 			heatEndsAt = a.startAt + Forge.HEAT_SECONDS,
+			hotSeconds = a.hotSeconds,
 			charm = a.charm,
 			essence = a.essence,
 		}
@@ -133,7 +140,7 @@ local function resolve(a: Attempt, reason: string)
 		attempts[a.player] = nil
 	end
 	local data = forgeData(a.inv)
-	local chance = Forge.chance(a.reach, a.bonus, a.charm)
+	local chance = shownChance(a, a.bonus)
 	local success = reason ~= "Crack" and (a.guaranteed or math.random() < chance)
 	local history: { Attempts: number, Best: number } = data.History[a.itemId] or { Attempts = 0, Best = 0 }
 	history.Attempts += 1
@@ -213,6 +220,7 @@ local function begin(player: Player, itemId: string, essenceId: string?, useChar
 		bonus = 0,
 		lastStrike = -1,
 		guaranteed = fails >= Forge.pityNeeded(reach),
+		fails = fails,
 		charm = charm,
 		essence = essenceId,
 		pumps = 0,
@@ -262,6 +270,7 @@ local function strike(player: Player)
 		quality = quality,
 		strikes = a.strikes,
 		bonus = a.bonus,
+		chance = shownChance(a, a.bonus),
 		crackChance = Forge.crackChance(a.strikes + 1, false, a.charm),
 	})
 	if cracked then
@@ -289,6 +298,7 @@ local function bellows(helper: Player, ownerUserId: number)
 	a.lastPump[helper] = now
 	a.pumps += 1
 	a.hotSeconds += Forge.BELLOWS_EXTRA
+	sendState(a, false) -- the heat bar follows the longer hot window
 	if not a.paid[helper] then
 		a.paid[helper] = true
 		Progression.addXp(helper, Forge.HELPER_XP, "ForgeBellows")

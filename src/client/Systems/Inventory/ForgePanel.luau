@@ -1,8 +1,10 @@
 --!strict
--- The forge screen: heat bar, beat bar, Strike and Quench buttons, the exact chance and pity. It only shows what the
--- server sends (Forge.State / Hit / Result) and sends intent (Strike, Quench); every roll and timing is the server's.
+-- The forge screen: heat bar, beat bar, Strike and Quench buttons, the exact chance and pity for your own attempt, and
+-- a small "Pump bellows" panel for someone else's attempt nearby. It only shows what the server sends (Forge.State /
+-- Hit / Result) and sends intent (Strike, Quench, Bellows); every roll and timing is the server's.
 -- Also keeps the player's choice of essence and charm for the next Begin. See docs/MVP-SPEC.md, "Forge".
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -11,7 +13,10 @@ local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Parent.Theme)
 
+-- `over` is the end of the attempt of `owner`; the other fields are absent then.
 type State = {
+	owner: number,
+	over: boolean?,
 	itemId: string,
 	reach: number,
 	chance: number,
@@ -19,6 +24,7 @@ type State = {
 	pityNeeded: number,
 	startAt: number,
 	heatEndsAt: number,
+	hotSeconds: number,
 	charm: boolean,
 	essence: string?,
 }
@@ -34,20 +40,42 @@ local info: TextLabel
 local status: TextLabel
 local heatFill: Frame
 local beatFill: Frame
-local state: State? = nil
+local watchPanel: Frame
+local watchLabel: TextLabel
+local own: State? = nil
+local watched: { [number]: State } = {} -- other players' attempts near us, by owner
 local strikes = 0
-local bonus = 0
+local chance = 0
 local crackChance = 0
 
+-- The watched attempt shown on the bellows panel: the newest one still running.
+local function watchedNow(): State?
+	local best: State? = nil
+	for owner, attempt in watched do
+		if workspace:GetServerTimeNow() - attempt.startAt > Forge.TIMEOUT then
+			watched[owner] = nil -- a watcher who walked away never gets the end message
+		elseif best == nil or attempt.startAt > best.startAt then
+			best = attempt
+		end
+	end
+	return best
+end
+
 local function render()
-	local current = state
-	panel.Visible = current ~= nil or status.Text ~= ""
+	local watching = if own == nil then watchedNow() else nil
+	watchPanel.Visible = watching ~= nil
+	if watching then
+		local item = Items.byId[watching.itemId]
+		watchLabel.Text = `Someone is forging {if item then item.name else watching.itemId} +{watching.reach}`
+	end
+	panel.Visible = own ~= nil or status.Text ~= ""
+	local current = own
 	if current == nil then
 		return
 	end
 	local item = Items.byId[current.itemId]
 	title.Text = `Forging {if item then item.name else current.itemId} +{current.reach}`
-	info.Text = `Chance {math.floor(current.chance * 100 + bonus * 100 + 0.5)}%   Pity {current.pityFails}/{current.pityNeeded}`
+	info.Text = `Chance {math.floor(chance * 100 + 0.5)}%   Pity {current.pityFails}/{current.pityNeeded}`
 		.. `   Strikes {strikes}   Crack {math.floor(crackChance * 100 + 0.5)}%`
 end
 
@@ -90,16 +118,49 @@ function ForgePanel.start()
 		Net.fireServer("Forge.Quench")
 	end)
 
-	Net.onClient("Forge.State", function(data: State?)
-		if data and (state == nil or state.startAt ~= data.startAt) then
-			strikes, bonus, crackChance = 0, 0, 0
-			status.Text = ""
+	-- Someone else's attempt within 40 studs: a helper pumps the bellows (the server checks the 12 studs).
+	watchPanel = Theme.panel(gui, {
+		Size = UDim2.fromOffset(300, 84),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -90),
+		Visible = false,
+	})
+	Theme.pad(watchPanel, 8)
+	Theme.list(watchPanel, Enum.FillDirection.Vertical, 4)
+	watchLabel = Theme.label(watchPanel, "", { Size = UDim2.new(1, 0, 0, 22), TextSize = Theme.size.small })
+	local pump = Theme.button(watchPanel, "Pump bellows", { Size = UDim2.new(1, 0, 0, Theme.size.row) })
+	pump.Activated:Connect(function()
+		local watching = watchedNow()
+		if watching then
+			Net.fireServer("Forge.Bellows", watching.owner)
 		end
-		state = data
+	end)
+
+	local me = Players.LocalPlayer.UserId
+	Net.onClient("Forge.State", function(data: State?)
+		if data == nil then
+			return
+		end
+		if data.owner ~= me then
+			if data.over then
+				watched[data.owner] = nil
+			else
+				watched[data.owner] = data
+			end
+		elseif data.over then
+			own = nil
+		else
+			if own == nil or own.startAt ~= data.startAt then
+				strikes, crackChance = 0, 0
+				chance = data.chance
+				status.Text = ""
+			end
+			own = data
+		end
 		render()
 	end)
-	Net.onClient("Forge.Hit", function(hit: { quality: string, strikes: number, bonus: number, crackChance: number })
-		strikes, bonus, crackChance = hit.strikes, hit.bonus, hit.crackChance
+	Net.onClient("Forge.Hit", function(hit: { quality: string, strikes: number, chance: number, crackChance: number })
+		strikes, chance, crackChance = hit.strikes, hit.chance, hit.crackChance
 		status.Text = hit.quality .. "!"
 		render()
 	end)
@@ -111,7 +172,7 @@ function ForgePanel.start()
 				else "Failed. Materials lost."
 		render()
 		task.delay(4, function()
-			if state == nil then
+			if own == nil then
 				status.Text = ""
 				render()
 			end
@@ -123,12 +184,15 @@ function ForgePanel.start()
 	end)
 
 	RunService.RenderStepped:Connect(function()
-		local current = state
+		local current = own
 		if current == nil then
+			if watchPanel.Visible then
+				render() -- hides the bellows panel once the watched attempt is past its timeout
+			end
 			return
 		end
 		local elapsed = workspace:GetServerTimeNow() - current.startAt
-		heatFill.Size = UDim2.fromScale(math.clamp(1 - elapsed / Forge.HEAT_SECONDS, 0, 1), 1)
+		heatFill.Size = UDim2.fromScale(math.clamp(1 - elapsed / current.hotSeconds, 0, 1), 1)
 		beatFill.Size = UDim2.fromScale((elapsed % Forge.BEAT) / Forge.BEAT, 1)
 	end)
 end
