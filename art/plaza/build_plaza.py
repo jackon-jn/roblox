@@ -15,6 +15,7 @@ COL = {  # linear-ish display colours, only used for the preview and as the glTF
     "StoneWorn": (0.55, 0.51, 0.44), "Moss": (0.27, 0.33, 0.19), "RoofDark": (0.30, 0.12, 0.08),
     "ClothWhite": (0.85, 0.82, 0.75), "Sack": (0.62, 0.5, 0.3), "Produce": (0.6, 0.15, 0.1),
     "Rift": (0.35, 0.65, 1.0), "Wood": (0.50, 0.34, 0.18), "Cloth": (0.55, 0.12, 0.14), "Iron": (0.18, 0.18, 0.2),
+    "WoodLight": (0.58, 0.31, 0.13), "SackDark": (0.31, 0.16, 0.06),
 }
 
 
@@ -85,7 +86,7 @@ class Asset:
             if m in WEAR and m != "Moss":  # worn look: two-step chamfer that catches light, then chipped corners
                 es = [e for e in b.edges if e.calc_length() > 0.8 and len(e.link_faces) == 2]
                 bmesh.ops.bevel(b, geom=es, offset=0.13, offset_type="OFFSET", segments=1, affect="EDGES")
-            if m in WEAR or m in ("Timber", "Wood", "Roof", "RoofDark"):
+            if m in WEAR or m in ("Timber", "Wood", "WoodLight", "Roof", "RoofDark"):
                 for v in b.verts:
                     k = wr.random()
                     amt = wr.uniform(0.25, 0.6) if (k < 0.05 and m in WEAR and m != "Moss") else (0.02 if m == "Moss" else 0.04)
@@ -409,7 +410,128 @@ def stall():
     a.finish()
 
 
+def stall2():
+    """Market stall rebuilt on the layout of the part-built Stall5 (Plaza.MarketStalls). Front (counter, goods) faces -Y, ground z 0.
+    Stall5 pivot space (X, Y, Z) maps to (-X, Z, Y + 6): in Studio place it at Stall5's pivot turned 180 degrees about Y."""
+    a = Asset("Stall2")
+
+    def tube(m, p0, p1, r, seg=12, r2=None):
+        p0, p1 = mathutils.Vector(p0), mathutils.Vector(p1)
+        d = p1 - p0
+        b = a.bm(m)
+        vs = bmesh.ops.create_cone(b, cap_ends=True, segments=seg, radius1=r, radius2=r if r2 is None else r2, depth=d.length)["verts"]
+        bmesh.ops.rotate(b, cent=(0, 0, 0), matrix=mathutils.Vector((0, 0, 1)).rotation_difference(d).to_matrix(), verts=vs)
+        bmesh.ops.translate(b, vec=(p0 + p1) / 2, verts=vs)
+
+    def ball(m, c, r, u=6, v=3):  # r: radius or (rx, ry, rz)
+        b = a.bm(m)
+        vs = bmesh.ops.create_uvsphere(b, u_segments=u, v_segments=v, radius=1.0)["verts"]
+        bmesh.ops.scale(b, vec=r if isinstance(r, tuple) else (r, r, r), verts=vs)
+        bmesh.ops.translate(b, vec=c, verts=vs)
+
+    rnd = random.Random(7)
+
+    def lathe(m, c, rings, seg=6, twist=0.0, wob=0.0):
+        """Closed solid of revolution about z through c: rings (dz, r) bottom to top; r 0 is a pole, otherwise an n-gon cap closes the end."""
+        b = a.bm(m)
+        loops = []
+        for k, (dz, r) in enumerate(rings):
+            if r == 0:
+                loops.append([b.verts.new((c[0], c[1], c[2] + dz))] * seg)
+                continue
+            loops.append([b.verts.new((c[0] + r * (1 + wob * rnd.uniform(-1, 1)) * math.cos(t),
+                                       c[1] + r * (1 + wob * rnd.uniform(-1, 1)) * math.sin(t), c[2] + dz))
+                          for t in (2 * math.pi * j / seg + k * twist for j in range(seg))])
+        for l0, l1 in zip(loops, loops[1:]):
+            for j in range(seg):
+                b.faces.new(list(dict.fromkeys((l0[j], l0[(j + 1) % seg], l1[(j + 1) % seg], l1[j]))))  # a pole makes a triangle
+        for lp in (loops[0], loops[-1]):
+            if lp[0] is not lp[1]:
+                b.faces.new(lp)
+
+    def bevbox(m, c, s, off):
+        """Box with its four top edges chamfered by off."""
+        b = a.bm(m)
+        vs = bmesh.ops.create_cube(b, size=1.0)["verts"]
+        bmesh.ops.scale(b, vec=s, verts=vs)
+        bmesh.ops.translate(b, vec=c, verts=vs)
+        es = list({e for v in vs for e in v.link_edges if all(u.co.z > c[2] for u in e.verts)})
+        bmesh.ops.bevel(b, geom=es, offset=off, offset_type="OFFSET", segments=1, affect="EDGES")
+
+    def scallop(m, x, y, ztop, rx, rz, t, n=3):
+        """Valance tongue: half-ellipse (rx wide, rz deep) hanging from ztop, t thick along y."""
+        b = a.bm(m)
+        pts = [(x + rx * math.cos(math.pi * j / n), ztop - rz * math.sin(math.pi * j / n)) for j in range(n + 1)]
+        f = [b.verts.new((px, y - t / 2, pz)) for px, pz in pts]
+        k = [b.verts.new((px, y + t / 2, pz)) for px, pz in pts]
+        b.faces.new(f)
+        b.faces.new(k[::-1])
+        for j in range(n + 1):
+            b.faces.new((f[j], k[j], k[(j + 1) % (n + 1)], f[(j + 1) % (n + 1)]))
+
+    # counter, 0.5 lower than Stall5 (top 3.5) so the goods stand proud; planks with seams over a dark core
+    a.box("Timber", (0, 0, 1.585), (11.9, 6.8, 3.07))
+    for i in range(15):
+        a.box("Wood", (5.88 - 0.84 * i, -3.55 - rnd.choice((-0.03, 0.0, 0.03)), 1.56), (0.77, 0.4, 3.12))
+    for i in range(3):
+        a.box("Wood", (-4.2 + 4.2 * i, 3.55, 1.56), (4.13, 0.4, 3.12))
+    for k in range(5):
+        for sx in (-1, 1):
+            a.box("Wood", (sx * 6.1, -2.984 + 1.492 * k, 1.56), (0.4, 1.42, 3.12))
+    a.box("Wood", (0, 0, 0.3), (12.81, 7.71, 0.6), taper=0.985)
+    bevbox("WoodLight", (0, 0, 3.3), (13.6, 8.5, 0.4), 0.08)
+    for sx in (-1, 1):  # log posts, bases, turned knobs, braces
+        for sy in (-1, 1):
+            x, y = sx * 6.6, sy * 4.05
+            tube("WoodLight", (x, y, 0), (x, y, 9.5), 0.3, seg=8, r2=0.26)
+            a.box("Wood", (x, y, 0.394), (0.75, 0.75, 0.787), taper=0.82)
+            lathe("WoodLight", (x, y, 9.5), ((-0.36, 0), (-0.14, 0.36), (0.14, 0.36), (0.36, 0)))
+            tube("WoodLight", (x, y, 7.7), (x - sx * 1.5, y, 9.2), 0.18, seg=4)
+            tube("WoodLight", (x, y, 7.7), (x, y - sy * 1.5, 9.2), 0.18, seg=4)
+    for s in (-1, 1):  # beams, ends buried in the posts
+        tube("WoodLight", (-6.55, s * 4.05, 9.2), (6.55, s * 4.05, 9.2), 0.24, seg=6)
+        tube("WoodLight", (s * 6.6, -4.0, 9.2), (s * 6.6, 4.0, 9.2), 0.24, seg=6)
+    # awning: red sheet per slope with white stripes standing proud on both faces, rolled hem, scalloped valance
+    th = math.atan2(2.5, 5.252)  # eave z 9.568 at y -+5.283, ridge z 12.068
+    for sy in (-1, 1):
+        a.box("Cloth", (0, sy * 2.657, 10.818), (14.8, 5.8, 0.15), rx=-sy * th)
+        tube("Cloth", (-7.4, sy * 5.14, 9.57), (7.4, sy * 5.14, 9.57), 0.24, seg=6)
+        for i in range(13):
+            x = -6.831 + 1.138 * i
+            if i % 2:
+                a.box("ClothWhite", (x, sy * 2.657, 10.818), (1.138, 5.78, 0.19), rx=-sy * th)
+            scallop("Cloth" if i % 2 == 0 else "ClothWhite", x, sy * 5.14, 9.62, 0.569, 0.69, 0.12)
+    tube("Cloth", (-7.4, 0, 12.075), (7.4, 0, 12.075), 0.225, seg=6)
+
+    def crate(cx, cy, w, d, z0, h):  # light boards recessed between dark corner posts, filled to just under the rim
+        a.box("WoodLight", (cx, cy, z0 + (h - 0.1) / 2), (w - 0.24, d - 0.24, h - 0.1))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                a.box("Wood", (cx + sx * (w / 2 - 0.1), cy + sy * (d / 2 - 0.1), z0 + h / 2), (0.2, 0.2, h))
+
+    crate(-4.8, -0.5, 1.8, 1.6, 3.5, 1.2)
+    crate(-2.8, -0.2, 1.8, 1.6, 3.5, 1.2)
+    crate(3.8, -0.5, 2.0, 1.8, 3.5, 1.0)
+    crate(-4.3, -4.75, 2.2, 1.8, 0.0, 1.5)
+    apple = ((-0.2, 0), (-0.08, 0.22), (0.1, 0.22), (0.2, 0))
+    turnip = ((-0.32, 0), (-0.1, 0.3), (0.12, 0.28), (0.26, 0))
+    ball("Produce", (-4.8, -0.5, 4.6), (0.72, 0.62, 0.32))  # apple heap above the rim (4.7)
+    lathe("Produce", (-5.15, -0.75, 4.86), apple)
+    lathe("Produce", (-4.45, -0.3, 4.9), apple)
+    ball("ClothWhite", (-2.8, -0.2, 4.6), (0.72, 0.62, 0.3))  # turnips
+    lathe("ClothWhite", (-2.55, -0.45, 4.9), turnip)
+    ball("SackDark", (4.0, -0.6, 4.3), (0.44, 0.36, 0.34))  # Stall5's two potatoes
+    ball("SackDark", (3.6, -0.4, 4.4), (0.48, 0.4, 0.38))
+    lathe("ClothWhite", (-4.3, -4.75, 1.4), tuple((dz * 1.3, r * 1.3) for dz, r in turnip))  # Stall5's ground-crate turnip
+    for (m, x, y, z0, r) in (("Sack", 1.8, -0.2, 3.5, 0.804), ("Sack", 4.8, -4.95, 0.0, 1.005), ("SackDark", 2.8, -4.55, 0.0, 0.9045)):
+        zc = z0 + 0.97 * r  # flat-bottomed sack, waist, tied neck, flared top
+        lathe(m, (x, y, zc), tuple((dz * r, k * r) for dz, k in ((-0.97, 0.6), (-0.25, 1.0), (0.45, 0.8), (0.68, 0.3), (0.85, 0.5), (1.45, 0))),
+              twist=0.25, wob=0.06)
+        lathe("Wood", (x, y, zc + 0.68 * r), ((-0.09, 0.36 * r), (0.09, 0.36 * r)), seg=4)
+    a.finish()
+
+
 ONLY = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
-for f in (gate, tavern, stage, stall):
+for f in (gate, tavern, stage, stall, stall2):
     if not ONLY or f.__name__ in ONLY:
         f()
