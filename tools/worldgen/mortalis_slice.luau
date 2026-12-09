@@ -568,8 +568,8 @@ function M.run()
 	)
 	disc.Shape = Enum.PartType.Cylinder
 	disc.CanQuery = false
-	questBoard(folder, -20, 556, sq)
-	forge(folder, -100, 556, sq)
+	questBoard(folder, -38.8, 562.8, sq)
+	forge(folder, -86.1, 564.5, sq)
 	signpost(folder, -60, 546)
 	castleFront(folder)
 	M.breakup(folder)
