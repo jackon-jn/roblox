@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Banners = require(script.Parent.Banners)
 local Theme = require(script.Parent.Parent.Theme)
 
 local Story = {}
@@ -23,35 +24,27 @@ function Story.start()
 	local player = Players.LocalPlayer
 	local gui = Theme.screen("Story", 5)
 
-	-- the objective line
-	local objective = Theme.panel(gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 8),
-		Size = UDim2.fromOffset(300, 34),
-		Visible = false,
-	})
+	-- the objective line, in the shared banner column; the pointer sits under the text inside the same panel
+	local objective = Banners.slot("Objective", Banners.PRIORITY.Objective)
 	Theme.pad(objective, 6)
-	local objectiveText = Theme.label(objective, "", { Size = UDim2.fromScale(1, 1), FontFace = Theme.font.bold })
+	local objectiveText = Theme.label(objective, "", { Size = UDim2.new(1, 0, 0, 24), FontFace = Theme.font.bold })
 	Theme.fitText(objectiveText, Theme.size.body)
-
-	-- the pointer under it: an arrow that turns toward the target, and the distance in metres
-	local pointer = Theme.box(gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 46),
-		Size = UDim2.fromOffset(120, 30),
+	local pointer = Theme.box(objective, {
+		Position = UDim2.fromOffset(0, 26),
+		Size = UDim2.new(1, 0, 0, 28),
 		Visible = false,
 	})
 	local arrow = Theme.label(pointer, "▲", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromOffset(8, 15),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, -30, 0, 0),
 		Size = UDim2.fromOffset(28, 28),
-		TextSize = 24,
+		TextSize = 22,
 		TextColor3 = POINTER_COLOR,
 		FontFace = Theme.font.bold,
 	})
 	local distance = Theme.label(pointer, "", {
-		Position = UDim2.fromOffset(40, 0),
-		Size = UDim2.new(1, -40, 1, 0),
+		Position = UDim2.new(0.5, -10, 0, 0),
+		Size = UDim2.fromOffset(80, 28),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = POINTER_COLOR,
 		FontFace = Theme.font.bold,
@@ -69,6 +62,7 @@ function Story.start()
 			and root ~= nil
 			and root:IsA("BasePart")
 		pointer.Visible = show
+		objective.Size = UDim2.new(1, 0, 0, if show then 62 else 36)
 		if not show or target == nil or camera == nil or root == nil then
 			return
 		end
