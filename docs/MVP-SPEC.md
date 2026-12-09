@@ -351,8 +351,33 @@ The map builder places the chapter 1 tags in `Test`. To test in a dev place, pla
 - `Variety/Modifiers`: entries `{ id, name, text, kind = "Warning" | "Boon", rewardMult, effect = { <key> = fraction } }`. An activity rolls at most 2 modifiers, at most 1 of them a Boon. Each list of offers always has one option without modifiers. Modifiers are shown before accepting. Reward = base times the product of the Warning `rewardMult` values, capped at 2.0. The server applies the effects.
 - `Variety/Weekly`: a `rotation` list of `{ enemy, material, element }`. This week's entry is `rotation[weekNumber % #rotation + 1]`.
 
+### Dungeon and open world bridges (follow-up to #55; does not change the #55 contract)
+
+- `Dungeon.onFloorCleared(callback: (player, floor: number) -> ())`: fires on the server when a run's floor is cleared. Quests (Delve contracts) and Story (`"floor"`) subscribe.
+- **Sigils** are items with `slot = "Sigil"` and `modifiers = { modifierId }` (ids from `Variety/Modifiers`), with stack counts like any item. `Inventory.Equip` refuses them, like materials.
+  - `Dungeon.Enter` takes an optional `sigil: string?`.
+  - The server checks that the id is a Sigil item and that `Inventory.count` is at least 1.
+  - It removes one when the run starts, so a refused entry keeps the sigil.
+  - The run's modifiers come only from the item's data.
+  - Sigils drop through `Items/Loot` like other items.
+- **Deep materials:** `Dungeon/Floors` loot lists materials that no open-world `Items/Loot` entry has. The top upgrade levels in `Items/Items` need them.
+- **Rifts:**
+  - The world director places a temporary entrance tagged `DungeonEntrance` with attributes `Length` (floors, 3-5) and `Closes` (`os.time()` when it closes).
+  - Dungeon reads both on the server: no entry after `Closes`, and the run banks and ends after `Length` floors.
+  - The director destroys the entrance when it closes. A run already inside goes on.
+- **Breach:** the world director spawns enemy kinds from the first `Dungeon/Floors` range around a `BreachSite` part (tag; outside the safe zone) through `Enemies.spawn`. Their drops are normal open-world drops, plus sigils from `Items/Loot`.
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `BreachSite` | World director | where Breach enemies appear, near the cave mouth |
+| `RiftSite` | World director | places a rift entrance may open (wild only, outside the safe zone) |
+
 ### How a cheater would try it, and the answer
 
+- **Sigils and rifts:**
+  - The client names a sigil id only. Ownership, slot and count are checked on the server, and the item is taken when the run starts.
+  - Rift length and closing time are server attributes.
+  - Entry keeps the 12-stud check against the entrance's position on the server.
 - **Story:**
   - Every step is checked on the server from its own sources: prompts, positions, kill credit, level, attributes. The client sends nothing.
   - Rewards are saved once per step.

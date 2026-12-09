@@ -17,6 +17,27 @@ Story gates only the story chapters and each world's first boss clear. Quests, t
 
 Ascension applies to instanced content only: dungeon runs, hunt contracts spawned for the player or party, and clan raids. The shared open world stays at its base level, so players of every tier can share a server.
 
+## Open world and dungeon: one loop
+
+The open world is where players **prepare**: shared servers, death costs nothing, hunting, gathering, quests, events, meeting people. The dungeon is where players **risk**: the run bag can be lost, survival needs apply only there (#67), and deeper floors pay more. Each side feeds the other, so neither turns into a side mode:
+
+hunt in the world → drops and sigils → supplies and gear in town → a run with a chosen sigil → deep materials banked → the Forge in town → harder sigils and Ascension.
+
+| # | Bridge | Direction | What the player does | Built in |
+|---|---|---|---|---|
+| 1 | **Sigils** | world → dungeon | Elites, Tempered variants, events and bounties drop sigils. A sigil used at the entrance starts a run with its listed modifiers and their reward multiplier, and runs without one stay plain. Harder world content drops harder sigils. | Items (slot `Sigil`), Dungeon follow-up, `Variety/Modifiers` |
+| 2 | **Deep materials** | dungeon → world | Floors drop materials the open world never drops. The Forge needs them for the top upgrade levels, so every run ends back in town. | data: `Dungeon/Floors`, `Items/Items` |
+| 3 | **Breach** | dungeon → world | A world event: dungeon enemies spill out around the cave mouth (outside the safe zone) for a few minutes. Anyone on the server can fight them, and they drop sigils. | World director (#65) |
+| 4 | **Rifts** | world → dungeon | A world event opens a temporary entrance somewhere in the wild for about 10 minutes. It leads to a short 3-5 floor run themed on this week's featured family. The slides call these "hidden dungeons". | World director (#65), Dungeon follow-up |
+| 5 | **Delve contracts** | world → dungeon | Board contracts such as "reach floor 10 in one run". The story's last step of each chapter also leads into a dungeon. | Quests follow-up, Story |
+| 6 | **Supplies** | world → dungeon | Cave survival (hunger, thirst, injuries) needs rations, water and splints, made in town from open-world materials. This gives farming a purpose. | #67 cave survival, Inventory |
+| 7 | **Party at the entrance** | world → dungeon | Players who meet in the world enter together from the entrance. | Co-op (#66) |
+| 8 | **Shown in town** | dungeon → world | The best floor appears as a title and on a plaza board, and dungeon kills fill the Bestiary and clan points. | Story/Bestiary/Clans, map |
+
+Rules:
+- The open world alone is enough for the story and base gear. The dungeon adds the top upgrade levels and the best loot (sidegrades and materials, never a required gate for the story beyond its own boss).
+- Leaving a run always returns the player to the entrance they used, so the walk back through the wild is part of the trip.
+
 ## Keeping hunting, farming and grinding fresh
 
 Ranked by value for build cost. Each line names where it is built.
@@ -53,6 +74,7 @@ Ranked by value for build cost. Each line names where it is built.
    - modifiers on hunt contracts (Quests follow-up)
    - pity counter (Inventory follow-up)
    - dungeon variety (#67), world director with weekly featured (#65), roster and variants (#68)
+   - dungeon and world bridges: sigils, the floor hook, deep materials (new issue), then Breach and Rifts with the world director (#65)
 3. **When Mortalis has a boss dungeon:** Ascension tiers for Mortalis.
 4. **Then:** clan phase 2: weekly clan boss raid, PvE territory race, seasonal ladder.
 5. **Later decisions:** clan PvP skirmishes, clan monetization (cosmetic), gear affixes.
