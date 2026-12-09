@@ -126,8 +126,10 @@ local function row(
 end
 
 function Quests.start()
+	-- the scrim covers the whole screen (no insets); the window sits in the safe area, clear of the Roblox topbar
+	local scrimGui = Theme.screen("QuestsScrim", 29)
+	scrimGui.ScreenInsets = Enum.ScreenInsets.None
 	local gui = Theme.screen("Quests", 30) -- above every HUD panel: a modal
-	gui.ScreenInsets = Enum.ScreenInsets.None -- the scrim covers the whole screen, not just the safe area
 	-- a dark scrim behind the window; tapping it closes the window
 	local scrim = Instance.new("TextButton")
 	scrim.Name = "Scrim"
@@ -138,7 +140,7 @@ function Quests.start()
 	scrim.BorderSizePixel = 0
 	scrim.Size = UDim2.fromScale(1, 1)
 	scrim.Visible = false
-	scrim.Parent = gui
+	scrim.Parent = scrimGui
 	local window = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
