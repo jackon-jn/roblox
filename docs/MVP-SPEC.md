@@ -508,3 +508,28 @@ Client system `Audio` plays area ambience, UI, combat and reward sounds with the
 - **Remote (client to server):** `Audio.SetVolumes(master, music, effects)`, sent only when a slider is released. Check: exactly 3 arguments, each a finite number in 0..1. Rate limit 2 per second per player. Bad calls are dropped.
 - **World tags read (client only):** `SafeZone` (town bed), `BanditCamp` (camp bed, 50 studs), `DungeonEntrance` (cave bed, 60 studs); anywhere else plays the fields bed.
 - **Cheater:** a client can only change its own three volumes. Nothing else is writable.
+
+## LiveConfig (issue #104, owner jackon-jn, decided 2026-12-10)
+
+Live tuning with ConfigService. The values in the data tables stay the defaults; configs only scale them. Forge odds are excluded: they are published odds and change only with code.
+
+- **System:** server `LiveConfig` (`src/server/Systems/LiveConfig/init.luau`), keys in `src/shared/LiveConfig/Keys.luau` (with a spec).
+  - `LiveConfig.number(key): number` and `LiveConfig.flag(key): boolean` return the published value clamped to the key's range. They return the key's default when the value is missing, of the wrong type, NaN, or when configs failed to load. An unknown key is an error, and so is `number` on a flag or `flag` on a number key.
+  - Numeric keys are multipliers with default 1. At most 100 keys.
+- **Keys (default, range, read when):**
+
+  | Key | Default | Range | Read when |
+  |---|---|---|---|
+  | `GateSurge.enabled` | true | flag | before scheduling a surge |
+  | `Dungeon.enabled` | true | flag | on `Dungeon.Enter`; a run in progress continues |
+  | `GateSurge.intervalMult` | 1 | 0.25..4 | when scheduling the next surge |
+  | `GateSurge.enemyCountMult` | 1 | 0.5..2 | at wave start |
+  | `GateSurge.rewardMult` | 1 | 0..3 | at payout |
+  | `Rewards.xpMult`, `Rewards.goldMult` | 1 | 0..3 | at each kill reward |
+  | `Enemies.healthMult`, `Enemies.damageMult` | 1 | 0.5..2 | at spawn / at hit (not dummies) |
+  | `Loot.chanceMult` | 1 | 0..3 | at each loot roll; the final chance is capped at 1 |
+
+- **Loading:** `GetConfigAsync()` in `pcall`; on failure every read gives the default and the load retries in the background with backoff (5 s, doubling to 120 s). `UpdateAvailable` calls `Refresh()`. Callers read at the moment of use, never mid-wave.
+- **Dev vs live:** configs belong to the universe, so the dev places, Test and live share them. Staged (draft) values show only in Studio Play; `ConfigService:SetTestingValue` is for local tests. A config is published only with the owner's yes, every time.
+- **Cheater:** no remote and no client input; ConfigService is server-only. Every number is clamped, so even a wrong publish cannot pay out 1e9.
+- **Hooks (not in this PR):** GateSurge (#98), Dungeon (#97), Progression kill rewards, Inventory loot rolls, Enemies. Each is one small PR after this merges.
