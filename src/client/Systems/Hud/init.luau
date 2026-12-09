@@ -276,13 +276,27 @@ local function refreshPrimed()
 end
 
 -- The line above the HUD: what to do with an empty loadout, the PC controls, or the first-casts touch hint.
+-- The Test panel is a Studio tool (its button is hidden elsewhere), so only Studio is told about it.
+local function emptyHint(): string
+	if not RunService:IsStudio() then
+		return ""
+	end
+	local preferred = UserInputService.PreferredInput
+	if preferred == Enum.PreferredInput.KeyboardAndMouse then
+		return "Press T to pick abilities"
+	elseif preferred == Enum.PreferredInput.Touch then
+		return "Tap Test to pick abilities"
+	end
+	return "" -- gamepad: the panel has no gamepad path
+end
+
 local function refreshHint()
 	local empty = true
 	for _, view in slots do
 		empty = empty and view.technique == ""
 	end
 	local text = if empty
-		then if usesKeys() then "Open Test (T) to pick abilities" else "Tap Test to pick abilities"
+		then emptyHint()
 		elseif usesKeys() then CONTROLS_HINT
 		elseif casts < TOUCH_HINT_CASTS then TOUCH_HINT
 		else ""
@@ -1003,7 +1017,7 @@ function Hud.start()
 	-- One line above the HUD: the controls (or what to do with an empty loadout), or the primed combos.
 	local above = UDim2.new(0.5, 0, 1, -8 - ROOT_HEIGHT - 6)
 	local anchor = if TOUCH then Vector2.new(1, 1) else Vector2.new(0.5, 1) -- touch: placed by layoutTouch
-	local hintLabel = pill(gui, { Name = "Hint", AnchorPoint = anchor, Position = above, TextSize = Theme.size.small })
+	local hintLabel = pill(gui, { Name = "Hint", AnchorPoint = anchor, Position = above, TextSize = Theme.type.body })
 	local chipLabel = pill(gui, {
 		Name = "Primed",
 		AnchorPoint = anchor,

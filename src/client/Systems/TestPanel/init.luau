@@ -5,6 +5,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Affinities = require(ReplicatedStorage.Shared.Affinity.Affinities)
@@ -103,6 +104,11 @@ function TestPanel.start()
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
 	-- Left edge, below the chat window: the top-right corner is under the Roblox player list.
+	-- Studio only (cosmetic gate; the server gate and a dev allowlist come with #68). Outside Studio there is no
+	-- button and no T key, so a player never sees the panel.
+	if not RunService:IsStudio() then
+		return
+	end
 	local toggle = Theme.button(gui, "Test", {
 		Name = "Toggle",
 		AnchorPoint = Vector2.new(0, 0.5),
