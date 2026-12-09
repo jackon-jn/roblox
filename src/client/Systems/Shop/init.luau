@@ -58,7 +58,7 @@ function ShopClient.start()
 	Theme.list(list, Enum.FillDirection.Vertical)
 
 	local order = 0
-	local function row(text: string, button: string, remote: string, itemId: string)
+	local function row(text: string, button: string, remote: string, itemId: string): Frame
 		order += 1
 		local card = Theme.panel(list, { Size = UDim2.new(1, -8, 0, ROW_HEIGHT), LayoutOrder = order })
 		Theme.pad(card, 6)
@@ -74,6 +74,7 @@ function ShopClient.start()
 		press.Activated:Connect(function()
 			Net.fireServer(remote, itemId, 1)
 		end)
+		return card
 	end
 	local function heading(text: string)
 		order += 1
@@ -91,10 +92,23 @@ function ShopClient.start()
 		row(`{item.name}: {Shop.buy[id]} gold`, "Buy", "Shop.Buy", id)
 	end
 	heading("Sell")
+	local sellRows: { [string]: Frame } = {}
 	for _, id in sortedIds(Shop.sell) do
 		local item = Items.byId[id]
-		row(`{item.name}: {Shop.sell[id]} gold`, "Sell", "Shop.Sell", id)
+		sellRows[id] = row(`{item.name}: {Shop.sell[id]} gold`, "Sell", "Shop.Sell", id)
+		sellRows[id].Visible = false
 	end
+	-- Only what the player can sell (the server's own rule) is listed; the snapshot is the server's Inventory.Sync.
+	Net.onClient("Inventory.Sync", function(snapshot: any)
+		local equipped = {}
+		for _, id in snapshot.equipped do
+			equipped[id] = true
+		end
+		for id, card in sellRows do
+			card.Visible = Shop.sellable(snapshot.items[id] or 0, snapshot.upgrades[id] or 0, equipped[id] == true) > 0
+		end
+	end)
+	Net.fireServer("Inventory.Request") -- the join snapshot may have been sent before this listener existed
 
 	close.Activated:Connect(function()
 		window.Visible = false
