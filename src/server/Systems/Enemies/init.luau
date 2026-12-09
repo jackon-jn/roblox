@@ -19,6 +19,7 @@ type Enemy = {
 	lastHurt: number,
 	lastHealth: number,
 	level: number,
+	baseMax: number, -- MaxHealth at spawn, before any co-op scaling
 }
 export type SpawnOptions = { respawn: boolean?, level: number?, attributes: { [string]: any }? }
 export type KilledCallback = (kind: string, model: Model, credit: { [Player]: number }) -> ()
@@ -91,6 +92,8 @@ local CAMP_KINDS: { [string]: boolean } = { Bandit = true, Scrapper = true }
 
 local enemies: { Enemy } = {}
 local killedCallbacks: { KilledCallback } = {}
+-- Co-op: returns the health multiplier (at least 1) for an enemy at a position. None set means no scaling.
+local healthScaler: ((model: Model, position: Vector3) -> number)? = nil
 
 local function build(kind: Kind, at: CFrame, level: number): Model?
 	local settings = SETTINGS[kind]
@@ -168,6 +171,7 @@ local function spawnEnemy(kind: Kind, at: CFrame, opts: SpawnOptions?): Model?
 		lastHurt = 0,
 		lastHealth = humanoid.Health,
 		level = level,
+		baseMax = humanoid.MaxHealth,
 	}
 	table.insert(enemies, enemy)
 	-- Destroying a model without killing it (quest abandoned, dungeon run over) must free its slot too.
@@ -207,7 +211,13 @@ local function nearestTarget(enemy: Enemy, position: Vector3): (Model?, Vector3?
 	for _, player in Players:GetPlayers() do
 		local character = player.Character
 		local root = Core.root(character)
-		if character and root and Core.alive(character) and not Combat.isHidden(character) then
+		if
+			character
+			and root
+			and Core.alive(character)
+			and character:GetAttribute("Downed") ~= true
+			and not Combat.isHidden(character)
+		then
 			local distance = (root.Position - position).Magnitude
 			if distance < bestDistance and (root.Position - enemy.home.Position).Magnitude < BANDIT_LEASH then
 				best, bestDistance = character, distance
@@ -254,6 +264,21 @@ local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now
 	end
 end
 
+-- Co-op scaling: MaxHealth follows the scaler, Health keeps its fraction. Training dummies and event enemies
+-- (EventId: the world director already scales those by count) are left alone.
+local function applyScale(enemy: Enemy, humanoid: Humanoid, root: BasePart)
+	local scaler = healthScaler
+	if scaler == nil or enemy.kind == "Dummy" or enemy.model:GetAttribute("EventId") ~= nil then
+		return
+	end
+	local target = enemy.baseMax * math.max(1, scaler(enemy.model, root.Position))
+	if math.abs(humanoid.MaxHealth - target) > 0.5 then
+		local fraction = humanoid.Health / humanoid.MaxHealth
+		humanoid.MaxHealth = target
+		humanoid.Health = target * fraction
+	end
+end
+
 local function think(now: number)
 	for _, enemy in enemies do
 		local humanoid = Core.humanoid(enemy.model)
@@ -261,6 +286,7 @@ local function think(now: number)
 		if humanoid == nil or root == nil or humanoid.Health <= 0 then
 			continue
 		end
+		applyScale(enemy, humanoid, root)
 		if humanoid.Health < enemy.lastHealth then
 			enemy.lastHurt = now
 		end
@@ -330,6 +356,14 @@ end
 ]]
 function Enemies.onKilled(callback: KilledCallback)
 	table.insert(killedCallbacks, callback)
+end
+
+--[[
+	Co-op: `scaler(model, position)` returns the health multiplier for an enemy (values below 1 count as 1).
+	Called every AI tick per enemy. Party sets it; without it nothing is scaled.
+]]
+function Enemies.setHealthScaler(scaler: (model: Model, position: Vector3) -> number)
+	healthScaler = scaler
 end
 
 function Enemies.start()
