@@ -14,7 +14,7 @@ local Weather = require(ReplicatedStorage.Shared.Weather)
 local Ambience = {}
 
 local UPDATE_SECONDS = 0.25
-local BIOME_FADE_SECONDS = 3
+local BIOME_FADE_SECONDS = 6 -- out then in = about 12 s, about 190 studs at WalkSpeed 16 (150-250 stud blends, #90)
 local FIREFLY_RATE = 26 -- particles per second at full dusk
 local FIREFLY_BOX = Vector3.new(110, 12, 110)
 
