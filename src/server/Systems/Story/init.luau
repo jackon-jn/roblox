@@ -16,7 +16,6 @@ local Progression = require(script.Parent.Progression)
 
 local Story = {}
 
-local START_CHAPTER = "mortalis1"
 local REACH_INTERVAL = 0.5
 local DEFAULT_RADIUS = 12
 local RESEND_DELAY = 4 -- a client that connected after the first State still gets the objective
@@ -29,10 +28,40 @@ local function saved(player: Player)
 	return if data then data.Story else nil
 end
 
+-- The first chapter in the list the player has not finished ("" when all are done).
+local function nextChapterId(story): string
+	for _, chapter in Chapters.list do
+		if story.Done[chapter.id] == nil then
+			return chapter.id
+		end
+	end
+	return ""
+end
+
 local function current(player: Player): (Chapters.Chapter?, Chapters.Step?)
 	local story = saved(player)
 	local chapter = if story then Chapters.byId[story.Chapter] else nil
 	return chapter, if chapter and story then chapter.steps[story.Step] else nil
+end
+
+-- Where the objective pointer aims: the NPC or point the step names, or the first camp of the enemy kind.
+-- shortcut: first match only, so a kill step with several camps points at one; pick the nearest if that matters.
+local function targetOf(step: Chapters.Step): Vector3?
+	local tag = if step.event == "talk"
+		then "StoryNpc"
+		elseif step.event == "reach" then "StoryPoint"
+		elseif step.event == "kill" then "BanditCamp"
+		else nil
+	if tag == nil then
+		return nil
+	end
+	local attribute = if step.event == "kill" then "Kind" else "StoryId"
+	for _, instance in CollectionService:GetTagged(tag) do
+		if instance:IsA("PVInstance") and instance:GetAttribute(attribute) == step.key then
+			return instance:GetPivot().Position
+		end
+	end
+	return nil
 end
 
 local function sendState(player: Player, dialogue: { Chapters.Line }?)
@@ -49,6 +78,7 @@ local function sendState(player: Player, dialogue: { Chapters.Line }?)
 		count = story.Count,
 		goal = if step.event == "level" then 1 else step.count,
 		dialogue = dialogue,
+		target = targetOf(step),
 	})
 end
 
@@ -82,10 +112,22 @@ function advance(player: Player)
 	end
 	if story.Step > #chapter.steps then
 		story.Done[chapter.id] = os.time()
-		story.Chapter = ""
-		story.Step = 0
+		story.Chapter = nextChapterId(story)
+		story.Step = if story.Chapter == "" then 0 else 1
 		sendState(player)
-		Net.fire("Story.ChapterDone", player, { chapter = chapter.id, next = chapter.unlocks or {} })
+		local xp, gold = 0, 0
+		for _, each in chapter.steps do
+			xp += if each.reward then each.reward.xp else 0
+			gold += if each.reward then each.reward.gold else 0
+		end
+		Net.fire("Story.ChapterDone", player, {
+			chapter = chapter.id,
+			name = chapter.name,
+			xp = xp,
+			gold = gold,
+			next = chapter.unlocks or {},
+		})
+		checkConditions(player)
 	else
 		sendState(player, step.dialogue)
 		checkConditions(player)
@@ -166,10 +208,8 @@ local function onPlayer(player: Player)
 	local story = data.Story
 	local chapter = Chapters.byId[story.Chapter]
 	if chapter == nil or story.Step < 1 or story.Step > #chapter.steps then
-		story.Chapter, story.Step, story.Count = "", 0, 0
-		if story.Done[START_CHAPTER] == nil then
-			story.Chapter, story.Step = START_CHAPTER, 1
-		end
+		story.Chapter, story.Count = nextChapterId(story), 0
+		story.Step = if story.Chapter == "" then 0 else 1
 	end
 	player:GetAttributeChangedSignal("InDungeon"):Connect(function()
 		checkConditions(player)

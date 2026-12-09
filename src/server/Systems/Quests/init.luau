@@ -13,6 +13,7 @@ local Quests = require(ReplicatedStorage.Shared.Quests.Quests)
 local Rules = require(ReplicatedStorage.Shared.Quests.Rules)
 local PlayerData = require(script.Parent.PlayerData)
 local Deps = require(script.Deps)
+local Story = require(script.Parent.Story)
 local Encounters = require(script.Encounters)
 
 type Save = { Active: { [string]: number }, Done: { [string]: number } }
@@ -95,6 +96,7 @@ local function complete(player: Player, quest: Quests.Quest, s: Save)
 		Deps.Inventory.add(player, itemId, amount)
 	end
 	sync(player)
+	Story.progress(player, "questDone", quest.id)
 end
 
 local function advance(player: Player, questId: string, amount: number)

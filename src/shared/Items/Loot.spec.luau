@@ -9,7 +9,7 @@ return function()
 	for _, item in Items.list do
 		known[item.id] = true
 	end
-	for _, kind in { "Bandit", "DeepFloor" } do
+	for _, kind in { "Bandit", "Scrapper", "DeepFloor" } do
 		assert(Loot[kind] ~= nil, `no loot for {kind}`)
 	end
 	assert(Loot.Boss == nil and Loot.Dummy == nil, "the dummies drop nothing")
