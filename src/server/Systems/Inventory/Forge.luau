@@ -120,6 +120,7 @@ local function sendState(a: Attempt, empty: boolean)
 			pityFails = a.fails,
 			pityNeeded = Forge.pityNeeded(a.reach),
 			startAt = a.startAt,
+			station = a.station,
 			heatEndsAt = a.startAt + Forge.HEAT_SECONDS,
 			hotSeconds = a.hotSeconds,
 			charm = a.charm,

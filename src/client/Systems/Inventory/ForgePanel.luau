@@ -23,6 +23,7 @@ type State = {
 	pityFails: number,
 	pityNeeded: number,
 	startAt: number,
+	station: Vector3,
 	heatEndsAt: number,
 	hotSeconds: number,
 	charm: boolean,
@@ -42,6 +43,7 @@ local heatFill: Frame
 local beatFill: Frame
 local watchPanel: Frame
 local watchLabel: TextLabel
+local pumpButton: TextButton
 local own: State? = nil
 local watched: { [number]: State } = {} -- other players' attempts near us, by owner
 local strikes = 0
@@ -66,7 +68,13 @@ local function render()
 	watchPanel.Visible = watching ~= nil
 	if watching then
 		local item = Items.byId[watching.itemId]
+		local root = Players.LocalPlayer.Character and Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local near = root ~= nil and ((root :: BasePart).Position - watching.station).Magnitude <= Forge.RANGE
 		watchLabel.Text = `Someone is forging {if item then item.name else watching.itemId} +{watching.reach}`
+			.. if near then "" else ": stand by the forge to pump"
+		pumpButton.Active = near -- the server still checks the distance
+		pumpButton.AutoButtonColor = near
+		pumpButton.TextTransparency = if near then 0 else 0.6
 	end
 	panel.Visible = own ~= nil or status.Text ~= ""
 	local current = own
@@ -128,8 +136,8 @@ function ForgePanel.start()
 	Theme.pad(watchPanel, 8)
 	Theme.list(watchPanel, Enum.FillDirection.Vertical, 4)
 	watchLabel = Theme.label(watchPanel, "", { Size = UDim2.new(1, 0, 0, 22), TextSize = Theme.size.small })
-	local pump = Theme.button(watchPanel, "Pump bellows", { Size = UDim2.new(1, 0, 0, Theme.size.row) })
-	pump.Activated:Connect(function()
+	pumpButton = Theme.button(watchPanel, "Pump bellows", { Size = UDim2.new(1, 0, 0, Theme.size.row) })
+	pumpButton.Activated:Connect(function()
 		local watching = watchedNow()
 		if watching then
 			Net.fireServer("Forge.Bellows", watching.owner)
