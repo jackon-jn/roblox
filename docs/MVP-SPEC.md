@@ -149,6 +149,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Progression.onLevelChanged(callback: (player) -> ())`: a change callback that `Stats` subscribes to in its `start()`. Dependencies run one way: `Stats` requires `Progression`; `Progression` never requires `Stats` (a require cycle breaks `Loader`).
 - `Progression.grant(player, xp: number, gold: number, source: string, items: { [string]: number }?)`: gives XP and gold together and fires the `Progression.Reward` popup (`items` is only shown; the caller adds them). Quests and kills use it.
 - `Dungeon.inRun(player): boolean`.
+- Quest enemies: `Quests` spawns them with the attributes `QuestId` (string) and `QuestOwner` (the owner's UserId); they count for the owner whoever lands the last hit. Raid bandits carry `Raid = true`.
 - `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
 
 ### First camp (#68, part 1: code)
@@ -184,9 +185,8 @@ The first fight is a small camp of weak enemies just outside the Havenrest gate 
 | `Inventory.Request` | (none) | data loaded (ignored before); the client sends it once on start to get an `Inventory.Sync` | 1 |
 | `Inventory.Equip` | `itemId: string` | known gear id; owned (count at least 1); level at least the item's level; alive; not in combat | 3 |
 | `Inventory.Unequip` | `slot: string` | `"Weapon"`, `"Armor"` or `"Relic"`; alive; not in combat | 3 |
-| `Inventory.Upgrade` | `itemId: string` | owned gear; below its max upgrade; within 12 studs of a `Forge`. Checks the gold and the materials first, then takes both; never part of the cost | 2 |
 | `Quests.Accept` | `questId: string` | known id; within 12 studs of a `QuestBoard`; level at least the quest's level; not already active; at most 3 active; repeat cooldown passed (from the saved `Done` time) | 2 |
-| `Quests.Abandon` | `questId: string` | active | 2 |
+| `Quests.Abandon` | `questId: string` | active. Abandoning starts the quest's repeat cooldown, as a completion does, so Abandon/Accept cannot farm enemies | 2 |
 | `Dungeon.Enter` | (none) | within 12 studs of a `DungeonEntrance`; alive; not in combat, a duel or a run | 1 |
 | `Dungeon.Continue` | (none) | in a run; the current floor is cleared | 1 |
 | `Dungeon.Leave` | (none) | in a run; the current floor is cleared. Banks the bag (`Progression.addGold`, `Inventory.add`) and returns the player to the entrance | 1 |
@@ -227,6 +227,8 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
   - Stat keys come from `Items/StatKeys`, which matches `Combat/Core` `Stats`.
 - `Items/Loot`: per enemy kind, a list of `{ item, chance, min, max }`.
 - `Quests/Quests`: `list` of entries `{ id, name, type = "Bounty"|"Survival"|"Rescue", level, goal, rewards = { xp, gold, items }, repeatAfter }`.
+  - also per entry: `kind` (the enemy kind to spawn), `enemyLevel`, and `target` (the name of a Bounty's one named enemy).
+  - rejoin shortcut: enemies are not saved, so on rejoin each active quest restarts its encounter with progress 0.
 - `Dungeon/Floors`: per floor range,
   - enemy kinds and count
   - the enemy level per floor
@@ -237,18 +239,18 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
 - **Amounts:** every amount comes from a data table on the server. The client sends only ids and intent.
 - **Gold:** gold changes only through `Progression`; it never goes negative and is capped at 1e9.
 - **Kill rewards:** nothing for killing players or for enemies the player did not damage.
-- **Dungeon:** one run per player. Banking happens only between floors. Death or leaving the game mid-run loses the bag.
+- **Dungeon:** Solo only: one player per run; other players cannot enter, damage run enemies or add to its bag. Rooms are 600 studs apart (the longest ability reach is the Bolt range of 300), so no hit crosses rooms. One run per player. Banking happens only between floors. Death or leaving the game mid-run loses the bag.
 - **Quests:** one reward per completion. The repeat cooldown is saved, so rejoining does not reset it.
 - **Upgrades:** check every cost first, then take it all; no partial take on failure.
 
 ## Forge: heat, strike and quench (issue #92, owner jackon-jn, decided 2026-12-10)
 
-Replaces the always-succeeds `Inventory.Upgrade` of #53 (that remote and its row above are removed when this is built; the cost, the 12-stud `Forge` check and `Inventory.bonuses` stay). Built after PR #69 merges. Owner decisions: upgrades are chance-based with pity. **A failed attempt loses all of that attempt's materials and gold, never the item, never Robux.** Nothing here is sold for Robux and nothing expires. The numbers are starting proposals; the Forge table is code-free and spec-checked like the others.
+Replaces the always-succeeds `Inventory.Upgrade` of #53 (that remote and its row are removed; the cost, the 12-stud `Forge` check and `Inventory.bonuses` stay). Built after PR #69 merges. Owner decisions: upgrades are chance-based with pity. **A failed attempt loses all of that attempt's materials and gold, never the item, never Robux.** Nothing here is sold for Robux and nothing expires. The numbers are starting proposals; the Forge table is code-free and spec-checked like the others.
 
 ### How an attempt runs
 
 1. **Begin.** The player at a forge picks an item (and optionally one essence and/or one charm). The server checks everything, takes the whole cost at once (gold, materials, essence, charm), adds 1 to the item's pity bar in that same step (so an autosave can never hold "materials gone, pity unchanged"), and starts the attempt. Whether the bar was already full is read just before the +1 and kept with the attempt. The cost of reaching level N is the #53 cost: `upgrade.gold * N` gold and `materials * N` of each material.
-2. **Heat.** The server runs a heat clock on its own time (`workspace:GetServerTimeNow()`): heat falls from 1 to 0 over `HEAT_SECONDS = 8`. The hot window is heat at least 0.35, about the first 5.2 s. Every bellows pump slows cooling (see below).
+2. **Heat.** The server runs a heat clock on its own time (`workspace:GetServerTimeNow()`): heat falls from 1 to 0 over `HEAT_SECONDS = 8`. The hot window is heat at least 0.35, about the first 5.2 s. Every bellows pump adds 0.8 s to the hot window (see below); the heat bar shows the hot window.
 3. **Strike.** The client sends `Forge.Strike` with no timing; the server judges it by its own clock, at `receiveTime - min(ping, 0.1)` s, where `ping = player:GetNetworkPing()` (round-trip seconds per the Roblox docs, read in a `pcall`; 0 if it errors). This gives phone players at 150-200 ms back most of the Perfect window; a macro gains at most what the +15% cap allows. Beats fall every `BEAT = 0.9` s from the start. A strike within `PERFECT = 0.12` s of a beat is Perfect (+3% success), within `GOOD = 0.25` s is Good (+1.5%), anything else, or any strike after the hot window, is a Miss (+0%). The strike bonus is capped at +15% in total.
 4. **Crack.** The first `SAFE_STRIKES = 3` strikes can never crack the metal. From the 4th strike on, each strike rolls a crack: `6% * (strikes - 3)`, plus 4% more on a Miss. A crack ends the attempt at once as a failure. A charm lowers every crack chance by a quarter. The server shows the current crack chance after every strike, so the push-your-luck choice is visible.
 5. **Quench.** The player can quench at any time. The server rolls once: success chance = `min(0.95, base + strike bonus + charm)`, or 1.0 when the bar was full at Begin. A base of 100% (+1) stays 100%. At most `MAX_STRIKES = 12` strikes count; a 13th is dropped.
@@ -269,9 +271,9 @@ On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar
 
 ### Essences, charms, bellows, history
 
-- **Essences** (`essence_<element>`, dropped by dungeons; an item in `Items/Items`, slot `Material`): optional, one per attempt. On success the weapon's element becomes the essence's (`Inventory.Elements[itemId]`, read by `Affinity`/Combat when it wants an element; only `Weapon` slot items accept one). Consumed at Begin, lost on a failure.
+- **Essences** (`essence_<element>`, dropped by dungeons; an item in `Items/Items`, slot `Material`): optional, one per attempt. On success the weapon's element becomes the essence's (`Inventory.Forge.Elements[itemId]`, read by `Affinity`/Combat when it wants an element; only `Weapon` slot items accept one). Consumed at Begin, lost on a failure.
 - **Charms** (`charm_forge`, dropped by dungeons): optional, one per attempt; +5% success and the crack reduction above. Consumed at Begin, lost on a failure.
-- **Bellows:** a second player within 12 studs of the same forge pumps with a ProximityPrompt (`Forge.Bellows`). A pump slows cooling to 60% speed for 2 s; pumps from one helper are 1.5 s apart, at most 4 count per attempt. The attempt's owner cannot pump their own forge. Each helper whose pump counted gets `Progression.addXp(helper, 5, "ForgeBellows")` once per attempt, and the owner gets the same, so it is never worth farming (an attempt costs real materials).
+- **Bellows:** a second player within 12 studs of the same forge pumps with a "Pump bellows" button on a small panel that shows while someone else's attempt is within 40 studs; the button is greyed out beyond 12 studs of the station sent in `Forge.State` (`Forge.Bellows(owner)`; the owner's id comes in `Forge.State`). A pump adds 0.8 s to the hot window; pumps from one helper are 1.5 s apart, at most 4 count per attempt. The attempt's owner cannot pump their own forge. Each helper whose pump counted gets `Progression.addXp(helper, 5, "ForgeBellows")` once per attempt, and the owner gets the same, so it is never worth farming (an attempt costs real materials).
 - **History:** `Forge.History[itemId] = { Attempts, Best }`. Reaching +7 or higher (a success only) is announced to every player in the server with `Forge.Announce`.
 - **Gate Surge (#91):** `GateSurge.isForgeCold(): boolean` (server). While it is true, `Forge.Begin` is refused with the message "The forge is cold". Until #91 merges the code uses a stub that returns false.
 
@@ -292,8 +294,8 @@ On success the item gains one upgrade level (`Inventory.Upgrades`), the pity bar
 
 | Remote | Payload | Meaning |
 |---|---|---|
-| `Forge.State` | `{ itemId, reach: number, chance: number, pityFails: number, pityNeeded: number, startAt: number, heatEndsAt: number, charm: boolean, essence: string? }` or `nil` | an attempt began (times are server time); `nil` when none. Sent to the owner and to players within 40 studs of the forge (they see the glow and can help) |
-| `Forge.Hit` | `{ quality: "Perfect"|"Good"|"Miss", strikes: number, bonus: number, crackChance: number }` | after each counted strike |
+| `Forge.State` | `{ itemId, owner: number, reach: number, chance: number, pityFails: number, pityNeeded: number, station: Vector3, startAt: number, heatEndsAt: number, hotSeconds: number, charm: boolean, essence: string? }` or `{ owner: number, over: true }` | an attempt began (times are server time), and again after each counted pump (`hotSeconds` grew); `over` when that owner's attempt ended. `owner` is the attempt owner's UserId, so a watcher keeps their own attempt apart from others'. `chance` is 1 on a guaranteed attempt, else the base chance. `pityFails` is the count before this attempt's +1, so `pityFails >= pityNeeded` means guaranteed. Sent to the owner and to players within 40 studs of the forge (they see the glow and can help) |
+| `Forge.Hit` | `{ quality: "Perfect"|"Good"|"Miss", strikes: number, bonus: number, chance: number, crackChance: number }` | after each counted strike. `chance` is what the quench will roll with: 1 if guaranteed, else base + bonus, capped; the client shows exactly this |
 | `Forge.Result` | `{ itemId, success: boolean, reach: number, reason: "Quench"|"Crack"|"Timeout"|"Left", chance: number, pity: boolean }` | the attempt ended. `pity` is true when the pity bar made it succeed |
 | `Forge.Announce` | `{ name: string, itemId, reach: number }` | server-wide, for +7 or higher |
 
@@ -477,6 +479,57 @@ The map builder places the chapter 1 tags in `Test`. To test in a dev place, pla
 | `BreachSite` | World director | where Breach enemies appear, near the cave mouth |
 | `RiftSite` | World director | places a rift entrance may open (wild only, outside the safe zone) |
 
+### Gate Surge (issue #91, owner jackon-jn)
+
+A server-wide co-op defence. The dormant World Gate in the plaza surges and a rift spills monsters. Only the gate's ring is a combat area; the rest of the plaza stays safe, so a new player is never attacked at spawn. Not the same as the Breach and Rift events above. Owner decisions 2026-12-10: on failure nobody loses anything, and no reward is exclusive or time-limited. Numbers are proposals.
+
+**Parts and files.** Server system `GateSurge` (state machine, spawns, rewards), client system `GateSurge` (a small banner from `Theme`), shared `GateSurge/Waves` (code-free table) and `GateSurge/Rules` (pure scaling and reward maths), both with a lune spec. There is **no remote**: clients only read attributes.
+
+**Server function:** `GateSurge.isForgeCold(): boolean` (for the forge, #92). The forge also reads the `ForgeCold` attribute.
+
+**State machine** (server only, not saved): `idle` -> `warning` (60 s) -> `active` (at most 360 s) -> back to `idle` (won) or `failed` (lost).
+- A surge starts at a random 40-60 minute interval while at least one player is online. One at a time. The timer restarts after each surge.
+- Dev places (matched by `PlaceId`, never `IsStudio`) also start one when the `WorldGate` attribute `SurgeTrigger` is set to `true` from a server-side `execute_luau`. The server clears it. Test and the live game ignore it.
+
+**Fight.**
+- Three waves, then a rift guardian as wave 4. The next wave starts when the last enemy of the current one dies, and enemies come from `Enemies.spawn` at `RiftSpawn` parts (spread round-robin).
+- `Waves` data per wave: `kind`, `base` count, `perPlayer` extra count, `cap`, `level`, `healthPerPlayer`. Starting values: Bandit 6 / 8 / 10 (+2 per extra player, cap 24), guardian x1 with 10 times the health.
+- Scaling reads `n` = players inside `WorldGate.Radius` at the start of each wave (alive, Humanoid root inside the ring): count `min(cap, base + perPlayer * (n - 1))`; health multiplier `1 + healthPerPlayer * (n - 1)` capped at 3 (guardian base multiplier on top). A solo player (`n = 1`) gets the base numbers and can win. `n = 0` counts as 1.
+- The server sets the multiplier on the spawned model's Humanoid `MaxHealth` and `Health`.
+- Enemies carry the attribute `SurgeId`. Enemies the server cannot spawn (cap of 40) do not count toward a wave; a wave with none spawned is skipped.
+- The surge is won when all four waves are down within the time limit; when the time runs out it is lost. Leftover enemies are destroyed at the end either way.
+
+**Safe edge (server checks).**
+- **Follow-up, requested from the `Enemies` owner (omivie, #11), not a blocker:** `Enemies.spawn` option `leash: { center: Vector3, radius: number }?` (an enemy with a leash never targets or moves outside the circle, and `Combat.enemyHit` refuses a target outside it). GateSurge ships without it.
+- GateSurge's own move-back: every 0.5 s, a `SurgeId` enemy outside `Radius + 5` is moved back to its spawn marker. The map's numbers: `Radius` 36, `PlazaRadius` 85, 8 `RiftSpawn` inside r36, 3 `RepairPoint` at about r55.
+- Contribution only counts while the damaging player's root is inside the ring (`Radius + 10`) when the enemy dies, so a ranged hit from the safe plaza earns nothing.
+
+**Rewards (win only, computed on the server).**
+- Contribution of a player = the sum of `credit` shares from `Enemies.onKilled` over every `SurgeId` enemy, counted as above. Someone who only stood in the ring has 0.
+- Every player with contribution above 0 gets `minimum` (XP 60, gold 40) plus a pool part of at most `poolXp` XP and `poolGold` gold (120 / 80): `part = min(contribution / total * participants, 1)`. A solo player earns `minimum + pool` (180 XP, 120 gold), an equal group earns the same per head, and an alt that lands one hit next to a strong player gains almost nothing and never raises that player's pay.
+- Material chance per participant, from the `Waves` table (`material = { item, chance, min, max }`), added through `Inventory.add`. XP and gold go through `Progression.grant(player, xp, gold, "GateSurge", items)`. One payout per player per surge, even if they leave and rejoin the ring.
+- Players who left the server get nothing (no save).
+- A win also warms the forge (`ForgeCold` false) and clears the plaza damage.
+
+**Failure.** Nobody loses gold, items or XP. `SurgeState = "failed"`: the server sets `Damaged = true` on every `PlazaDamage` part and `ForgeCold` on the `WorldGate` becomes true. The server turns each `RepairPoint` into a repair station (a server `ProximityPrompt`; progress is the total seconds players hold it, `PromptButtonHoldBegan` and `Ended` on the server, summed over all holders, a point needs 20 s in total). When all 3 points are done, or the next surge is won, or 30 minutes pass, damage and cold end and the state returns to `idle`. A new surge can start while the forge is still cold; the cold state is kept until one of those three things.
+
+**Attributes on the `WorldGate` part (read-only for clients).** `SurgeState` (`"idle" | "warning" | "active" | "failed"`), `SurgeWave` (0-4), `SurgeEndsAt` (`workspace:GetServerTimeNow()` of the current phase end; 0 when idle), `ForgeCold` (boolean). On `PlazaDamage` parts: `Damaged` (boolean); the client shows the part only while it is true. On `RepairPoint` parts: `RepairLeft` (seconds still needed).
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `WorldGate` | GateSurge | the gate; attributes `Radius` (the fight ring), `PlazaRadius` (the safe plaza, for the client's banner) |
+| `RiftSpawn` | GateSurge | where surge enemies appear (inside the ring) |
+| `PlazaDamage` | GateSurge, client | decoration that appears while the plaza is damaged; built by the map builder, no collision needed |
+| `RepairPoint` | GateSurge | a repair station (3 of them) |
+
+**How a cheater would try it.**
+- **Reward without a hit:** nothing is paid without contribution above 0 from `onKilled` credit.
+- **Damage from outside the ring:** counts nothing (checked when the enemy dies).
+- **Pulling enemies out of the ring:** the 0.5 s move-back (plus the leash once Enemies has it).
+- **AFK in the ring:** no hit, no reward. They also add to `n`, so a stack of idle alts only makes the fight harder; the cap (24 enemies, health x3) bounds it.
+- **Triggering a surge:** only the server timer, or the attribute in a dev place; no remote.
+- **Repair spam:** progress is summed from server hold events and counts only while the holder's root is within the prompt's `MaxActivationDistance + 2` (checked when the hold begins and on every tick); a holder who leaves stops counting.
+
 ### How a cheater would try it, and the answer
 
 - **Sigils and rifts:**
@@ -625,3 +678,78 @@ Character attributes (read-only for clients): `Downed`, `DownedUntil`. `PartyId`
 ### Open points
 
 - Dungeon runs stay solo (owner decision 2026-12-10); `Party.members` is not used by `Dungeon`. A friend must not clear floors or earn loot for a run owner. A player in a run (`InDungeon`) is never downed, so no downed state exists inside a run.
+
+## World director (issue #65, owner jackon-jn, draft 2026-12-10)
+
+The server picks living-world events on a timer, so every session's world differs. Server only; the same events for every player on the server. Numbers are proposals. **No night:** the day cycle stays afternoon to dusk (client `Ambience`), so "night-only enemies" become **storm** events (weather). No required dailies: events are optional, rewards are capped, skipping one costs little.
+
+**Parts and files.** Server `WorldDirector` (scheduler, event runners), client `WorldDirector` (a small banner from `Theme`), shared `src/shared/WorldEvents.luau` (code-free table: per event `id`, `weight`, `duration`, `cooldown`, `kinds`, `count`, `perPlayer`, `cap`, `level`, `reward`) with a lune spec for the pure picker and scaling maths. It calls only what exists: `Enemies.spawn`, `Enemies.onKilled`, `Progression.grant`.
+
+### v1 events (4) and why
+
+| Event | What happens | Why in v1 |
+|---|---|---|
+| **Raid** | Bandits attack a village (`RaidPoint`) for a few minutes. | Cheapest: Bandit exists and #62 already proved the loop. The director takes over its scheduling (open fork). |
+| **Growing camp** | A `GrowCamp` site starts with 2 enemies and gains one every 150 s while the event lasts (up to 12). Clearing them all pays the reward. | "Ignore it and it gets worse" with no new enemy kind; sends players back to the wild. |
+| **Storm** | Weather for up to 4 minutes (`workspace` attribute `Weather`; no sky tint in this PR). Extra Scrappers appear around `StormSite` parts. | The no-night replacement for night-only enemies. The look is client-only; the enemies are existing kinds. |
+| **Breach** | Dungeon-range enemies spill out around a `BreachSite` (outside the safe zone) for about 5 minutes; anyone can fight them. | Already promised in "Dungeon and open world bridges". Sigil drops arrive when sigils exist; until then it pays XP and gold only. |
+
+Deferred, with the reason: **wandering boss** needs a mobile boss kind (roster issue #68; `Boss` is a stationary dummy). **Caravan ambush** needs an escort or path NPC that does not exist. **Rifts** (a temporary `DungeonEntrance`) need the Dungeon floors follow-up. Tracked in #110 (wandering boss and caravan ambush).
+
+### Scheduling (server only, not saved)
+
+- One loop, every 10 s. It does nothing while no player is online, and starts nothing in a server's first 3 minutes.
+- At most **1 big event at a time** (Breach, Storm) plus at most **1 small event** (Raid, Growing camp). Gate Surge (#91) is a separate system: while a surge is `warning` or `active` the director starts nothing and only finishes what is already on.
+- Start: when the global gap (random 6-10 minutes after the last start) has passed, pick by weight among events whose own cooldown has passed (Raid 8 min, Breach 20 min, Storm 25 min) and whose site tag has at least one part. A tag with no part means that event is never picked (one console warning).
+- The same event never runs twice in a row. Each event has a hard `duration`; leftovers are destroyed when it ends.
+- Dev places (matched by `PlaceId`, never `IsStudio`) also run an event when the `workspace` attribute `DirectorTrigger` is set to an event id from a server-side `execute_luau`. The server clears it. In dev places the attribute `DirectorGap` (seconds) also drops the warm-up and shortens the next gap to that value, so a test need not wait minutes; it is never in data. Test and the live game ignore it.
+- Later LiveConfig (#104) keys: `WorldDirector.enabled`, `.intervalMult`, `.rewardMult`, read at the moment of use, never mid-event.
+
+### How it uses what exists
+
+- **Spawning:** `Enemies.spawn(kind, cframe, { respawn = false, level = L, attributes = { EventId = <id> } })`. A `nil` return (cap of 40 or unknown kind) means that enemy does not exist. An event that spawned none is skipped and its cooldown is not used. The director never edits Enemies or Combat.
+- **Scaling:** `n` = players whose root is within 150 studs of the site when the event starts (0 counts as 1). Count = `min(cap, count + perPlayer * (n - 1))`, at most 12 per event. A solo player can win. Every event enemy carries the attributes `EventId` and `EventRun`; other systems that scale enemy health by nearby players (`coop`) must skip enemies with `EventId`, because event counts already scale with players.
+- **Kills:** one `Enemies.onKilled` subscription adds `credit` shares of `EventId` enemies to that event's contribution table. Normal kill XP and gold come from Progression's own kill path, unchanged.
+- **Event reward (win only):** each player with contribution above 0 gets one `Progression.grant(player, xp, gold, "WorldEvent:<id>", items)` from the event's `reward` row . Same pool maths as Gate Surge: `part = min(contribution / total * participants, 1)`. Items later through `Inventory.add`.
+- **Contribution counts only** while the player's root is within the event's `Radius + 10` when the enemy dies, so ranged hits from the safe zone count nothing.
+- **Safe zone:** a site inside a `SafeZone` is refused (round: distance on the ground from the part to its `Radius` attribute, 240 when missing) at start (read from the part, not by name). Enemies have no leash yet, so every 1 s an event enemy found inside the safe zone is moved back to its spawn point. `shortcut: manual move-back, replace with the Enemies leash option when it exists.`
+
+### Remotes and replicated state
+
+- **No client-to-server remote.** Clients cannot start, skip or influence an event, so no `Net.on` check exists in v1. A future one must check types, ranges and ownership like every other remote. No `Net.fire` either: the banner reads the attributes.
+- Attributes on `workspace` (read-only for clients): `DirectorEvent` (event id or `""`), `DirectorEndsAt`, `Weather` (`"clear" | "storm"`). The storm sky tint in the client `Ambience` system is a separate small PR after the story builder's Ambience change lands; until then a storm is extra Scrappers and the banner only.
+
+### World tags
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `RaidPoint` | WorldDirector | a village a raid attacks (same tag #62 uses) |
+| `GrowCamp` | WorldDirector | a camp that grows if left alone; attribute `Radius` |
+| `StormSite` | WorldDirector | where storm Scrappers appear, wild only |
+| `BreachSite` | WorldDirector | where Breach enemies appear, near the cave mouth (also listed above) |
+| `SafeZone` | WorldDirector | no event enemy is placed or allowed inside it |
+
+### Edge cases
+
+- **No players near** at the start: pick another site; none left means the event is skipped. If every player near it leaves but others stay on the server, it runs to its end and is destroyed; nothing is paid to absent players.
+- **Player leaves mid-event:** their contribution stays in the pool maths but the payout is skipped. Rejoining does not restore it.
+- **Server empty (0 players on the server):** open events are destroyed at once, unpaid, and nothing starts.
+- **Enemy cap (40, shared with every system):** check the `nil` return; never retry in a loop.
+- **Two systems, one tag:** `RaidPoint` is also read by the #62 raid. Only one of them may run the raid (open fork).
+- **Shutdown mid-event:** nothing is saved, so nothing is lost.
+
+### How a cheater would try it, and the answer
+
+- **Starting or repeating an event to farm:** no remote exists. Only the server timer (or the attribute in a dev place) starts one; cooldowns and one-at-a-time are server state.
+- **Payout without a fight:** nothing is paid without contribution above 0 from `onKilled` credit. One payout per player per event.
+- **Hits from outside the ring:** count nothing (checked when the enemy dies).
+- **Alt that lands one hit:** the pool maths pay it almost nothing and never raise another player's pay.
+- **Idle alts to inflate `n`:** `n` counts only players near the site and `cap` bounds the count; the reward does not scale with `n`.
+- **Dragging enemies into the safe zone:** the 1 s move-back; damage rules in the safe zone stay Combat's.
+- **Forged announcements or weather:** clients send nothing; their copy of `Weather` is visual only.
+
+### Where Gate Surge and Rifts plug in later
+
+- **Gate Surge (#91):** a separate state machine with no shared code. The director reads the `WorldGate` attribute `SurgeState` to stay quiet, and exposes `WorldDirector.isBusy(): boolean` so a surge can pick a quiet moment.
+- **Rifts:** one more `WorldEvents` row with tag `RiftSite`. The director places a temporary `DungeonEntrance` with attributes `Length` and `Closes` as already specified and destroys it at `Closes`. The scheduler does not change.
+- **Sigils and the weekly featured family:** `reward.items` and the family pick read `Variety/Weekly` once those tables exist.
