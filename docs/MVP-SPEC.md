@@ -546,7 +546,7 @@ Retention pillar 2. Friends group up, a downed player can be revived, enemies ge
 | client | `Party` (`src/client/Systems/Party/`) | party list with invite and leave, invite popup, downed overlay and revive bar; built from `Theme.luau`, no edits to `Hud` |
 | shared | `Party/Rules`, `Party/Scaling` | the numbers and the pure formulas (health multiplier, bonus, party cap), with a spec |
 
-Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` requires `Party` (for `bonusFor`); `Enemies` does not require `Party`. Parties live in server memory only: nothing is saved.
+Dependencies run one way: `Party` requires `Combat` and `Net`; `Enemies` and `Progression` never require `Party`: Party plugs in from its `start()` through `Enemies.setHealthScaler` and `Progression.setRewardMultiplier` (no-ops when Party is not loaded). Parties live in server memory only: nothing is saved.
 
 ### Party
 
@@ -559,7 +559,7 @@ Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` req
 ### Downed and revive
 
 - **When a player is downed:** an enemy hit would take a player to 0 health, the player is not in a duel, is not PvP-flagged, is not in a dungeon run (`InDungeon`), the lethal hit is not from another player, the player was not revived within `REDOWN_PROTECT`, and at least one other party member is alive, not downed, and within `TEAM_RANGE = 80` studs. Otherwise the player dies exactly as today (open-world death costs nothing). Existing death-defy effects (`preventDeath`) run first and win.
-- **While downed** (`DOWN_TIME = 20` s): health is 1, the character has an invisible `ForceField` (Combat already ignores damage on a `ForceField`), walk speed 4, attribute `Downed = true` and `DownedUntil` (server time), and every cast is refused by a `Core.castChecks` entry. Enemies skip a downed player when picking a target.
+- **While downed** (`DOWN_TIME = 20` s): health is 1, the character has an invisible `ForceField` (Combat already ignores damage on a `ForceField`), walk speed 4, attribute `Downed = true` and `DownedUntil` (server time), and `Core.canAct` returns false (casts, basics and dodges are refused). Enemies skip a downed player when picking a target.
 - **Revive:** a party member who is alive and not downed, within `REVIVE_RANGE = 8` studs, holds for `REVIVE_TIME = 3` s. One reviver per downed player at a time. The hold breaks if the reviver takes damage, moves beyond `REVIVE_RANGE + 2`, is downed or dies, the target dies or leaves, or the reviver cancels. The server re-checks every 0.2 s.
 - **Revived:** health is `REVIVE_HEALTH = 30%` of max, the `ForceField` stays 3 s, and the player cannot be downed again for `REDOWN_PROTECT = 10` s (a lethal hit then kills as in solo).
 - **Down timer ends:** the `ForceField` goes and the player dies normally (respawn through `Avatar`).
@@ -579,7 +579,7 @@ Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` req
 
 - A kill gives each credited player `xp` and `gold` times `1 + min(BONUS_CAP, BONUS_PER_MEMBER * (m - 1))`, with `BONUS_PER_MEMBER = 0.10`, `BONUS_CAP = 0.30`. `m` counts that player's party members (self included) who are alive, within `BONUS_RADIUS = 40` studs of the enemy at its death, and in combat (`Combat.inCombat`).
 - It boosts XP and gold only, applied after the `fadeAbove` fade. Drops, loot chances and the Forge are untouched.
-- `Party.bonusFor(player: Player, position: Vector3): number` returns the multiplier (1 when solo). `Progression` calls it at the kill reward; no client input.
+- `Party.bonusFor(player: Player, position: Vector3): number` returns the multiplier (1 when solo). Party registers it with `Progression.setRewardMultiplier`; no client input.
 
 ### Server functions between systems
 
@@ -587,9 +587,9 @@ Dependencies run one way: `Party` requires `Combat` and `Net`; `Progression` req
 
 ### Hooks in omivie's systems (small separate PRs; jackon-jn works alone for now)
 
-1. `Combat/Core`: `Core.downHooks: { (player: Player, humanoid: Humanoid, hit: Hit) -> boolean }`, run right after `preventDeath` in `Core.damage` when a player's health would reach 0. A hook that returns true has set the health itself and no lethal damage is applied. No other Combat change (casts are refused through the existing `Core.castChecks`).
+1. `Combat/Core`: `Core.downHooks: { (player: Player, humanoid: Humanoid, hit: Hit) -> boolean }`, run right after `preventDeath` in `Core.damage` when a player's health would reach 0. A hook that returns true has set the health itself and no lethal damage is applied. No other Combat change (plus a `Downed` gate in `Core.canAct`).
 2. `Enemies`: `nearestTarget` skips a character with `Downed == true`; `think` applies the health scaling (about 15 lines, using `Shared/Party/Scaling`).
-3. `Progression` (jackon-jn's own): multiply the kill reward's XP and gold by `Party.bonusFor`.
+3. `Progression` (jackon-jn's own): `Progression.setRewardMultiplier(fn)`: the kill reward fraction is multiplied by `fn(player, position)`.
 
 ### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
 
