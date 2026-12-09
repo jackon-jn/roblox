@@ -31,4 +31,25 @@ return function()
 		assert(c >= last, "clock moves one way from afternoon to dusk")
 		last = c
 	end
+
+	-- biomes: alpha 0 is the base exactly; every blended field stays in range
+	for i = 0, 4 do
+		local base = Palette.at(i / 4)
+		assert(Palette.blend(base, "Heartland", 1).tint == base.tint, "Heartland changes nothing")
+		assert(Palette.blend(base, "Nowhere", 1) == base, "unknown biome returns the base")
+		for name in Palette.biomes do
+			local same = Palette.blend(base, name, 0)
+			assert(same.tint == base.tint and same.atmoDensity == base.atmoDensity, `{name} alpha 0 is the base`)
+			assert(same.saturation == base.saturation and same.fireflies == base.fireflies, `{name} alpha 0`)
+			for _, alpha in { 0.5, 1, 2 } do
+				local v = Palette.blend(base, name, alpha)
+				assert(v.atmoDensity >= 0 and v.atmoDensity <= 1, `{name} density in range`)
+				assert(v.atmoHaze >= 0, `{name} haze in range`)
+				assert(v.saturation >= -1 and v.saturation <= 1, `{name} saturation in range`)
+				assert(v.cloudCover >= 0 and v.cloudCover <= 1, `{name} clouds in range`)
+				assert(v.fireflies >= 0 and v.fireflies <= 1, `{name} fireflies in range`)
+				assert(v.clockTime == base.clockTime, `{name} keeps the day cycle clock`)
+			end
+		end
+	end
 end
