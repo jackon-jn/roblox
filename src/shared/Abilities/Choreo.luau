@@ -79,24 +79,33 @@ export type Geometry = {
 	wallFar: Vector3,
 }
 
--- The whole move plays at PACE x its first timing (user, 2026-12-09: slower, so everyone can follow each beat).
+-- The whole move plays at PACE x its first timing (user, 2026-12-09: slower, so everyone can follow each beat),
+-- and the wall-kick gets LOAD seconds more: the legs coil against the wall like a rubber band (a close-up), then
+-- fire the caster at the target. `beat(t)` maps a time on the first timing to the move's clock.
 local PACE = 1.3
+local LOAD = 0.45
+local LOAD_FROM = 0.3 -- first-timing seconds: everything after the feet plant waits for the load
+local function beat(base: number): number
+	return base * PACE + (if base > LOAD_FROM then LOAD else 0)
+end
+Choreo.reaperTime = beat
 Choreo.REAPER = {
 	pace = PACE,
+	load = LOAD,
 	wallUp = 0.0, -- the first wall starts rising
-	plant = 0.28 * PACE,
-	kick = 0.42 * PACE,
-	cable = 0.5 * PACE, -- the dive reaches the target
-	spinFrom = 0.58 * PACE,
-	spinTo = 0.78 * PACE,
-	hook = 0.82 * PACE, -- the grab: a hand on the collar
-	dragFrom = 0.92 * PACE, -- the yank onto its back
-	brake = 1.80 * PACE, -- the drag ends, the hammer swing begins
-	farWall = 1.70 * PACE,
-	release = 2.18 * PACE,
-	slam = 2.30 * PACE, -- the body hits the wall
-	shatter = 2.62 * PACE,
-	ends = 2.9 * PACE,
+	plant = beat(0.28),
+	kick = beat(0.42),
+	cable = beat(0.5), -- the dive reaches the target
+	spinFrom = beat(0.58),
+	spinTo = beat(0.78),
+	hook = beat(0.82), -- the grab: a hand on the collar
+	dragFrom = beat(0.92), -- the yank onto its back
+	brake = beat(1.80), -- the drag ends, the hammer swing begins
+	farWall = beat(1.70),
+	release = beat(2.18),
+	slam = beat(2.30), -- the body hits the wall
+	shatter = beat(2.62),
+	ends = beat(2.9),
 	standY = 3, -- root height above the ground
 	wallBack = 3.2, -- studs behind the caster the first wall stands
 	trail = 3.0, -- studs the dragged body's root trails behind the caster's (its head in the caster's right hand)
@@ -131,10 +140,10 @@ local function plan(geo: Geometry): Plan
 		brake = brake,
 		-- the caster's distance past the target over time: eases in (the yank), then a flat-out sprint
 		run = {
-			{ 0.92 * PACE, 2.2 },
-			{ 1.12 * PACE, 2.2 + (brake - 2.2) * 0.18 },
-			{ 1.46 * PACE, 2.2 + (brake - 2.2) * 0.6 },
-			{ 1.80 * PACE, brake },
+			{ beat(0.92), 2.2 },
+			{ beat(1.12), 2.2 + (brake - 2.2) * 0.18 },
+			{ beat(1.46), 2.2 + (brake - 2.2) * 0.6 },
+			{ beat(1.80), brake },
 		},
 	}
 end
@@ -200,8 +209,12 @@ function Choreo.reaperCaster(geo: Geometry): Path
 	local path: Path = {
 		{ t = 0, p = at(start), look = f },
 		{ t = 0.14 * PACE, p = at(start - f * 0.6, -0.8), look = f }, -- crouch
-		{ t = R.plant, p = at(wall + f * 1.1, 3.2), look = f }, -- feet planted on the wall, high
-		{ t = R.kick, p = at(wall + f * 1.3, 3.0), look = f },
+		-- perched sideways on the wall: feet flat on it, body square to it (its "up" points away from the wall,
+		-- facing down it; look and up turn between keys without ever lining up)
+		-- (the root stands a leg's length off the wall's face, so the feet land flat on it, not inside it)
+		{ t = R.plant, p = at(wall + f * 3.8, 3.2), look = -UP, up = f },
+		{ t = R.kick - 0.06, p = at(wall + f * 3.6, 3.1), look = -UP, up = f }, -- the load: coiling into the wall
+		{ t = R.kick, p = at(wall + f * 4.0, 3.0), look = f }, -- and fired off it
 		{ t = R.spinFrom, p = at(target - f * 3.2, 1.2), look = f }, -- the kick-off flight
 	}
 	-- the spinning slash pass: one full turn round the target
@@ -258,7 +271,7 @@ function Choreo.reaperVictim(geo: Geometry): Path
 		{ t = R.dragFrom + 0.08 * PACE, p = flat(target + f * 0.4, low + 0.4), look = heldLook(f), up = heldUp(f) },
 	}
 	-- dragged by the collar: its head up in the caster's hand, its back and legs sliding on the ground, two bounces
-	local drag = { 1.12 * PACE, 1.29 * PACE, 1.46 * PACE, 1.63 * PACE, R.brake }
+	local drag = { beat(1.12), beat(1.29), beat(1.46), beat(1.63), R.brake }
 	for index, t in drag do
 		local along, sideways = trailAt(pl, t)
 		local hop = if index == 2 or index == 4 then 0.5 else 0
