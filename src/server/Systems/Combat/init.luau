@@ -49,6 +49,7 @@ Combat.FrameRunner = FrameRunner
 
 local SLOTS = Frames.SLOTS
 local MAX_ID_LENGTH = 64
+local IDLE_REGEN = 0.03 -- share of MaxHealth per second restored while not in combat (Core.COMBAT_TIMEOUT)
 local ENERGY_MAX = 100
 local STAMINA_MAX = 100
 local DODGE_COST = 20
@@ -940,10 +941,11 @@ local function tickResources(dt: number)
 		if stamina < STAMINA_MAX then
 			character:SetAttribute("Stamina", math.min(STAMINA_MAX, stamina + 10 * (1 + stats.stamina) * dt))
 		end
-		if stats.regen > 0 then
+		local rate = stats.regen + (if fighting then 0 else IDLE_REGEN)
+		if rate > 0 then
 			local humanoid = Core.humanoid(character)
 			if humanoid and humanoid.Health < humanoid.MaxHealth then
-				humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * stats.regen * dt)
+				humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * rate * dt)
 			end
 		end
 	end
