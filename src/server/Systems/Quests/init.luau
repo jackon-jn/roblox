@@ -91,8 +91,7 @@ local function complete(player: Player, quest: Quests.Quest, s: Save)
 	s.Done[quest.id] = os.time()
 	Encounters.stop(player, quest.id)
 	local rewards = quest.rewards
-	Deps.Progression.addXp(player, rewards.xp, `Quest:{quest.id}`)
-	Deps.Progression.addGold(player, rewards.gold, `Quest:{quest.id}`)
+	Deps.Progression.grant(player, rewards.xp, rewards.gold, `Quest:{quest.id}`, rewards.items)
 	for itemId, amount in rewards.items do
 		Deps.Inventory.add(player, itemId, amount)
 	end
@@ -120,7 +119,8 @@ local function activate(player: Player, quest: Quests.Quest, s: Save): boolean
 	local started = Encounters.begin(player, quest, function(amount: number)
 		advance(player, quest.id, amount)
 	end)
-	if not started and s.Active[quest.id] == 0 then
+	-- a newer Accept may have started its own run while this one yielded: only undo the mark if none is running
+	if not started and s.Active[quest.id] == 0 and not Encounters.isRunning(player, quest.id) then
 		s.Active[quest.id] = nil
 	end
 	return started
@@ -160,6 +160,9 @@ local function onPlayer(player: Player)
 		table.insert(ids, id)
 	end
 	for _, id in ids do
+		if player.Parent ~= Players then
+			return -- left during the loop
+		end
 		local quest = Rules.find(id)
 		-- an unknown id (quest removed from the table) or an encounter that cannot start is dropped
 		if quest == nil or not activate(player, quest, s) then
@@ -170,6 +173,28 @@ local function onPlayer(player: Player)
 	player.CharacterAdded:Connect(function()
 		sync(player) -- the client may not have been listening yet on the first send
 	end)
+	player:GetAttributeChangedSignal("Level"):Connect(function()
+		sync(player) -- a level-up can unlock quests
+	end)
+end
+
+-- The board's prompt is made here so that using it can resync the list (a cooldown may have ended meanwhile).
+local function addPrompt(board: Instance)
+	local part = if board:IsA("BasePart")
+		then board
+		elseif board:IsA("Model") then board.PrimaryPart or board:FindFirstChildWhichIsA("BasePart", true)
+		else nil
+	if part == nil or part:FindFirstChild("QuestPrompt") then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "QuestPrompt"
+	prompt.ActionText = "Quests"
+	prompt.ObjectText = "Quest Board"
+	prompt.MaxActivationDistance = Quests.BOARD_RANGE
+	prompt.RequiresLineOfSight = false
+	prompt.Triggered:Connect(sync)
+	prompt.Parent = part
 end
 
 local function validId(_player: Player, questId: any): boolean
@@ -182,6 +207,10 @@ function Module.start()
 	Net.on("Quests.Abandon", { check = validId, perSecond = 2 }, abandon)
 	Encounters.start()
 	Raid.start()
+	for _, board in CollectionService:GetTagged("QuestBoard") do
+		addPrompt(board)
+	end
+	CollectionService:GetInstanceAddedSignal("QuestBoard"):Connect(addPrompt)
 	Players.PlayerAdded:Connect(onPlayer)
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayer, player)

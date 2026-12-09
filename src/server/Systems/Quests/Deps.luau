@@ -49,7 +49,7 @@ local function stubOnKilled(callback: Killed)
 	table.insert(killedCallbacks, callback)
 end
 
--- stub: until #52 merges (Progression). Shows the grants as player attributes.
+-- stub: until #52 merges (Progression.grant). Shows the grants as player attributes.
 local function bump(player: Player, name: string, amount: number)
 	local current = player:GetAttribute(name)
 	player:SetAttribute(name, (if type(current) == "number" then current else 0) + amount)
@@ -73,12 +73,13 @@ Deps.Enemies = {
 }
 
 Deps.Progression = {
-	addXp = (progression and progression.addXp or function(player: Player, amount: number, _source: string)
-		bump(player, "Xp", amount)
-	end) :: (player: Player, amount: number, source: string) -> (),
-	addGold = (progression and progression.addGold or function(player: Player, amount: number, _source: string)
-		bump(player, "Gold", amount)
-	end) :: (player: Player, amount: number, source: string) -> (),
+	grant = (
+			progression and progression.grant
+			or function(player: Player, xp: number, gold: number, _source: string, _items: { [string]: number }?)
+				bump(player, "Xp", xp)
+				bump(player, "Gold", gold)
+			end
+		) :: (player: Player, xp: number, gold: number, source: string, items: { [string]: number }?) -> (),
 	level = (progression and progression.level or function(player: Player): number
 		local level = player:GetAttribute("Level")
 		return if type(level) == "number" then level else 1

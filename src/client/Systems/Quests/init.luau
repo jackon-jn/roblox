@@ -1,9 +1,9 @@
 --!strict
--- Quest board, client half: a "Quests" prompt on every QuestBoard opens a small screen listing the quests you can
+-- Quest board, client half: the "Quests" prompt on every QuestBoard (made by the server) opens a small screen listing the quests you can
 -- accept and the ones you are on (with progress), with Accept and Abandon buttons. The server (Systems/Quests)
 -- decides everything and sends Quests.Sync; this only asks and shows.
 
-local CollectionService = game:GetService("CollectionService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -14,7 +14,7 @@ local Quests = {}
 
 type Sync = { active: { [string]: { progress: number, goal: number } }, available: { string } }
 
-local TAG = "QuestBoard"
+local PROMPT_NAME = "QuestPrompt"
 local ROW_HEIGHT = 64
 
 local function rewardText(rewards: { xp: number, gold: number, items: { [string]: number } }): string
@@ -23,15 +23,6 @@ local function rewardText(rewards: { xp: number, gold: number, items: { [string]
 		text ..= `, {count}x {itemId}`
 	end
 	return text
-end
-
-local function adornee(instance: Instance): BasePart?
-	if instance:IsA("BasePart") then
-		return instance
-	end
-	return if instance:IsA("Model")
-		then instance.PrimaryPart or instance:FindFirstChildWhichIsA("BasePart", true)
-		else nil
 end
 
 -- One quest row: name and reward on the left, one button on the right.
@@ -149,26 +140,12 @@ function Quests.start()
 	end)
 	render()
 
-	local function addPrompt(board: Instance)
-		local part = adornee(board)
-		if part == nil or part:FindFirstChild("QuestPrompt") then
-			return
-		end
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.Name = "QuestPrompt"
-		prompt.ActionText = "Quests"
-		prompt.ObjectText = "Quest Board"
-		prompt.MaxActivationDistance = 12
-		prompt.RequiresLineOfSight = false
-		prompt.Triggered:Connect(function()
+	-- the server makes the prompt (so it can resync the list when it is used); this only opens the screen
+	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
+		if prompt.Name == PROMPT_NAME then
 			window.Visible = true
-		end)
-		prompt.Parent = part
-	end
-	for _, board in CollectionService:GetTagged(TAG) do
-		task.spawn(addPrompt, board)
-	end
-	CollectionService:GetInstanceAddedSignal(TAG):Connect(addPrompt)
+		end
+	end)
 end
 
 return Quests

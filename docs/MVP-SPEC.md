@@ -147,6 +147,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Progression.onLevelChanged(callback: (player) -> ())`: a change callback that `Stats` subscribes to in its `start()`. Dependencies run one way: `Stats` requires `Progression`; `Progression` never requires `Stats` (a require cycle breaks `Loader`).
 - `Progression.grant(player, xp: number, gold: number, source: string, items: { [string]: number }?)`: gives XP and gold together and fires the `Progression.Reward` popup (`items` is only shown; the caller adds them). Quests and kills use it.
 - `Dungeon.inRun(player): boolean`.
+- Quest enemies: `Quests` spawns them with the attributes `QuestId` (string) and `QuestOwner` (the owner's UserId); they count for the owner whoever lands the last hit. Raid bandits carry `Raid = true`.
 - `RunId` enemies: an enemy spawned by `Dungeon` carries the attribute `RunId`. `Progression` gives its XP as usual. Its gold and items go to the run bag (rolled by `Dungeon`), not to the player; `Progression` and `Inventory` skip them.
 
 ### Hooks in omivie's systems (#56; omivie adds them or reviews a small PR)
@@ -213,6 +214,8 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
   - Stat keys come from `Items/StatKeys`, which matches `Combat/Core` `Stats`.
 - `Items/Loot`: per enemy kind, a list of `{ item, chance, min, max }`.
 - `Quests/Quests`: `list` of entries `{ id, name, type = "Bounty"|"Survival"|"Rescue", level, goal, rewards = { xp, gold, items }, repeatAfter }`.
+  - also per entry: `kind` (the enemy kind to spawn), `enemyLevel`, and `target` (the name of a Bounty's one named enemy).
+  - rejoin shortcut: enemies are not saved, so on rejoin each active quest restarts its encounter with progress 0.
 - `Dungeon/Floors`: per floor range,
   - enemy kinds and count
   - the enemy level per floor

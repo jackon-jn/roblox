@@ -24,6 +24,7 @@ local RING_RADIUS = 8
 local WAVE_CHECK = 1
 
 local runs: { [Player]: { [string]: Run } } = {}
+local gone: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- players who left: no new runs for them
 
 local function pickSite(questType: string): BasePart?
 	local sites = {}
@@ -89,9 +90,10 @@ end
 -- (no tagged site, Enemies at its cap, or the quest was stopped meanwhile); nothing is left behind then.
 function Encounters.begin(player: Player, quest: Quests.Quest, advance: (number) -> ()): boolean
 	local site = pickSite(quest.type)
-	if site == nil then
+	if site == nil or gone[player] then
 		return false
 	end
+	Encounters.stop(player, quest.id) -- never two runs for one quest: the older one would leak enemies
 	local extra: { Instance } = {}
 	local run: Run
 	run = {
@@ -164,11 +166,15 @@ function Encounters.begin(player: Player, quest: Quests.Quest, advance: (number)
 		end
 	end
 
-	if run.stopped or next(run.models) == nil then
+	if run.stopped or gone[player] or next(run.models) == nil then
 		run.stop()
 		return false
 	end
 	return true
+end
+
+function Encounters.isRunning(player: Player, questId: string): boolean
+	return runs[player] ~= nil and runs[player][questId] ~= nil
 end
 
 function Encounters.stop(player: Player, questId: string)
@@ -179,6 +185,7 @@ function Encounters.stop(player: Player, questId: string)
 end
 
 function Encounters.stopAll(player: Player)
+	gone[player] = true
 	local mine = runs[player]
 	if mine then
 		for _, run in mine do
@@ -189,11 +196,11 @@ function Encounters.stopAll(player: Player)
 end
 
 function Encounters.start()
-	Deps.Enemies.onKilled(function(_kind, model, credit)
+	Deps.Enemies.onKilled(function(_kind, model, _credit)
 		local ownerId, questId = model:GetAttribute("QuestOwner"), model:GetAttribute("QuestId")
 		local owner = if type(ownerId) == "number" then Players:GetPlayerByUserId(ownerId) else nil
-		-- no reward for enemies the owner did not damage
-		if owner == nil or type(questId) ~= "string" or (credit[owner] or 0) <= 0 then
+		-- Counts for the owner whoever landed the last hit: the enemy exists only for them, so there is nothing to farm.
+		if owner == nil or type(questId) ~= "string" then
 			return
 		end
 		local run = runs[owner] and runs[owner][questId]
