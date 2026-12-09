@@ -10,7 +10,6 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local ComboLookup = require(ReplicatedStorage.Shared.Abilities.ComboLookup)
@@ -31,7 +30,7 @@ local TEACH_SECONDS = 5 -- the one-time "how to use this technique" notice stays
 local MOVE_FORCE = 1e6
 local TOUCH = UserInputService.TouchEnabled
 local ROOT_WIDTH = 574 -- PC block: 10 slots of 52 with 6 between
-local ROOT_HEIGHT = 100 -- PC block: slots 52, health 20, energy and stamina 14, gaps
+local ROOT_HEIGHT = 94 -- PC block: slots 52, health 20, energy and stamina 8, gaps
 local SLOT_SIZE = if TOUCH then 50 else 52
 local SLOT_GAP = 6
 local PRIMED_INTERVAL = 0.1 -- seconds between checks of the aimed-at enemy
@@ -43,14 +42,16 @@ local TOUCH_MESSAGES = 280 -- widest hint or notice on touch (they sit left of t
 local SOFT_LOCK = math.cos(math.rad(12)) -- touch aim snaps to an enemy within 12 degrees of the screen centre
 local CHARGE_FLASH = 0.3 -- seconds a full charge bar flashes
 local PILL_TRANSPARENCY = 0.35
-local FADE = TweenInfo.new(0.15)
+local FADE = 0.15
+local WAKE_SECONDS = 4 -- the bars stay fully shown this long after damage or a cast
+local BAR_WIDTH = 280 -- PC: the three bars under the ability row
+local HEALTH_IDLE = 0.55 -- GroupTransparency of the health bar out of combat
 local MOVE_GLYPH = "»"
 local CONTROLS_HINT = "Click: attack   1-0: abilities   Shift: dodge   T: test panel"
 local TOUCH_HINT = "Tap an ability. Hold the ones marked HOLD."
 local TOUCH_HINT_CASTS = 5 -- the touch hint goes away after this many casts
 local KEY_NAMES = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }
 local SHIFT_LOCK_KEYS = "LeftControl,RightControl" -- Shift is dodge, so Roblox Shift Lock moves to Ctrl
-local EMPTY_HINT = if TOUCH then "Open Test to pick abilities" else "Open Test (T) to pick abilities"
 local SLOT_KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.One] = 1,
 	[Enum.KeyCode.Two] = 2,
@@ -65,6 +66,8 @@ local SLOT_KEYS: { [Enum.KeyCode]: number } = {
 }
 
 type SlotView = {
+	button: TextButton,
+	key: TextLabel?, -- the key chip (PC layout only), shown while the player uses a keyboard
 	name: TextLabel,
 	stroke: UIStroke,
 	stripe: Frame,
@@ -102,6 +105,43 @@ local taught: { [string]: boolean } = {} -- input kinds (Hold, Recast) already e
 local shown: { [TextLabel]: boolean } = {}
 local showNotice: (text: string, seconds: number?) -> () = function() end
 
+local awakeUntil = 0 -- os.clock() until which the bars are fully shown
+local fadeGoals: { [CanvasGroup]: number } = {}
+
+local function wake()
+	awakeUntil = os.clock() + WAKE_SECONDS
+end
+
+-- Fades a bar group to a GroupTransparency: quick in (0.1 s), slower out (0.25 s). Does nothing if already there.
+local function fadeTo(group: CanvasGroup, goal: number)
+	local current = fadeGoals[group] or 0
+	if current == goal then
+		return
+	end
+	fadeGoals[group] = goal
+	Theme.tween(group, if goal < current then 0.1 else 0.25, { GroupTransparency = goal })
+end
+
+-- A progress bar inside a CanvasGroup, so one tween fades the bar, its border and its text together. The group is
+-- 3 px bigger on every side so the border is not clipped. Returns the group, the bar and its fill.
+local function fadingBar(
+	parent: Instance,
+	color: Color3,
+	name: string,
+	position: UDim2,
+	size: UDim2
+): (CanvasGroup, Frame, Frame)
+	local group = Instance.new("CanvasGroup")
+	group.Name = name
+	group.BackgroundTransparency = 1
+	group.BorderSizePixel = 0
+	group.Position = UDim2.new(position.X.Scale, position.X.Offset - 3, position.Y.Scale, position.Y.Offset - 3)
+	group.Size = UDim2.new(size.X.Scale, size.X.Offset + 6, size.Y.Scale, size.Y.Offset + 6)
+	group.Parent = parent
+	local bar, fill = Theme.bar(group, color, { Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6) })
+	return group, bar, fill
+end
+
 local function numberAttribute(instance: Instance, name: string): number
 	local value = instance:GetAttribute(name)
 	return if type(value) == "number" then value else 0
@@ -133,6 +173,11 @@ local function pill(parent: Instance, props: { [string]: any }): TextLabel
 	return label
 end
 
+-- Keys and mouse (not touch or a gamepad): hints and slot labels name keys only then.
+local function usesKeys(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+end
+
 local function show(label: TextLabel, on: boolean)
 	if shown[label] == on then
 		return
@@ -141,7 +186,7 @@ local function show(label: TextLabel, on: boolean)
 	if on then
 		label.Visible = true
 	end
-	local tween = TweenService:Create(label, FADE, {
+	local tween = Theme.tween(label, FADE, {
 		BackgroundTransparency = if on then PILL_TRANSPARENCY else 1,
 		TextTransparency = if on then 0 else 1,
 	})
@@ -152,7 +197,6 @@ local function show(label: TextLabel, on: boolean)
 			end
 		end)
 	end
-	tween:Play()
 end
 
 -- The combat model (enemy or player: anything with a Statuses attribute) that owns a part.
@@ -238,8 +282,8 @@ local function refreshHint()
 		empty = empty and view.technique == ""
 	end
 	local text = if empty
-		then EMPTY_HINT
-		elseif not TOUCH then CONTROLS_HINT
+		then if usesKeys() then "Open Test (T) to pick abilities" else "Tap Test to pick abilities"
+		elseif usesKeys() then CONTROLS_HINT
 		elseif casts < TOUCH_HINT_CASTS then TOUCH_HINT
 		else ""
 	hintWanted = text ~= ""
@@ -411,10 +455,11 @@ local function cast(slot: number, useMouse: boolean)
 		letGo(slot, useMouse, false) -- a second press throws a latched charge
 		return
 	end
+	wake()
 	view.down = true
 	view.downAt = os.clock()
 	view.thrown = false
-	if TOUCH and view.technique ~= "" and casts < TOUCH_HINT_CASTS then
+	if view.technique ~= "" and casts < TOUCH_HINT_CASTS then
 		casts += 1
 		refreshHint()
 	end
@@ -651,9 +696,9 @@ local function teach(slot: number, technique: Techniques.Technique, mechanic: Me
 		return
 	end
 	taught[lesson] = true
-	local key = if TOUCH then "the button" else KEY_NAMES[slot]
+	local key = if usesKeys() then KEY_NAMES[slot] else "the button"
 	local how = if mechanic.input == "Recast"
-		then `recast it ({if TOUCH then "tap it" else `press {key}`} again): {string.lower(
+		then `recast it ({if usesKeys() then `press {key}` else "tap it"} again): {string.lower(
 			(RECASTS[mechanic.id] or { "", "it goes again" })[2]
 		)}`
 		elseif mechanic.id == "Block" then `hold {key} to block`
@@ -670,10 +715,13 @@ local function refreshLoadout(initial: boolean?)
 		local domain = technique and Domains.byId[technique.domain]
 		local color = if domain then domain.color else Theme.color.stroke
 		local changed = view.technique ~= (if technique then technique.id else "")
-		view.name.Text = if technique then technique.name else "Empty"
-		view.name.TextColor3 = if technique then Theme.color.text else Theme.color.muted
+		view.name.Text = if technique then technique.name else ""
+		view.button.Visible = technique ~= nil -- only equipped abilities are drawn
+		if view.key then
+			view.key.Visible = usesKeys()
+		end
 		view.color = color
-		view.label = if technique and TOUCH then technique.name else KEY_NAMES[slot]
+		view.label = if technique and not usesKeys() then technique.name else KEY_NAMES[slot]
 		view.technique = if technique then technique.id else ""
 		view.mechanic = mechanic
 		view.domain = if technique and ComboLookup.triggers(technique) then technique.domain else nil
@@ -755,25 +803,27 @@ local function slotButton(parent: Instance, slot: number): TextButton
 		LayoutOrder = slot,
 		ClipsDescendants = true,
 	})
-	local name = Theme.label(button, "Empty", {
+	button.Visible = false -- drawn once a technique is equipped
+	local name = Theme.label(button, "", {
 		Position = UDim2.fromOffset(3, 17),
 		Size = UDim2.new(1, -6, 1, -25),
 		FontFace = Theme.font.bold,
 	})
 	Theme.fitText(name, Theme.size.small)
+	local tab: TextLabel? = nil
 	if not TOUCH then
 		-- the key, large on a dark tab in the corner
-		local tab = Theme.label(button, KEY_NAMES[slot], {
+		tab = Theme.label(button, KEY_NAMES[slot], {
 			Name = "Key",
 			Size = UDim2.fromOffset(18, 18),
 			BackgroundTransparency = 0.2,
 			BackgroundColor3 = Theme.color.ink,
-			TextSize = Theme.size.body,
+			TextSize = Theme.type.hud,
 			TextColor3 = Theme.color.gold,
 			FontFace = Theme.font.bold,
 			ZIndex = 3, -- above the cooldown sweep
 		})
-		Theme.corner(tab)
+		Theme.corner(tab :: TextLabel)
 	end
 	local tag = Theme.label(button, "", {
 		Name = "Tag",
@@ -809,7 +859,7 @@ local function slotButton(parent: Instance, slot: number): TextButton
 	})
 	local seconds = Theme.label(button, "", {
 		Size = UDim2.fromScale(1, 1),
-		TextSize = Theme.size.heading,
+		TextSize = Theme.type.heading,
 		FontFace = Theme.font.bold,
 		TextStrokeTransparency = 0.4,
 		TextStrokeColor3 = Theme.color.ink,
@@ -827,6 +877,8 @@ local function slotButton(parent: Instance, slot: number): TextButton
 	})
 	local meterFill = Theme.box(meter, { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundTransparency = 0 })
 	slots[slot] = {
+		button = button,
+		key = tab,
 		name = name,
 		stroke = Theme.stroke(button, nil, 2),
 		stripe = stripe,
@@ -989,11 +1041,13 @@ function Hud.start()
 
 	local top = if TOUCH then 0 else SLOT_SIZE + 8
 	local healthHeight = if TOUCH then 14 else 20
-	local healthBar, healthFill = Theme.bar(root, Theme.color.health, {
-		Name = "Health",
-		Position = UDim2.fromOffset(0, top),
-		Size = UDim2.new(1, 0, 0, healthHeight),
-	})
+	local healthGroup, healthBar, healthFill = fadingBar(
+		root,
+		Theme.color.health,
+		"Health",
+		if TOUCH then UDim2.fromOffset(0, top) else UDim2.new(0.5, -BAR_WIDTH / 2, 0, top),
+		if TOUCH then UDim2.new(1, 0, 0, healthHeight) else UDim2.fromOffset(BAR_WIDTH, healthHeight)
+	)
 	local shieldFill = Theme.box(healthBar, {
 		Name = "Shield",
 		Size = UDim2.fromScale(0, 0.3),
@@ -1003,35 +1057,30 @@ function Hud.start()
 	})
 	local healthText = Theme.label(healthBar, "", {
 		Size = UDim2.fromScale(1, 1),
-		TextSize = if TOUCH then 10 else Theme.size.small,
+		TextSize = if TOUCH then 10 else Theme.type.hud,
 		FontFace = Theme.font.bold,
 		TextStrokeTransparency = 0.4,
 		TextStrokeColor3 = Theme.color.ink,
 		ZIndex = 3,
 	})
-	-- PC: energy and stamina side by side with their names inside. Touch: two thin bars, no names.
+	-- Energy and stamina: thin, muted, no names (the colour says which). PC: side by side under health.
 	local fills: { Frame } = {}
+	local groups: { CanvasGroup } = {}
 	for index, name in { "Energy", "Stamina" } do
-		local bar, fill = Theme.bar(root, if index == 1 then Theme.color.energy else Theme.color.stamina, {
-			Name = name,
-			Position = if TOUCH
+		local half = BAR_WIDTH / 2
+		local group, _bar, fill = fadingBar(
+			root,
+			if index == 1 then Theme.color.energy else Theme.color.stamina,
+			name,
+			if TOUCH
 				then UDim2.fromOffset(0, healthHeight + 2 + (index - 1) * 8)
-				else UDim2.new((index - 1) * 0.5, (index - 1) * 3, 0, top + healthHeight + 6),
-			Size = if TOUCH then UDim2.new(1, 0, 0, 6) else UDim2.new(0.5, -3, 0, 14),
-		})
-		fills[index] = fill
-		if not TOUCH then
-			Theme.label(bar, name, {
-				Size = UDim2.fromScale(1, 1),
-				TextSize = 10,
-				FontFace = Theme.font.bold,
-				TextStrokeTransparency = 0.4,
-				TextStrokeColor3 = Theme.color.ink,
-				ZIndex = 3,
-			})
-		end
+				else UDim2.new(0.5, -half + (index - 1) * (half + 3), 0, top + healthHeight + 6),
+			if TOUCH then UDim2.new(1, 0, 0, 6) else UDim2.fromOffset(half - 3, 8)
+		)
+		groups[index], fills[index] = group, fill
 	end
 	local energyFill, staminaFill = fills[1], fills[2]
+	local energyGroup, staminaGroup = groups[1], groups[2]
 
 	-- Touch: Attack and Dodge around the Roblox jump button, the ability arc around those (placed by layoutTouch),
 	-- and a reticle at the screen centre, where casts aim.
@@ -1118,6 +1167,10 @@ function Hud.start()
 		refreshLoadout()
 	end)
 	refreshLoadout(true)
+	-- keys named only while the player uses a keyboard; a phone with a Bluetooth keyboard counts as one
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		refreshLoadout(true) -- true: no teaching notices, only relabel
+	end)
 
 	-- One loop reads the current character every frame, so nothing needs rebinding on respawn.
 	local shownHealth, shownShield = -1, -1
@@ -1177,13 +1230,22 @@ function Hud.start()
 		healthFill.Size = UDim2.fromScale(math.clamp(humanoid.Health / maxHealth, 0, 1), 1)
 		shieldFill.Size = UDim2.fromScale(math.clamp(shield / maxHealth, 0, 1), 0.3)
 		if health ~= shownHealth or shield ~= shownShield then
+			if health < shownHealth or shield < shownShield then
+				wake() -- damage taken
+			end
 			shownHealth, shownShield = health, shield
 			healthText.Text = `{health} / {math.ceil(maxHealth)}` .. (if shield > 0 then `  +{shield} shield` else "")
 		end
-		energyFill.Size = UDim2.fromScale(math.clamp(numberAttribute(character, "Energy") / 100, 0, 1), 1)
-		staminaFill.Size = UDim2.fromScale(math.clamp(numberAttribute(character, "Stamina") / 100, 0, 1), 1)
+		local energy, stamina = numberAttribute(character, "Energy"), numberAttribute(character, "Stamina")
+		energyFill.Size = UDim2.fromScale(math.clamp(energy / 100, 0, 1), 1)
+		staminaFill.Size = UDim2.fromScale(math.clamp(stamina / 100, 0, 1), 1)
 
 		local now = os.clock()
+		-- out of combat: health dims, energy and stamina hide while full; any damage or cast wakes them all
+		local awake = now < awakeUntil
+		fadeTo(healthGroup, if awake then 0 else HEALTH_IDLE)
+		fadeTo(energyGroup, if awake or energy < 100 then 0 else 1)
+		fadeTo(staminaGroup, if awake or stamina < 100 then 0 else 1)
 		if now - primedAt >= PRIMED_INTERVAL then
 			primedAt = now
 			refreshPrimed()
