@@ -56,8 +56,7 @@ Weather.timing = {
 }
 
 -- Enemy kinds that drop weather items. Dummies and anything else listed nowhere drop none.
--- shortcut: the stationary Boss dummy uses the normal rates; add a boss row when a real roster exists (#68).
-Weather.kinds = { Bandit = true, Scrapper = true, Boss = true } :: { [string]: boolean }
+Weather.kinds = { Bandit = true, Scrapper = true } :: { [string]: boolean }
 
 Weather.drops = {
 	material = { chance = 0.2, min = 1, max = 2 },

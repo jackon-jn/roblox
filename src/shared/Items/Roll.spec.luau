@@ -29,17 +29,17 @@ end
 
 return function()
 	local before = serialize(Loot)
-	local a = Roll.roll(Loot.Boss, 1, sequence({ 0.3, 0.5 }))
-	local b = Roll.roll(Loot.Boss, 1, sequence({ 0.3, 0.5 }))
+	local a = Roll.roll(Loot.Bandit, 1, sequence({ 0.3, 0.5 }))
+	local b = Roll.roll(Loot.Bandit, 1, sequence({ 0.3, 0.5 }))
 	assert(serialize(a) == serialize(b), "same random numbers give the same result")
 	assert(serialize(Loot) == before, "the loot table is unchanged by a roll")
 
 	assert(next(Roll.roll(Loot.Bandit, 1, sequence({ 0.9999 }))) == nil, "a high roll drops nothing below chance 1")
-	local all = Roll.roll(Loot.Boss, 1, sequence({ 0 }))
-	assert(all.iron_ore == 3, "a zero roll takes the minimum count")
+	local all = Roll.roll(Loot.Bandit, 1, sequence({ 0 }))
+	assert(all.iron_ore == 1, "a zero roll takes the minimum count")
 	local top = Roll.roll({ { item = "iron_ore", chance = 1, min = 1, max = 3 } }, 1, sequence({ 0, 0.9999 }))
 	assert(top.iron_ore == 3, "a high count roll takes the maximum")
-	assert(next(Roll.roll(Loot.Dummy, 0, sequence({ 0 }))) == nil, "zero luck drops nothing")
+	assert(next(Roll.roll(Loot.Bandit, 0, sequence({ 0 }))) == nil, "zero luck drops nothing")
 	local lucky = Roll.roll({ { item = "iron_ore", chance = 0.1, min = 1, max = 1 } }, 5, sequence({ 0.4, 0 }))
 	assert(lucky.iron_ore == 1, "luck raises the chance")
 end
