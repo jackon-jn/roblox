@@ -1,0 +1,21 @@
+Copied from https://github.com/gamedev-skills/awesome-gamedev-agent-skills
+commit 38c4a0267b7fc7e454a53186992ba30d209f04ac, path skills/genres/rpg/ (Apache-2.0, see LICENSE).
+Changed: appended the section "In this repo" to SKILL.md (2026-12-09). Everything else is unmodified.
+
+Original NOTICE:
+
+awesome-gamedev-agent-skills
+Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+All skills in this repository are original works. They were authored from primary
+documentation (engine and framework docs, language references, and platform
+specifications). Third-party sources and other skill collections were studied for
+general patterns only; no text or code was copied from them.
+
+Game engine, framework, and platform names referenced in this repository
+(including but not limited to Godot, Unity, Unreal Engine, Phaser, PixiJS,
+three.js, Babylon.js, Bevy, GameMaker, LÖVE, and MonoGame) are trademarks of
+their respective owners and are used for identification and descriptive purposes
+only. Their use does not imply any affiliation with or endorsement by those owners.
