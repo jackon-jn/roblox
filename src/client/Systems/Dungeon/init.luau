@@ -52,7 +52,7 @@ function Dungeon.start()
 	local gui = Theme.screen("Dungeon", 4)
 	local panel = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 120),
+		Position = UDim2.new(1, -8, 0, 96 + Theme.size.row + 8), -- under the Bag button (Inventory: top right, y 96)
 		Size = UDim2.fromOffset(210, 150),
 		Visible = false,
 	})

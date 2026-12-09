@@ -16,6 +16,7 @@ Forge.TIMEOUT = 20 -- the server quenches this long after Begin
 Forge.BONUS_CAP = 0.15
 Forge.CHANCE_CAP = 0.95
 Forge.CHARM_BONUS = 0.05
+Forge.WEATHER_BONUS = 0.05 -- per weather material added to an attempt (0 to Weather.FORGE_MAX of them)
 Forge.PING_GRACE = 0.1 -- a strike is judged at receive time minus min(ping, this)
 Forge.RANGE = 12 -- studs from a `Forge` for Begin and Bellows
 Forge.WATCH_RANGE = 40 -- players this close see the attempt
@@ -47,15 +48,18 @@ function Forge.pityNeeded(reach: number): number
 	return math.max(2, math.ceil(1 / base))
 end
 
--- The chance shown and rolled: base plus the strike bonus plus a charm, capped at 95% (a 100% base stays 100%).
-function Forge.chance(reach: number, bonus: number, charm: boolean): number
+-- The chance shown and rolled: base plus the strike bonus, a charm and weather materials, capped at 95% (a 100% base stays 100%).
+function Forge.chance(reach: number, bonus: number, charm: boolean, weatherMaterials: number?): number
 	local base = Forge.baseChance(reach)
 	if base >= 1 then
 		return 1
 	end
 	return math.min(
 		Forge.CHANCE_CAP,
-		base + math.min(bonus, Forge.BONUS_CAP) + (if charm then Forge.CHARM_BONUS else 0)
+		base
+			+ math.min(bonus, Forge.BONUS_CAP)
+			+ (if charm then Forge.CHARM_BONUS else 0)
+			+ (weatherMaterials or 0) * Forge.WEATHER_BONUS
 	)
 end
 

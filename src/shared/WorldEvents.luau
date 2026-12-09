@@ -16,7 +16,7 @@ export type Def = {
 	level: number,
 	radius: number, -- studs around the site where hits count
 	growEvery: number?, -- seconds between one extra enemy (Growing camp)
-	weather: string?, -- value of workspace attribute Weather while it runs
+	needsWeather: string?, -- picked only while workspace Weather is this type and active (see Weather)
 	reward: { xp: number, gold: number },
 	banner: string,
 }
@@ -79,7 +79,7 @@ WorldEvents.defs = {
 		cap = 12,
 		level = 4,
 		radius = 60,
-		weather = "storm",
+		needsWeather = "Storm",
 		reward = { xp = 70, gold = 45 },
 		banner = "A storm rolls in: scrappers are on the move!",
 	},
@@ -145,6 +145,14 @@ function WorldEvents.pick(now: number, state: PickState, available: { [string]: 
 		end
 	end
 	return pool[#pool].id
+end
+
+WorldEvents.WEATHER_MIN_LEFT = 90 -- a weather event needs at least this many seconds of its weather left
+
+-- Whether `def` may start now: an event with `needsWeather` only runs while that weather is active with time left.
+function WorldEvents.allowed(def: Def, weather: string, phase: string, secondsLeft: number): boolean
+	return def.needsWeather == nil
+		or (def.needsWeather == weather and phase == "active" and secondsLeft >= WorldEvents.WEATHER_MIN_LEFT)
 end
 
 function WorldEvents.nextGap(rand: () -> number): number

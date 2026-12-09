@@ -1,7 +1,7 @@
 --!strict
 -- World director: the server picks living-world events (Raid, Growing camp, Storm, Breach) on a timer. Server only,
 -- the same for every player. Spawns through Enemies.spawn, counts hits through Enemies.onKilled, pays through
--- Progression.grant. Clients read workspace attributes DirectorEvent, DirectorEndsAt and Weather. No remotes.
+-- Progression.grant. Clients read workspace attributes DirectorEvent and DirectorEndsAt. The Weather system owns Weather. No remotes.
 -- See docs/MVP-SPEC.md, "World director".
 
 local CollectionService = game:GetService("CollectionService")
@@ -92,7 +92,6 @@ end
 local function publish()
 	state.bigBusy, state.smallBusy = false, false
 	local shown: Run? = nil
-	local weather = "clear"
 	for _, run in runs do
 		if run.def.size == "big" then
 			state.bigBusy = true
@@ -101,11 +100,9 @@ local function publish()
 			state.smallBusy = true
 			shown = shown or run
 		end
-		weather = run.def.weather or weather
 	end
 	workspace:SetAttribute("DirectorEvent", if shown then shown.def.id else "")
 	workspace:SetAttribute("DirectorEndsAt", if shown then shown.endsAt else 0)
-	workspace:SetAttribute("Weather", weather)
 end
 
 local function spawnOne(run: Run, index: number, total: number): Model?
@@ -116,7 +113,7 @@ local function spawnOne(run: Run, index: number, total: number): Model?
 	)
 	local angle = index / math.max(total, 1) * math.pi * 2
 	local at = run.site.CFrame + Vector3.new(math.cos(angle) * spread, 0, math.sin(angle) * spread)
-	-- EventId also tells Enemies' health scaling to leave these alone: counts already scale with players.
+	-- EventId: co-op scaling (#112) skips these, because event counts already scale with players.
 	local model = Enemies.spawn(
 		run.def.kind,
 		at,
@@ -168,12 +165,23 @@ local function start(def: Def, now: number): boolean
 		return false
 	end
 	local site = sites[math.random(#sites)]
+	-- A weather event only runs in its weather and ends with it.
+	local duration = def.duration
+	if def.needsWeather then
+		local weather, phase = workspace:GetAttribute("Weather"), workspace:GetAttribute("WeatherPhase")
+		local endsAt = workspace:GetAttribute("WeatherEndsAt")
+		local left = if type(endsAt) == "number" then endsAt - workspace:GetServerTimeNow() else 0
+		if not WorldEvents.allowed(def, tostring(weather), tostring(phase), left) then
+			return false
+		end
+		duration = math.min(duration, left)
+	end
 	nextRunId += 1
 	local run: Run = {
 		def = def,
 		id = nextRunId,
 		site = site.part,
-		endsAt = workspace:GetServerTimeNow() + def.duration,
+		endsAt = workspace:GetServerTimeNow() + duration,
 		nextGrow = now + (def.growEvery or math.huge),
 		alive = {},
 		contribution = {},
@@ -190,7 +198,7 @@ local function start(def: Def, now: number): boolean
 	state.cooldownUntil[def.id] = now + def.cooldown
 	state.nextStart = now + WorldEvents.nextGap(math.random)
 	publish()
-	task.delay(def.duration, finish, run, false)
+	task.delay(duration, finish, run, false)
 	return true
 end
 
@@ -230,6 +238,8 @@ local function trigger(now: number)
 	end
 end
 
+local warned: { [string]: boolean } = {} -- event ids already reported as having no site parts
+
 local function step(now: number, pick: boolean)
 	if #Players:GetPlayers() == 0 then
 		for _, run in table.clone(runs) do
@@ -261,6 +271,10 @@ local function step(now: number, pick: boolean)
 		local available: { [string]: boolean } = {}
 		for id, def in WorldEvents.defs do
 			available[id] = #CollectionService:GetTagged(def.tag) > 0
+			if not available[id] and not warned[id] then
+				warned[id] = true
+				warn(`[WorldDirector] no {def.tag} parts: {id} disabled`)
+			end
 		end
 		local id = WorldEvents.pick(now, state, available, math.random)
 		if id then
@@ -270,7 +284,6 @@ local function step(now: number, pick: boolean)
 end
 
 function WorldDirector.start()
-	workspace:SetAttribute("Weather", "clear")
 	workspace:SetAttribute("DirectorEvent", "")
 	workspace:SetAttribute("DirectorEndsAt", 0)
 	Enemies.onKilled(onKilled)

@@ -14,7 +14,6 @@ local Rules = require(ReplicatedStorage.Shared.Quests.Rules)
 local PlayerData = require(script.Parent.PlayerData)
 local Deps = require(script.Deps)
 local Encounters = require(script.Encounters)
-local Raid = require(script.Raid)
 
 type Save = { Active: { [string]: number }, Done: { [string]: number } }
 
@@ -132,8 +131,13 @@ local function accept(player: Player, questId: string)
 		return
 	end
 	if Rules.canAccept(quest, standing(player, s, quest)) then
-		activate(player, quest, s)
+		if not activate(player, quest, s) then
+			Net.fire("Combat.Notice", player, "This quest can't start right now. Try again soon.")
+		end
 		sync(player)
+	else
+		Net.fire("Combat.Notice", player, "You can't take this quest yet.")
+		sync(player) -- the list on screen was out of date
 	end
 end
 
@@ -207,7 +211,6 @@ function Module.start()
 	Net.on("Quests.Accept", { check = validId, perSecond = 2 }, accept)
 	Net.on("Quests.Abandon", { check = validId, perSecond = 2 }, abandon)
 	Encounters.start()
-	Raid.start()
 	for _, board in CollectionService:GetTagged("QuestBoard") do
 		addPrompt(board)
 	end

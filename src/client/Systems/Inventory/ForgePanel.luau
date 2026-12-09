@@ -33,6 +33,7 @@ type State = {
 local ForgePanel = {}
 
 ForgePanel.charm = false
+ForgePanel.weather = 0 -- weather materials to add to the next attempt (0 to Weather.FORGE_MAX)
 ForgePanel.essence = nil :: string?
 
 local panel: Frame

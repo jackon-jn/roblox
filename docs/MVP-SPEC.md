@@ -210,7 +210,7 @@ Player attributes (read-only for clients): `Level`, `Xp`, `Gold`, `SkillPoints`,
 | `BountySpawn` | Quests | a named bounty target can appear here |
 | `SurvivalArena` | Quests | centre of a survival-waves quest |
 | `RescueSite` | Quests | a captive guarded by bandits; free them with a ProximityPrompt once the guards are down |
-| `RaidPoint` | Quests | a village the bandit raid event attacks every few minutes |
+| `RaidPoint` | WorldDirector | a village the director's Raid event attacks |
 | `Forge` | Inventory | the upgrade station |
 | `DungeonEntrance` | Dungeon | entry to the endless dungeon |
 
@@ -753,3 +753,239 @@ Deferred, with the reason: **wandering boss** needs a mobile boss kind (roster i
 - **Gate Surge (#91):** a separate state machine with no shared code. The director reads the `WorldGate` attribute `SurgeState` to stay quiet, and exposes `WorldDirector.isBusy(): boolean` so a surge can pick a quiet moment.
 - **Rifts:** one more `WorldEvents` row with tag `RiftSite`. The director places a temporary `DungeonEntrance` with attributes `Length` and `Closes` as already specified and destroys it at `Closes`. The scheduler does not change.
 - **Sigils and the weekly featured family:** `reward.items` and the family pick read `Variety/Weekly` once those tables exist.
+
+## World interactions (issue #129, owner jackon-jn, draft 2026-12-10)
+
+Decided by jackon-jn on 2026-12-10: gathering nodes (mining, woodcutting, herbs; each hitter gets their own yield; the node respawns), an NPC merchant (buys materials for gold, sells basics), treasure chests (once per player per day, at points of interest) and waystones (fast travel; story #125 places them). The server owns every number. All numbers below are proposals. Not in this design: hunger, thirst, spoilage, tool tiers (ask before adding any).
+
+**Parts and files.** Four small server systems, each with a client half only where a panel is needed:
+
+| System | Server | Client | Saved key |
+|---|---|---|---|
+| `Gathering` | node state, hits, yield, respawn | hides a depleted node (reads an attribute) | none (nodes are not saved) |
+| `Shop` | buy and sell | shop panel | none (it only moves gold and items) |
+| `Chests` | daily claim, reward | greys an opened chest | `Chests` |
+| `Waystones` | discover, travel | map list panel | `Waystones` |
+
+Shared, code-free tables with specs: `src/shared/World/Nodes.luau`, `Shop.luau`, `Chests.luau`, `Waystones.luau`. The systems call only what exists: `Progression.addGold`, `Progression.spendGold`, `Progression.grant`, `Inventory.add`, `Inventory.remove`, `Inventory.count`, `Dungeon.inRun`. Two new item ids go into `Items/Items.luau` as plain materials (`maxStack` 99): `timber` (Timber) and `healing_herb` (Healing Herb). Until bases (#130) use them, they only sell to the merchant. The specs check that every item id named in these tables exists in `Items`.
+
+### Gathering nodes
+
+- **Tag** `GatherNode` on an Anchored part; attribute `NodeKind` = `"Ore"`, `"Wood"` or `"Herb"`. The server adds a ProximityPrompt (`Gather`, `HoldDuration` 0.8, `MaxActivationDistance` 10). No remote: the prompt's server `Triggered` event is the hit.
+- **Data (`World/Nodes`)**, per kind: `hits` (hits to deplete), `minHits` (hits one player needs to earn a yield), `respawn` seconds, `yield = { item, min, max }`, optional `bonus = { item, chance }`.
+
+| Kind | hits | minHits | respawn | yield per hitter | bonus |
+|---|---|---|---|---|---|
+| Ore | 6 | 2 | 90 s | `iron_ore` 2-3 | `spirit_shard` 10% |
+| Wood | 4 | 2 | 60 s | `timber` 2-3 | none |
+| Herb | 3 | 1 | 45 s | `healing_herb` 1-2 | none |
+
+- **State per node (server, not saved):** `hitsLeft`, `hitters = { [userId] = hits }`, `depletedUntil`. A hit is accepted when: the player is alive, not in a dungeon run, within 14 studs of the part (the prompt allows 10; the server re-checks with the root position), the node is not depleted, the player's last hit on any node was at least 0.5 s ago and on this node at least 1.0 s ago. `HoldDuration` is client-side only, so these server cooldowns are what limit speed.
+- **Depletion:** at `hitsLeft` 0 the node sets attribute `Depleted = true` (the client hides it, the prompt is disabled) and starts its respawn. Each hitter with at least `minHits` (most hits first, up to `MAX_HITTERS` = 3) rolls their own yield, so nobody can steal another player's share. A full stack turns the overflow into gold at the item's merchant sell price, so nothing is lost. The reward popup goes through `Progression.grant(player, 0, 0, "Gather:<kind>", items)`.
+- **Respawn** is a server timer; players leaving do not change it. A node whose part is destroyed or untagged drops its state.
+- **Balance target** (assumption: a fight loop of about 4 kills a minute, to be measured in a playtest): fighting earns about 22 gold plus 3 ore a minute (about 31 gold with ore sold at 3). Four ore nodes in reach earn about 6.7 ore a minute (about 20 gold). Gathering is a break worth about 65% of fighting, never the best grind. (Overflow rule: see "Room, not trust" under the merchant.)
+
+### NPC merchant
+
+- **Tag** `Merchant` on the NPC's part (ProximityPrompt `Trade`). The prompt makes the server fire `Shop.Open` to that player. Every buy and sell also re-checks the distance, so an open panel is not trusted.
+- **Data (`World/Shop`):** `sell = { [itemId] = gold }` and `buy = { [itemId] = gold }`. Proposal for sells: `iron_ore` 3, `spirit_shard` 12, `essence_fire` 10, `essence_frost` 10, `timber` 2, `healing_herb` 2, and gear `iron_sword` 25, `leather_vest` 25. `charm_forge` is not sellable (it is a pity item). `Shop.Sell` accepts only ids that have an explicit entry in `sell`; gear without one (`steel_blade`, `chain_mail`, `ember_katana`, `warden_plate`, charms, beads) cannot be sold. The merchant sells the basics: `iron_sword` 100, `leather_vest` 100, `iron_ore` 12, `timber` 8, `healing_herb` 8.
+- **Rule:** for every id that can be both bought and sold, `sell <= buy / 4`, checked by the spec, so buying and selling back always loses at least 75%.
+- **Gear:** gear is stored as a count per id (`Items[id] = count`), upgrades per id (`Upgrades[id]`) and equipped per slot (`Equipped[slot] = id`). Only an id whose `Upgrades[id]` is 0 can be sold, so forge investment is never sold by mistake. While an id is equipped, one copy must stay: the sellable count is `count - 1` (so a player with 2 and 1 equipped sells 1; with 1 equipped sells 0).
+- **Room, not trust:** `Inventory.add` (src/server/Systems/Inventory/init.luau:79) clamps to `maxStack` and still returns true, dropping the rest. So every system computes `room = maxStack - Inventory.count(player, id)` before it adds: `Shop.Buy` refuses when `count > room`, and node and chest overflow becomes gold for the part above `room`, never a silent loss. Overflow value per unit is the item's `sell` price; an item that is not in `sell` (gear such as `steel_blade` and `chain_mail`, every gear id has `maxStack` 1) must carry an explicit `overflowGold` in the `World/Chests` or `World/Nodes` entry that can drop it (proposal: 60 for each of those two). The spec fails if any item a node or chest can give has neither a `sell` price nor `overflowGold` above 0, so an overflow can never pay 0. `overflowGold` is not a sell price: the merchant still refuses those ids.
+- **Atomic:** a sell checks the count, removes, then adds gold. A buy checks gold and room, spends, then adds. All in one server step with no yield, so either all of it happens or none. Gold is capped at 1e9 by `Progression`; a sell that would cross the cap is refused.
+
+### Treasure chests
+
+- **Tag** `TreasureChest`; attributes `ChestId` (string, unique, never renamed once placed), `Tier` (1, 2 or 3), optional `Region`. ProximityPrompt `Open` (`HoldDuration` 1.0, distance 10). No remote to open.
+- **Once a day:** `Chests.Opened[chestId] = <day number>`, where day number = `os.time() // 86400` (UTC), from the server clock only. A chest opens when today's number differs from the saved one. On join, entries from earlier days are dropped, so the save holds at most one entry per tagged chest.
+- **Reward (`World/Chests`)**, per tier: a gold range plus a list of `{ item, chance, min, max }`. Proposal: Tier 1 gold 10-20, `iron_ore` 1-2; Tier 2 gold 30-50, `iron_ore` 2-3, `spirit_shard` 40%; Tier 3 gold 80-120, `spirit_shard` 1-2, an essence 50%, `steel_blade` or `chain_mail` 4%. It goes through `Progression.grant`, so the usual reward popup shows it. Items that do not fit turn into gold as above.
+- **Day total:** at most 24 tagged chests are active (the first 24 by `ChestId`; more gives one console warning). With about 15 Tier 1, 5 Tier 2 and 2 Tier 3, a whole day pays about 625 gold, which is about 20 minutes of fighting. Chests are a reason to walk the map, not a job.
+- **Order:** `Progression.grant` (src/server/Systems/Progression/init.luau:121) only shows the reward popup and returns nothing; it does not add items. So `Chests` itself, in one server step with no yield: compute room per item, `Inventory.add` the items that fit, `Progression.addGold` the gold (plus overflow as gold), then write the claim. The same applies to `Gathering`. A player who is gone or has no loaded profile is refused before any of it.
+- **Sync:** `Chests.Sync { opened = { chestId } }` on join and after each open, so the client greys the chest.
+
+### Waystones
+
+- **Tag** `Waystone`, one Anchored part per waystone on a high point; attributes `WaystoneId` (string, unique, PascalCase, **never renamed**, because players save it) and `Region` (display only). The server reads the position from the part and derives the arrival spot itself (a few studs beside it, raycast to the ground). The part carries no cost or destination data. Names agreed with story on 2026-12-10.
+- **Discover:** ProximityPrompt `Attune` (hold 0.5, distance 10). The server writes `Waystones.Found[id] = true` and fires `Waystone.Found { id }`.
+- **Travel:** the prompt of an attuned waystone makes the server fire `Waystone.Open { here, found = { id } }`. The player picks one and the client sends `Waystone.Travel`. Travel goes from one waystone to another the player has found.
+- **Fare and cooldown (`World/Waystones`):** `FARE` 10 gold (a small sink; refused with a message when short) and a personal cooldown of 30 s after a trip. Both are proposals.
+- **Not allowed:** in a dungeon run, in combat (damage dealt or taken within 5 s, the same rule as `Affinity.Equip`), dead, in a duel, in a trade (once #130 exists), or to the waystone the player stands at.
+
+### Remotes (client to server). All arguments checked on the server.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Shop.Sell` | `itemId: string, count: number` | string of at most 40 chars that is in `sell`; integer 1-99; within 14 studs of a `Merchant` part; alive; not in a dungeon run; the player owns `count` (gear: `Upgrades[id]` is 0 and one copy stays while equipped); gold would not pass the cap | 5 |
+| `Shop.Buy` | `itemId: string, count: number` | string of at most 40 chars that is in `buy`; integer 1-99; within 14 studs of a `Merchant`; alive; not in a dungeon run; enough gold; the result fits `maxStack` | 5 |
+| `Waystone.Travel` | `waystoneId: string` | string of at most 32 chars; found by this player; within 14 studs of any `Waystone` part and not the target; the not-allowed list above; fare; cooldown | 1 |
+
+Server to client (the client sends nothing for these): `Shop.Open {}`, `Shop.Result { action, ok, reason?, gold }`, `Waystone.Open { here, found }`, `Waystone.Found { id }`, `Chests.Sync { opened }`. `Inventory.Sync` and `Progression.Reward` carry item and gold changes as they do today. Attribute on a node part: `Depleted` (boolean, read-only for clients).
+
+### Saved data (one key per system, written only by that system)
+
+- `Chests = { Opened = { [chestId: string] = dayNumber: number } }`.
+- `Waystones = { Found = { [waystoneId: string] = true } }`.
+- **Size:** ids are at most 32 characters. `Chests` holds today's claims only (at most 24 entries, under 1 KB). `Waystones` holds at most 32 entries (about 1 KB; extra ids are ignored with one warning). Both are far below the 4 MB limit of one DataStore key.
+- **Hook:** adding both keys to the `PlayerData` TEMPLATE is a two-line change in omivie's system. The two TEMPLATE keys go into the code PR as their own commit and are named in its body; this spec edits nothing in `PlayerData`. Until it merges, a missing key is treated as empty and nothing is saved.
+
+### World tags
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `GatherNode` | Gathering | a node; attribute `NodeKind` |
+| `Merchant` | Shop | the merchant NPC; buy and sell distance is measured from this part |
+| `TreasureChest` | Chests | a daily chest; attributes `ChestId`, `Tier`, `Region` |
+| `Waystone` | Waystones | a fast-travel point; attributes `WaystoneId`, `Region` |
+
+### Sources and sinks
+
+| | Gold | Materials |
+|---|---|---|
+| Sources | kills (existing), merchant sells, chests | kills (existing), nodes, chests |
+| Sinks | forge upgrades (existing), merchant purchases, waystone fare, base building (#130) | forge upgrades (existing), merchant sells (turn them into gold), base building (#130) |
+
+Every new source has a sink: node and chest materials go to the forge, the merchant or bases; chest gold goes to the forge and the merchant. The 4:1 buy to sell rule keeps the merchant from being a money machine.
+
+### Edge cases
+
+- **Player leaves mid-hit:** their hits stay counted until the node depletes; the payout is skipped if they are gone. Nothing is saved.
+- **Two players, last hit:** the server handles `Triggered` one at a time. Everyone with `minHits` (up to 3) gets a yield when the node empties.
+- **Node or chest destroyed while open:** the prompt goes with it; no state to clean up.
+- **Server shutdown:** nodes are not saved. Chest claims and waystones are saved with the player's profile as usual.
+- **Profile not loaded:** every action is refused until `PlayerData.whenLoaded`.
+- **Item removed from the data later:** a saved id that no longer exists is ignored when read, never an error.
+
+### How a cheater would try it, and the answer
+
+- **Faster hits** (firing the prompt without the hold): the server cooldowns (0.5 s per player, 1.0 s per node) and `hits` per node bound it, and the respawn bounds the yield.
+- **Gathering from far away:** the server re-checks the distance from the root position.
+- **Many alts on one node:** only 3 hitters per node are paid, each needs `minHits`, and the node respawns on its own timer.
+- **Inventing item ids or counts:** ids are looked up in data; counts are integers 1-99; amounts are never sent by the client.
+- **Buy and sell loop:** sell is at most a quarter of buy, so every loop loses gold.
+- **Selling gear that is equipped or upgraded:** refused.
+- **Opening a chest twice or after rejoining:** the claim is saved in the session-locked profile and written in the same step as the reward. Changing the PC clock does nothing: only server time counts.
+- **Calling Travel from anywhere:** it needs a nearby waystone, a found target and the cooldown. The arrival spot is chosen by the server, never sent.
+- **Travel to dodge combat or a dungeon:** refused while in combat, in a run or in a duel.
+- **Spam:** every remote has a `Net` rate limit.
+
+### Forks: decided by jackon-jn, 2026-12-10
+
+1. **Nodes:** shared, one node for everyone, each real hitter paid.
+2. **Fast travel:** only while standing at a waystone.
+3. **Fare:** a flat 10 gold.
+4. **Chest reset:** one shared UTC day boundary.
+5. **Timber and herbs:** merchant only until the bases spec (#130) gives them recipes.
+
+## Weather (issue #116, owner jackon-jn, decided 2026-12-10; numbers are proposals)
+
+A server-wide weather rotates through three types. Everyone on the server gets the same one. Outdoor monsters killed during it can drop weather items. No Robux weather, nothing time-limited or sold, no required play. No night: the day cycle stays afternoon to dusk, so a weather is the "something different is happening" moment.
+
+**Parts and files.** Server `Weather` (cycle, attributes, dev trigger), shared `src/shared/Weather.luau` (code-free table plus pure picker and drop maths, with a lune spec), client `Weather` (banner, particles, sounds only), client `Ambience` (the lighting blend; the only writer of Lighting, Atmosphere, Sky and post effects). Server `Inventory` calls the weather roll in its kill path. No new remote.
+
+### The three types
+
+| id | Name | Look (client) | Sound (client) |
+|---|---|---|---|
+| `Storm` | Storm | Darker, cooler grade; rain around the camera; a lightning flash (a white screen overlay for 0.15 s, so only `Ambience` writes Lighting) every 8-20 s. | Rain bed; thunder 0.5-2.5 s after each flash. |
+| `Mist` | Mist | Thick low fog (Atmosphere density and haze up, grey-blue), shorter fog end, a few slow mist puffs. | Wind bed; the normal ambience is muffled with a low-pass (`AudioEqualizer`). |
+| `SpiritTide` | Spirit Tide | Dusk deepens to teal and violet; slow glowing wisps rise from the ground. | Soft choir pad and chimes. |
+
+Sounds use the Audio API (`AudioPlayer`, wires), never `Sound`. Asset ids come from the Creator Store through the `roblox-sfx` flow and are proven to load in Studio before they go in the data table. If an id fails to load, that type plays without it.
+
+Phone budgets: particle rates are scaled by a phone factor the Weather system works out itself (touch without keyboard); phones get about one third of the PC particle rate. A weather changes no gameplay number except drops, so quality tiers cannot change fairness.
+
+### Cycle (server only, not saved)
+
+- `phase` is `"clear"`, `"warning"` or `"active"`.
+- First weather **8-12 min after server boot**. After one ends, the next warning starts **20-30 min** later (random in range, per cycle).
+- **Warning 30 s:** `Weather` is already the coming type (so the banner can name it); no drops yet.
+- **Active 300 s.** The client fades in over the first 10 s and out over the last 10 s, computed from `WeatherEndsAt`; the server has no separate fade phase. Drops roll for the whole active phase.
+- The next type is random from the three, **never the same as the last one** (the first pick is free).
+- The timer pauses while no player is online, and a server with 0 players ends an active weather at once.
+- Gate Surge (#91) and the weather are independent.
+- Dev places (matched by `PlaceId`, never `IsStudio`): the `workspace` attribute `WeatherTrigger` set to `Storm`, `Mist`, `SpiritTide` or `clear` from a server-side `execute_luau` starts that weather at once (30 s warning skipped; `clear` ends the current one). The server clears the attribute. `WeatherGap` (seconds) in a dev place replaces the first-weather delay and the clear gap so a cold-join test need not wait. Test and the live game ignore both.
+- Later LiveConfig (#104) keys: `Weather.enabled`, `Weather.dropMult`, read at the moment of use.
+
+### Replicated state
+
+Attributes on `workspace`, written only by the server, read-only for clients:
+
+| Attribute | Value |
+|---|---|
+| `Weather` | `"clear"`, or the type id from the warning on |
+| `WeatherPhase` | `"clear"`, `"warning"` or `"active"` |
+| `WeatherEndsAt` | `workspace:GetServerTimeNow()` value when the current phase ends (0 while clear) |
+
+No remote, no `Net.fire`. A client that never reads them only misses the look.
+
+### Data table `src/shared/Weather.luau` (code-free, checked by `Weather.spec.luau`)
+
+```
+types = { Storm = { id, name, banner, color, material, weapon, armor, ... }, Mist = ..., SpiritTide = ... }
+order = { "Storm", "Mist", "SpiritTide" }
+timing = { firstMin = 480, firstMax = 720, gapMin = 1200, gapMax = 1800, warning = 30, active = 300, fade = 10 }
+drops = { material = { chance = 0.2, min = 1, max = 2 }, gear = 0.005 } -- boss rows come with #68
+```
+
+Pure functions: `Weather.pickNext(last, rand01)`, `Weather.gap(rand01, first)`, `Weather.drops(typeId, kind, hasRunId, rand01)`. The spec proves: the pick never repeats and every type appears; gaps stay inside their ranges; `Dummy` and kinds without a `Rewards` row get nothing; a dungeon enemy gets nothing; every item id exists in `Items.byId`.
+
+### Drops
+
+- **Who rolls:** in `Inventory`'s existing kill path, each player in the `credit` table with share above 0 and still in game rolls on their own, the same as normal loot. Only when `workspace.WeatherPhase == "active"`, the enemy model has no `RunId`, and the kind is one of `Weather.kinds` (Bandit, Scrapper, Boss; never Dummy).
+- **Dungeon marker:** dungeon enemies carry the attribute `RunId` (from `Enemies.spawn` in #97; `Inventory.onKilled` already uses it to send their loot to the run bag). The weather roll skips any model with `RunId`. Director events (Breach, Storm, camps) carry `EventId`, not `RunId`, so they count as outdoors.
+- **Common material** (one per type: `storm_shard`, `mist_pearl`, `tide_wisp`): **20% per contributor per kill, 1-2.** Boss rows below apply to a real boss only (#68); today's stationary `Boss` dummy uses the normal rates (see Forge hooks).
+- **Rare gear** (one weapon and one armour per type, each rolled separately): **0.5% per contributor per kill; real bosses 5%.**
+- LiveConfig `dropMult` multiplies the chances at the moment of use, capped at 1.
+- Dev only: attribute `WeatherDropBoost` (number, default 1) multiplies the chances in dev places so a test kill can prove a drop. Test and the live game ignore it.
+
+### Items (appended at the end of the `Items.luau` list)
+
+Materials, `maxStack` 99: `storm_shard` "Storm Shard", `mist_pearl` "Mist Pearl", `tide_wisp` "Tide Wisp".
+
+Rare gear is steel tier (level 5 gear) plus one twist, under the top current gear (`ember_katana`, `warden_plate`, level 9). Starting proposals:
+
+| Id | Slot | Level | Stats |
+|---|---|---|---|
+| `stormcaller_blade` | Weapon | 6 | power 0.08, crit 0.03 |
+| `stormhide_mail` | Armor | 6 | defense 0.06, maxHealth 0.06, speed 0.02 |
+| `veilfang` | Weapon | 6 | power 0.08, stamina 0.04 |
+| `veil_cloak` | Armor | 6 | defense 0.06, maxHealth 0.05, speed 0.03 |
+| `tidecaller_staff` | Weapon | 6 | power 0.07, regen 0.003 |
+| `tidewoven_robe` | Armor | 6 | defense 0.05, maxHealth 0.06, healing 0.06 |
+
+Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If `dungeon` gear is added later it must stay above these.
+
+### Weather material in upgrades
+
+- New optional field `upgrade.anyWeather: number`. Reaching upgrade level N costs `anyWeather * max(0, N - 3)` pieces **of any weather material, in any mix** (levels 4 and 5 cost 1 and 2 with `anyWeather = 1`). Levels 1-3 never need it.
+- Set `anyWeather = 1` on gear of level 5 and above (steel blade, chain mail, ember katana, warden plate, the six weather items). Starter gear is unchanged.
+- The server takes it from the player's weather materials, largest stack first, in the same all-or-nothing check as the other costs.
+- Because any type counts, no single weather is a must-not-miss.
+
+### Forge hooks (decided by lead 2026-12-10, against the merged `Forge.luau`)
+
+- **Cost.** `nextCost` is unchanged; `Forge.Begin` computes `anyWeather = item.upgrade.anyWeather * max(0, target - 3)` itself and the client label shows it. `Forge.Begin` takes that many weather materials in any mix, most plentiful stack first, in the same step as the other materials.
+- **Chance bonus.** `Forge.Begin` gets a 4th argument `weatherMaterials`, an **integer 0-4** (nil = 0), checked in the same `check`. The player must own that many weather materials beyond the cost. Each adds `Forge.WEATHER_BONUS = 0.05` inside the existing `CHANCE_CAP` (0.95): `Forge.chance(reach, bonus, charm, weatherMaterials)`. Taken most plentiful first, consumed with the attempt and lost on a failure like the other materials. On a pity (guaranteed) attempt they are **not consumed** (the server ignores the count). The panel gets a small 0-4 stepper in `Theme` style; the shown chance already comes from `Forge.chance`.
+- Files touched: `src/shared/Items/Forge.luau` (+spec), `src/server/Systems/Inventory/Forge.luau`, `src/server/Systems/Inventory/init.luau`, `src/client/Systems/Inventory/ForgePanel.luau` (lead OK'd the panel).
+- **Boss (until a real boss roster exists, #68):** the stationary `Boss` dummy rolls the normal enemy weather rates (material 20%, 1-2; gear 0.5%), not the boss rates above. The boss rows are added with #68.
+
+### WorldDirector change
+
+- The director **stops writing `Weather`**: the `weather` field of the `WorldEvents` defs and the `Weather` write in its state refresh are removed.
+- **Storm** keeps its enemies but is picked only while `workspace.Weather == "Storm"` and `WeatherPhase == "active"` with at least 90 s left. Its duration becomes `min(duration, WeatherEndsAt - now)`, so it ends with the weather. Everything else in the scheduling is unchanged. `WorldEvents` gets the field `needsWeather = "Storm"` on the Storm row and one pure helper `WorldEvents.allowed(def, weather, phase, secondsLeft)` with a spec.
+
+### Edge cases
+
+- Player joins mid-weather: reads the attributes and starts the fade at the right point.
+- Server shutdown mid-weather: nothing is saved, so nothing is lost.
+- A weather ends while enemies live: only kills during `active` roll; the phase is checked at the moment of death.
+- A dev trigger in the live game is ignored (PlaceId gate).
+
+### How a cheater would try it, and the answer
+
+- **Forcing or extending a weather to farm:** no remote exists. Only the server timer (or the dev attribute in dev places) changes the phase. A client writing its own `Weather` attribute changes nothing the server reads.
+- **Fake drops:** rolled on the server in the kill path with chances from the data table; the client sends nothing.
+- **Farming dummies or the dungeon for weather items:** `Dummy` and kinds outside `Weather.kinds` roll nothing; dungeon enemies (`RunId`) are skipped.
+- **Alt that lands one hit on every kill:** each contributor rolls independently, so alts only multiply their own rolls, the same limit normal loot has. Credit rules stay Combat's.
+- **Skipping the forge or upgrade cost:** the server checks and takes the material in the same all-or-nothing step as every other cost.
+- **Spamming the forge hook:** it rides the existing `Forge.Begin` rate limit and check.

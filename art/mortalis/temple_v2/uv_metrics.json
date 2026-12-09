@@ -1,0 +1,46 @@
+{
+  "passed": true,
+  "source": "C:\\dev\\roblox\\.claude\\worktrees\\story\\art\\mortalis\\temple_v2\\temple_v2.blend",
+  "source_sha256": "fdaa85f94ed93722bb9156617e2cb80239ee0e7a0a936dcd37caf2303acc93dd",
+  "blender_version": "5.3.1",
+  "frame": 1,
+  "settings": {
+    "texture_size": [
+      512,
+      512
+    ],
+    "meters_per_unit": 0.28,
+    "target_density_px_m": 20.0,
+    "density_tolerance": 0.9,
+    "max_stretch": 3.0,
+    "constant_attribute": null
+  },
+  "objects": [
+    {
+      "object": "temple",
+      "errors": [],
+      "failures": {},
+      "examples": [],
+      "triangles": 2932,
+      "surface_area_m2": 579.8407388004417,
+      "textured_surface_area_m2": 579.8407388004417,
+      "constant_colour_triangles": 0,
+      "mirrored_triangles": 0,
+      "density_min_px_m": 11.026809067507108,
+      "density_max_px_m": 13.793043163575266,
+      "area_weighted_density_px_m": 12.71541255714485,
+      "stretch_max": 1.6160015864851136,
+      "failing_triangles": 0,
+      "uv_layer": "UVMap",
+      "passed": true
+    }
+  ],
+  "unverified": [
+    "island_overlap",
+    "seam_appearance",
+    "artwork_orientation",
+    "padding_and_filtering",
+    "normal_maps",
+    "roblox_import"
+  ]
+}

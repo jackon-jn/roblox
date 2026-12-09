@@ -203,7 +203,7 @@ def gate():
     # plinths flanking the ring, then a three-tier dais with worn steps front and back
     for sx in (-1, 1):
         a.box("Stone", (sx * 14.5, 0, 2.0), (9, 9, 4.0), taper=0.9)
-        a.box("StoneDark", (sx * 14.5, 0, 4.5), (7, 7, 1.0))
+        a.box("StoneWorn", (sx * 14.5, 0, 4.5), (7, 7, 1.0))  # lighter top, was StoneDark and read black
     a.box("Stone", (0, 0, 2.6), (11, 8, 4.0), taper=0.88)  # foot the ring sits in
     a.cyl("StoneDark", (0, 0, 0.45), 27, 0.9, seg=20)
     a.cyl("StoneWorn", (0, 0, 1.35), 24, 0.9, seg=20)
@@ -229,10 +229,10 @@ def gate():
             j = (i + 1) % n
             b.faces.new((bot[i], bot[j], top[j], top[i]))
 
-    for rad, z, cnt in ((24.5, 0.9, 6), (21.5, 1.8, 4)):  # where each dais tier steps up
+    for rad, z, cnt in ((24.5, 0.9, 3), (21.5, 1.8, 2)):  # where water would sit: foot of each dais step, few and small
         for k in range(cnt):
             t = (k + mr.uniform(0.0, 0.8)) / cnt * math.tau
-            blob(rad * math.cos(t), rad * math.sin(t), z, mr.choice((0.9, 1.4, 2.0)), rot=t)
+            blob(rad * math.cos(t), rad * math.sin(t), z, mr.choice((0.7, 1.0, 1.4)), rot=t)
     for sx in (-1, 1):  # plinth feet, on the inner tier next to the stone
         for sy in (-1, 1):
             blob(sx * 14.5 + sx * mr.uniform(-4.4, -3.0), sy * 4.9, 2.7, mr.choice((0.8, 1.2)))

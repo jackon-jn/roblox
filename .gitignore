@@ -41,3 +41,4 @@ art/plaza/out/*.png
 
 # Parallel Claude sessions: one git worktree each (claude -w <name>)
 .claude/worktrees/
+art/**/turnaround/

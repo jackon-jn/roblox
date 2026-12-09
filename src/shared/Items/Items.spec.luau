@@ -2,6 +2,7 @@
 -- Checks the item table: unique ids, valid slots and stat keys, sane upgrade costs, materials stack and do not equip.
 local Items = require(script.Parent.Items)
 local StatKeys = require(script.Parent.StatKeys)
+local Weather = require(script.Parent.Parent.Weather)
 
 local SLOTS = { Weapon = true, Armor = true, Relic = true, Material = true }
 
@@ -31,8 +32,16 @@ return function()
 			assert(item.maxUpgrade >= 1 and item.upgrade.gold > 0, `{item.id}: upgrade cost`)
 			for mat, n in item.upgrade.materials do
 				assert(byId[mat] and byId[mat].slot == "Material" and n >= 1, `{item.id}: bad upgrade material {mat}`)
+				assert(
+					table.find(Weather.materials(), mat) == nil,
+					`{item.id}: upgrade materials must not use weather materials`
+				)
 			end
 		end
+	end
+	for _, item in Items.list do
+		local any = item.upgrade.anyWeather
+		assert(any == nil or (item.slot ~= "Material" and any >= 1), `{item.id}: anyWeather only on gear, at least 1`)
 	end
 	assert(Items.upgradeGain > 0 and Items.upgradeGain <= 0.5, "upgradeGain")
 end
