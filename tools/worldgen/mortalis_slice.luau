@@ -505,6 +505,36 @@ function M.walls()
 	return n
 end
 
+-- Look pass, step 6: stepped dark-slate roofs (plain boxes, no collision) on the two south gate towers (4 layers)
+-- and the two wall towers at z 529 (3 layers), so tower silhouettes differ.
+function M.roofs()
+	local rf = Instance.new("Model")
+	rf.Name = "TowerRoofs"
+	rf.Parent = root.Slice
+	for _, t in root.Town.Walls:GetChildren() do
+		local b
+		for _, d in t:GetChildren() do
+			if t.Name == "Tower" and d:IsA("BasePart") and d.Size.Y > 25 then
+				b = d
+			end
+		end
+		if b and (math.abs(b.Position.Z - 611) < 2 or math.abs(b.Position.Z - 529) < 2) then
+			local gate = math.abs(b.Position.Z - 611) < 2
+			local top = b.Position.Y + b.Size.Y / 2 + 2.6
+			for i = 1, gate and 4 or 3 do
+				local w = 13 - (i - 1) * (gate and 3.2 or 4)
+				local p = Instance.new("Part")
+				p.Name = "Roof" .. i
+				p.Anchored, p.Material, p.Color = true, Enum.Material.Slate, Color3.fromRGB(52, 56, 66)
+				p.Size = Vector3.new(w, 2.4, w)
+				p.CFrame = CFrame.new(b.Position.X, top + (i - 0.5) * 2.4, b.Position.Z)
+				p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = false, false, false, false
+				p.Parent = rf
+			end
+		end
+	end
+end
+
 function M.revertWalls()
 	for _, d in root.Town:GetDescendants() do
 		if d:IsA("BasePart") and d:GetAttribute("OrigMaterial") ~= nil then
@@ -544,6 +574,8 @@ function M.run()
 	castleFront(folder)
 	M.breakup(folder)
 	M.road(folder)
+	M.walls()
+	M.roofs()
 	return "slice built"
 end
 
