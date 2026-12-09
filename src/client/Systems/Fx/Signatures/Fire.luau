@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Frames = require(ReplicatedStorage.Shared.Abilities.Frames)
+local CharMantle = require(script.Parent.Parent.Showpieces.CharMantle)
 local Choreo = require(script.Parent.Parent.Choreo)
 local Sky = require(script.Parent.Parent.Sky)
 local Debris = require(script.Parent.Parent.Debris)
@@ -197,22 +198,6 @@ local SEAL = spec("seal", {
 	shades = { 0.4, 0.2 },
 	alpha = { 0.6, 0.1, 0 },
 })
-local SEAL_HELD = spec("sealHeld", {
-	texture = T.fireSeal,
-	size = { 2.1, 2.1 },
-	life = { 1.6, 1.6 },
-	speed = { 0.01, 0.01 },
-	spread = 0,
-	orient = FLAT,
-	rotSpeed = { 40, 40 },
-	rate = 1.25,
-	locked = true,
-	emission = 1,
-	brightness = 3,
-	tint = ORANGE,
-	shades = { 0.4, 0.2 },
-	alpha = { 1, 0.3, 0.3, 1 },
-})
 -- the wall of Cinder Field: tall flames rising out of the crack
 local WALL_FLAME = spec("wallFlame", {
 	texture = T.flameLoop,
@@ -256,22 +241,6 @@ local SMOKE_RISE = spec("smokeRise", {
 	alpha = { 0.4, 0.55, 1 },
 	zOffset = -1,
 })
--- Ember Mantle: flames standing round the rim, taller than a wall flame
-local MANTLE_FLAME = spec("mantleFlame", {
-	texture = T.flameLoop,
-	size = { 1.4, 2.8, 0.8 },
-	life = { 0.35, 0.55 },
-	speed = { 4, 8 },
-	spread = 10,
-	accel = Vector3.new(0, 12, 0),
-	rot = { -10, 10 },
-	emission = 0.55,
-	brightness = 2.5,
-	tint = ORANGE,
-	shades = { 0.45, 0, -0.5 },
-	flipbook = false,
-})
-
 -- Shared moments ------------------------------------------------------------------------------------------------
 
 local HEADROOM = 14 -- pooled emitters that must stay free before an extra layer draws
@@ -934,52 +903,15 @@ signatures["Fire.InfernoPillar"] = {
 	Hit = fireHit,
 }
 
--- Ember Mantle: the caster ignites in a burst, then stands in a ring of tall flames on a spinning fire sigil.
+-- Ember Mantle, rebuilt as Char Mantle (Showpieces/CharMantle): the fire implodes into the caster, who stands
+-- black with a white-hot outline. The windup tell is the implosion; the ignition comes as its own Choreo fx.
 signatures["Fire.EmberMantle"] = {
-	-- the transformation: as the fire takes the caster, their world flashes amber
 	Cast = function(fx, _color, _kit, _big)
-		if fx.caster ~= Players.LocalPlayer.Character then
-			return nil
-		end
-		local windup = math.clamp(fx.windup, 0.15, 2)
-		task.delay(windup, function()
-			Feel.tint(ORANGE, 1.4, 0.18)
-			Feel.impactFrame()
-		end)
-		return nil
+		CharMantle.cast(fx)
+		return true -- the whole tell is the showpiece's (pose, view, cue): no hand charge, no domain ring
 	end,
-	entity = function(_twin, part, _color, kind, fresh)
-		if kind ~= "Aura" then
-			return nil
-		end
-		local radius = math.max(part.Size.Y, part.Size.Z) / 2
-		local layers: { Kits.Layer } = {
-			{ spec = MANTLE_FLAME, rate = 26, scale = 1.3, at = "rim" },
-			{ spec = SEAL_HELD, rate = 1.25, scale = radius, at = "point" },
-			{ spec = EMBER, rate = 8, scale = 1 },
-			{ spec = SMOKE_RISE, rate = 1.5, scale = 1.2 },
-		}
-		local crackle = Sfx.loop("crackle_loop", part)
-		task.delay(4, crackle.stop, crackle) -- the aura lasts 4 s (Area.luau)
-		if not fresh then
-			return layers
-		end
-		local at = part.Position
-		Sfx.play("fire_ignite", at)
-		Sfx.play("shockwave", at, { volume = 0.7 })
-		Pool.burst(BURST, CFrame.new(at + UP * 2), ORANGE, 2.5, 1)
-		Pool.burst(SHOCK, CFrame.new(Space.ground(at)), YELLOW, radius * 1.2, 1)
-		Shapes.play("dome", {
-			cframe = CFrame.new(at),
-			base = true,
-			from = Vector3.new(radius * 0.6, radius * 0.4, radius * 0.6),
-			to = Vector3.new(radius * 2.2, radius * 1.3, radius * 2.2),
-			color = ORANGE,
-			life = 0.35,
-			alpha = { 0.2, 1 },
-		})
-		rumble(at, 0.3, 30)
-		return layers
+	entity = function(_twin, _part, _color, kind, _fresh)
+		return if kind == "Aura" then CharMantle.layers() else nil
 	end,
 	Hit = fireHit,
 }

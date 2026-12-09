@@ -20,6 +20,7 @@ local Statuses = require(ReplicatedStorage.Shared.Abilities.Statuses)
 local Techniques = require(ReplicatedStorage.Shared.Abilities.Techniques)
 local Theme = require(script.Parent.Parent.Theme)
 
+local CharMantle = require(script.Showpieces.CharMantle)
 local CharacterFx = require(script.CharacterFx)
 local Debris = require(script.Debris)
 local EntityFx = require(script.EntityFx)
@@ -336,6 +337,10 @@ function handlers.Slash(fx, color, kit, big, _frame, technique)
 	local step = if type(fx.step) == "number" then MoveBook.string[fx.step] else nil
 	if step and typeof(fx.caster) == "Instance" and fx.caster:IsA("Model") then
 		Moves.play(fx.caster, step, 0)
+	end
+	-- under Char Mantle the string leaves black slashes instead of the domain's (Showpieces/CharMantle)
+	if CharMantle.slash(fx, direction, range, finisher) then
+		return
 	end
 	local grow = if finisher then 1.5 else 1
 	-- a crescent (its belly points away from the caster) rolled a little off level, sweeping through the hit area

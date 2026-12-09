@@ -658,18 +658,46 @@ handlers.Storm = function(cast, character, root, aim, context)
 	return true
 end
 
+--[[
+	Aura (Ember Mantle, shown as Char Mantle): for MANTLE_LIFE seconds a field that follows the caster burns
+	enemies near them, and their basic string carries the domain (FrameRunner.basic reads the Mantle attribute).
+	When it ends, the outline sheds as a small nova that pushes close enemies away.
+]]
+local MANTLE_LIFE = 4
+local MANTLE_NOVA = { radius = 7, push = 4 } -- studs
 handlers.Aura = function(cast, character, root, _aim, context)
 	local kit = context.kit
 	local start = kit.groundBelow(root.Position, character)
-	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, 4)
+	local aura = Entities.field(variant(cast, nil, nil, { reflect = false }), start, FIELD.radius, MANTLE_LIFE)
 	aura.part:SetAttribute("EntityKind", "Aura")
 	-- while it burns, the caster's basic string carries the domain (FrameRunner.basic)
 	local mark = os.clock()
 	character:SetAttribute("Mantle", cast.domain)
 	character:SetAttribute("MantleAt", mark)
-	task.delay(4, function()
-		if character:GetAttribute("MantleAt") == mark then
-			character:SetAttribute("Mantle", nil)
+	-- every client plays the ignition, the mantle and its end on this clock (Fx/Showpieces/CharMantle)
+	Core.fx({
+		kind = "Choreo",
+		move = "CharMantle",
+		t0 = workspace:GetServerTimeNow(),
+		caster = character,
+		life = MANTLE_LIFE,
+	})
+	task.delay(MANTLE_LIFE, function()
+		if character:GetAttribute("MantleAt") ~= mark then
+			return -- cast again meanwhile: that mantle ends itself
+		end
+		character:SetAttribute("Mantle", nil)
+		local current = Core.root(character)
+		if current == nil or cast.player.Parent == nil or not Core.alive(character) then
+			return
+		end
+		-- the nova: enemies of the caster (PvP opponents included) are pushed straight away from them
+		for _, enemy in enemies(current.Position, MANTLE_NOVA.radius, cast.player) do
+			local enemyRoot = Core.root(enemy)
+			local away = if enemyRoot then flat(enemyRoot.Position - current.Position) else Vector3.zero
+			if away.Magnitude > 0.05 then
+				Status.shove(enemy, away.Unit * MANTLE_NOVA.push)
+			end
 		end
 	end)
 	aura.act = function(entity)
