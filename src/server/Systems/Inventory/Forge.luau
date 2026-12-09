@@ -158,11 +158,6 @@ local function resolve(a: Attempt, reason: string)
 		if a.essence then
 			data.Elements[a.itemId] = Forge.essences[a.essence]
 		end
-		-- every data write is done above: an error in these calls must not leave the element unset or skip the result
-		Story.progress(a.player, "upgrade", nil)
-		if a.reach >= Forge.ANNOUNCE_AT then
-			Net.fireAll("Forge.Announce", { name = a.player.DisplayName, itemId = a.itemId, reach = a.reach })
-		end
 	end
 	local pity = success and a.guaranteed and Forge.pityNeeded(a.reach) > 0
 	Net.fire("Forge.Result", a.player, {
@@ -176,6 +171,13 @@ local function resolve(a: Attempt, reason: string)
 	sendState(a, true)
 	if a.player.Parent == Players then
 		ctx.changed(a.player, success)
+	end
+	-- last, so an error here cannot skip the data writes, the result, the state or the save mark above
+	if success then
+		Story.progress(a.player, "upgrade", nil)
+		if a.reach >= Forge.ANNOUNCE_AT then
+			Net.fireAll("Forge.Announce", { name = a.player.DisplayName, itemId = a.itemId, reach = a.reach })
+		end
 	end
 end
 
