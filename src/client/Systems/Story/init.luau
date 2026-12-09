@@ -19,6 +19,7 @@ local METRES_PER_STUD = 0.28
 local TYPE_SPEED = 45 -- characters per second
 local BUTTON_HEIGHT = 44 -- a thumb-sized target
 local LAST_LINE_BUTTON = "I'll go"
+local WALK_AWAY = 20 -- studs from where the talk began before the panel closes
 
 function Story.start()
 	local player = Players.LocalPlayer
@@ -165,6 +166,22 @@ function Story.start()
 		showPage()
 	end)
 
+	-- walking away from the speaker closes the panel (the player opened it within prompt range, so the spot they stood on is near the NPC)
+	local talkFrom: Vector3? = nil
+	RunService.Heartbeat:Connect(function()
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if
+			box.Visible
+			and talkFrom
+			and root
+			and root:IsA("BasePart")
+			and (root.Position - talkFrom).Magnitude > WALK_AWAY
+		then
+			typing += 1
+			box.Visible = false
+		end
+	end)
+
 	-- the chapter card
 	local card = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -222,6 +239,8 @@ function Story.start()
 		if type(state.dialogue) == "table" then
 			pages = state.dialogue
 			pageIndex = 1
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			talkFrom = if root and root:IsA("BasePart") then root.Position else nil
 			showPage()
 		end
 	end)
