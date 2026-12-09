@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Palette = require(ReplicatedStorage.Shared.Ambience.Palette)
+local Weather = require(ReplicatedStorage.Shared.Weather)
 
 local Ambience = {}
 
@@ -139,7 +140,15 @@ function Ambience.start()
 				shown = target
 			end
 		end
-		local v = Palette.blend(Palette.at(Palette.phase(workspace:GetServerTimeNow())), shown, alpha)
+		local now = workspace:GetServerTimeNow()
+		local v = Palette.blend(Palette.at(Palette.phase(now)), shown, alpha)
+		-- weather rides on top of the day and the biome; the server only publishes its type, phase and end time
+		local endsAt = workspace:GetAttribute("WeatherEndsAt")
+		local strength = Weather.strength(
+			tostring(workspace:GetAttribute("WeatherPhase")),
+			if type(endsAt) == "number" then endsAt - now else 0
+		)
+		v = Palette.blend(v, tostring(workspace:GetAttribute("Weather")), strength)
 		apply(v)
 		emitter.Rate = FIREFLY_RATE * v.fireflies
 		task.wait(UPDATE_SECONDS)

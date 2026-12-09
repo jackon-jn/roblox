@@ -618,13 +618,13 @@ A server-wide weather rotates through three types. Everyone on the server gets t
 
 | id | Name | Look (client) | Sound (client) |
 |---|---|---|---|
-| `Storm` | Storm | Darker, cooler grade; rain around the camera; a lightning flash (brightness spike for 0.15 s) every 8-20 s. | Rain bed; thunder 0.5-2.5 s after each flash. |
+| `Storm` | Storm | Darker, cooler grade; rain around the camera; a lightning flash (a white screen overlay for 0.15 s, so only `Ambience` writes Lighting) every 8-20 s. | Rain bed; thunder 0.5-2.5 s after each flash. |
 | `Mist` | Mist | Thick low fog (Atmosphere density and haze up, grey-blue), shorter fog end, a few slow mist puffs. | Wind bed; the normal ambience is muffled with a low-pass (`AudioEqualizer`). |
-| `SpiritTide` | Spirit Tide | Dusk deepens to teal and violet; slow glowing wisps rise from the ground; a few light ribbons in the sky. | Soft choir pad and chimes. |
+| `SpiritTide` | Spirit Tide | Dusk deepens to teal and violet; slow glowing wisps rise from the ground. | Soft choir pad and chimes. |
 
 Sounds use the Audio API (`AudioPlayer`, wires), never `Sound`. Asset ids come from the Creator Store through the `roblox-sfx` flow and are proven to load in Studio before they go in the data table. If an id fails to load, that type plays without it.
 
-Phone budgets: particle rates and the flash use the quality factor `Ambience` already has; phones get about one third of the PC particle rate and no ribbons. A weather changes no gameplay number except drops, so quality tiers cannot change fairness.
+Phone budgets: particle rates are scaled by a phone factor the Weather system works out itself (touch without keyboard); phones get about one third of the PC particle rate. A weather changes no gameplay number except drops, so quality tiers cannot change fairness.
 
 ### Cycle (server only, not saved)
 
@@ -656,14 +656,14 @@ No remote, no `Net.fire`. A client that never reads them only misses the look.
 types = { Storm = { id, name, banner, color, material, weapon, armor, ... }, Mist = ..., SpiritTide = ... }
 order = { "Storm", "Mist", "SpiritTide" }
 timing = { firstMin = 480, firstMax = 720, gapMin = 1200, gapMax = 1800, warning = 30, active = 300, fade = 10 }
-drops = { common = { chance = 0.2, min = 1, max = 2 }, boss = { chance = 1, min = 2, max = 4 }, rare = 0.005, rareBoss = 0.05 }
+drops = { material = { chance = 0.2, min = 1, max = 2 }, gear = 0.005 } -- boss rows come with #68
 ```
 
 Pure functions: `Weather.pickNext(last, rand01)`, `Weather.gap(rand01, first)`, `Weather.drops(typeId, kind, hasRunId, rand01)`. The spec proves: the pick never repeats and every type appears; gaps stay inside their ranges; `Dummy` and kinds without a `Rewards` row get nothing; a dungeon enemy gets nothing; every item id exists in `Items.byId`.
 
 ### Drops
 
-- **Who rolls:** in `Inventory`'s existing kill path, each player in the `credit` table with share above 0 and still in game rolls on their own, the same as normal loot. Only when `workspace.WeatherPhase == "active"`, the enemy model has no `RunId`, and the kind has a `Rewards` row and is not `Dummy`.
+- **Who rolls:** in `Inventory`'s existing kill path, each player in the `credit` table with share above 0 and still in game rolls on their own, the same as normal loot. Only when `workspace.WeatherPhase == "active"`, the enemy model has no `RunId`, and the kind is one of `Weather.kinds` (Bandit, Scrapper, Boss; never Dummy).
 - **Dungeon marker:** dungeon enemies carry the attribute `RunId` (from `Enemies.spawn` in #97; `Inventory.onKilled` already uses it to send their loot to the run bag). The weather roll skips any model with `RunId`. Director events (Breach, Storm, camps) carry `EventId`, not `RunId`, so they count as outdoors.
 - **Common material** (one per type: `storm_shard`, `mist_pearl`, `tide_wisp`): **20% per contributor per kill, 1-2.** Boss rows below apply to a real boss only (#68); today's stationary `Boss` dummy uses the normal rates (see Forge hooks).
 - **Rare gear** (one weapon and one armour per type, each rolled separately): **0.5% per contributor per kill; real bosses 5%.**
@@ -696,15 +696,15 @@ Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If 
 
 ### Forge hooks (decided by lead 2026-12-10, against the merged `Forge.luau`)
 
-- **Cost.** `nextCost` (Inventory) also returns `anyWeather = item.upgrade.anyWeather * max(0, target - 3)`. `Forge.Begin` takes that many weather materials in any mix, most plentiful stack first, in the same step as the other materials.
+- **Cost.** `nextCost` is unchanged; `Forge.Begin` computes `anyWeather = item.upgrade.anyWeather * max(0, target - 3)` itself and the client label shows it. `Forge.Begin` takes that many weather materials in any mix, most plentiful stack first, in the same step as the other materials.
 - **Chance bonus.** `Forge.Begin` gets a 4th argument `weatherMaterials`, an **integer 0-4** (nil = 0), checked in the same `check`. The player must own that many weather materials beyond the cost. Each adds `Forge.WEATHER_BONUS = 0.05` inside the existing `CHANCE_CAP` (0.95): `Forge.chance(reach, bonus, charm, weatherMaterials)`. Taken most plentiful first, consumed with the attempt and lost on a failure like the other materials. On a pity (guaranteed) attempt they are **not consumed** (the server ignores the count). The panel gets a small 0-4 stepper in `Theme` style; the shown chance already comes from `Forge.chance`.
 - Files touched: `src/shared/Items/Forge.luau` (+spec), `src/server/Systems/Inventory/Forge.luau`, `src/server/Systems/Inventory/init.luau`, `src/client/Systems/Inventory/ForgePanel.luau` (lead OK'd the panel).
-- **Boss (until a real boss roster exists, #68):** the stationary `Boss` dummy rolls the normal enemy weather rates (material 20%, 1-2; gear 0.5%), not the boss rates above. The `boss` rows stay in the table, unused, for #68.
+- **Boss (until a real boss roster exists, #68):** the stationary `Boss` dummy rolls the normal enemy weather rates (material 20%, 1-2; gear 0.5%), not the boss rates above. The boss rows are added with #68.
 
 ### WorldDirector change
 
 - The director **stops writing `Weather`**: the `weather` field of the `WorldEvents` defs and the `Weather` write in its state refresh are removed.
-- **Storm** keeps its enemies but is picked only while `workspace.Weather == "Storm"` and `WeatherPhase == "active"` with at least 90 s left. Its duration becomes `min(duration, WeatherEndsAt - now)`, so it ends with the weather. Everything else in the scheduling is unchanged. `WorldEvents` gets the field `needsWeather = "Storm"` on the Storm row and one pure helper `WorldEvents.allowed(def, weather, secondsLeft)` with a spec.
+- **Storm** keeps its enemies but is picked only while `workspace.Weather == "Storm"` and `WeatherPhase == "active"` with at least 90 s left. Its duration becomes `min(duration, WeatherEndsAt - now)`, so it ends with the weather. Everything else in the scheduling is unchanged. `WorldEvents` gets the field `needsWeather = "Storm"` on the Storm row and one pure helper `WorldEvents.allowed(def, weather, phase, secondsLeft)` with a spec.
 
 ### Edge cases
 
@@ -717,7 +717,7 @@ Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If 
 
 - **Forcing or extending a weather to farm:** no remote exists. Only the server timer (or the dev attribute in dev places) changes the phase. A client writing its own `Weather` attribute changes nothing the server reads.
 - **Fake drops:** rolled on the server in the kill path with chances from the data table; the client sends nothing.
-- **Farming dummies or the dungeon for weather items:** `Dummy` and kinds without a reward row roll nothing; dungeon enemies (`RunId`) are skipped.
+- **Farming dummies or the dungeon for weather items:** `Dummy` and kinds outside `Weather.kinds` roll nothing; dungeon enemies (`RunId`) are skipped.
 - **Alt that lands one hit on every kill:** each contributor rolls independently, so alts only multiply their own rolls, the same limit normal loot has. Credit rules stay Combat's.
 - **Skipping the forge or upgrade cost:** the server checks and takes the material in the same all-or-nothing step as every other cost.
 - **Spamming the forge hook:** it rides the existing `Forge.Begin` rate limit and check.

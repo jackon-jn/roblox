@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Forge = require(ReplicatedStorage.Shared.Items.Forge)
 local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Weather = require(ReplicatedStorage.Shared.Weather)
 
 local Progression = require(script.Parent.Parent.Progression)
 
@@ -40,6 +41,7 @@ type Attempt = {
 	guaranteed: boolean,
 	fails: number, -- pity count before this attempt's +1, so a full bar (fails >= needed) means guaranteed
 	charm: boolean,
+	weather: number, -- weather materials added for +5% each (0 on a pity attempt)
 	essence: string?,
 	pumps: number,
 	lastPump: { [Player]: number },
@@ -106,7 +108,7 @@ end
 
 -- The chance the quench will roll with: 1 on a guaranteed attempt, else base + strike bonus (capped).
 local function shownChance(a: Attempt, bonus: number): number
-	return if a.guaranteed then 1 else Forge.chance(a.reach, bonus, a.charm)
+	return if a.guaranteed then 1 else Forge.chance(a.reach, bonus, a.charm, a.weather)
 end
 
 local function sendState(a: Attempt, empty: boolean)
@@ -124,6 +126,7 @@ local function sendState(a: Attempt, empty: boolean)
 			heatEndsAt = a.startAt + Forge.HEAT_SECONDS,
 			hotSeconds = a.hotSeconds,
 			charm = a.charm,
+			weather = a.weather,
 			essence = a.essence,
 		}
 	end
@@ -172,7 +175,7 @@ local function resolve(a: Attempt, reason: string)
 	end
 end
 
-local function begin(player: Player, itemId: string, essenceId: string?, useCharm: boolean?)
+local function begin(player: Player, itemId: string, essenceId: string?, useCharm: boolean?, weatherMaterials: number?)
 	local inv: Saved? = ctx.saved(player)
 	local root = rootOf(player)
 	local gold, materials = ctx.nextCost(player, itemId)
@@ -191,6 +194,20 @@ local function begin(player: Player, itemId: string, essenceId: string?, useChar
 	if essenceId ~= nil and ctx.count(player, essenceId) < 1 then
 		return
 	end
+	local reach = (inv.Upgrades[itemId] or 0) + 1
+	local fails = (forgeData(inv).Pity[itemId] or 0)
+	local guaranteed = fails >= Forge.pityNeeded(reach)
+	-- Any-weather cost of high levels, then the optional bonus count (not used, not taken, on a pity attempt).
+	local owned: { [string]: number } = {}
+	for _, id in Weather.materials() do
+		owned[id] = ctx.count(player, id)
+	end
+	local anyWeather = (Items.byId[itemId].upgrade.anyWeather or 0) * math.max(0, reach - 3)
+	local bonus = if guaranteed then 0 else math.clamp(weatherMaterials or 0, 0, Weather.FORGE_MAX)
+	local weatherTaken = Weather.take(owned, anyWeather + bonus)
+	if weatherTaken == nil then
+		return
+	end
 	local station = stationNear(root.Position, Forge.RANGE)
 	if station == nil or not Progression.spendGold(player, gold, "Forge " .. itemId) then
 		return
@@ -198,16 +215,17 @@ local function begin(player: Player, itemId: string, essenceId: string?, useChar
 	for material, n in materials do
 		ctx.remove(player, material, n) -- cannot fail: counted above, and nothing yields in between
 	end
+	for material, n in weatherTaken do
+		ctx.remove(player, material, n)
+	end
 	if charm then
 		ctx.remove(player, Forge.CHARM, 1)
 	end
 	if essenceId then
 		ctx.remove(player, essenceId, 1)
 	end
-	local data = forgeData(inv)
-	local reach = (inv.Upgrades[itemId] or 0) + 1
-	local fails = data.Pity[itemId] or 0
-	data.Pity[itemId] = fails + 1 -- taken with the cost, so a save never holds one without the other
+
+	forgeData(inv).Pity[itemId] = fails + 1 -- taken with the cost, so a save never holds one without the other
 	local now = workspace:GetServerTimeNow()
 	local a: Attempt = {
 		player = player,
@@ -220,9 +238,10 @@ local function begin(player: Player, itemId: string, essenceId: string?, useChar
 		strikes = 0,
 		bonus = 0,
 		lastStrike = -1,
-		guaranteed = fails >= Forge.pityNeeded(reach),
+		guaranteed = guaranteed,
 		fails = fails,
 		charm = charm,
+		weather = bonus,
 		essence = essenceId,
 		pumps = 0,
 		lastPump = {},
@@ -317,8 +336,9 @@ function M.start(context: Context)
 	end
 
 	Net.on("Forge.Begin", {
-		check = function(player, itemId, essenceId, useCharm)
+		check = function(player, itemId, essenceId, useCharm, weatherMaterials)
 			return type(itemId) == "string"
+				and (weatherMaterials == nil or type(weatherMaterials) == "number" and weatherMaterials % 1 == 0 and weatherMaterials >= 0 and weatherMaterials <= Weather.FORGE_MAX)
 				and (essenceId == nil or type(essenceId) == "string" and Forge.essences[essenceId] ~= nil)
 				and (useCharm == nil or type(useCharm) == "boolean")
 				and (essenceId == nil or Items.byId[itemId] ~= nil and Items.byId[itemId].slot == "Weapon")

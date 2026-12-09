@@ -9,6 +9,8 @@ local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Loot = require(ReplicatedStorage.Shared.Items.Loot)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Roll = require(ReplicatedStorage.Shared.Items.Roll)
+local Weather = require(ReplicatedStorage.Shared.Weather)
+local WorldEvents = require(ReplicatedStorage.Shared.WorldEvents)
 
 local Forge = require(script.Forge)
 local Combat = require(script.Parent.Combat)
@@ -17,6 +19,7 @@ local PlayerData = require(script.Parent.PlayerData)
 local Progression = require(script.Parent.Progression)
 
 local SLOTS = { Weapon = true, Armor = true, Relic = true }
+local IS_DEV = WorldEvents.DEV_PLACE_IDS[game.PlaceId] == true
 
 type Saved = {
 	Items: { [string]: number },
@@ -182,10 +185,20 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 	if model:GetAttribute("RunId") ~= nil then
 		return
 	end
+	local weather = if workspace:GetAttribute("WeatherPhase") == "active"
+		then workspace:GetAttribute("Weather")
+		else nil
+	local boost = workspace:GetAttribute("WeatherDropBoost")
+	local mult = if IS_DEV and type(boost) == "number" then math.clamp(boost, 0, 100) else 1
 	for player, share in credit do
 		if share > 0 and player.Parent == Players then
 			for itemId, count in Inventory.rollLoot(kind) do
 				Inventory.add(player, itemId, count)
+			end
+			if type(weather) == "string" then
+				for itemId, count in Weather.roll(weather, kind, false, mult, math.random) do
+					Inventory.add(player, itemId, count)
+				end
 			end
 		end
 	end
