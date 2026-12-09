@@ -226,3 +226,141 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
 - **Dungeon:** one run per player. Banking happens only between floors. Death or leaving the game mid-run loses the bag.
 - **Quests:** one reward per completion. The repeat cooldown is saved, so rejoining does not reset it.
 - **Upgrades:** check every cost first, then take it all; no partial take on failure.
+
+## Story, variety and clans (owner jackon-jn, decided 2026-12-10)
+
+Design and build order: `docs/LONG-TERM.md`. Numbers are starting proposals.
+
+### Systems and owners
+
+| Side | System | Issue | Job |
+|---|---|---|---|
+| server + client | `Story` | new | personal story chapters: steps, dialogue, the objective line, the "what next" card |
+| server + client | `Bestiary` | new | per-enemy journal: kills, milestones, small rewards |
+| server + client | `Clans` | new | phase 1: create, invite, roles, banner, the weekly clan bar |
+| client | `Hud` | new | readability pass (equipped slots, bar weight, input-aware hints, fade out of combat) |
+| shared | `Story/Chapters`, `Bestiary/Entries`, `Clans/Config`, `Variety/Modifiers`, `Variety/Weekly`, `Variety/Week` | same | code-free tables with specs; `Variety/Week` is one pure function |
+
+### Server functions between systems
+
+- `Progression.onXp(callback: (player, amount: number, source: string) -> ())`: fires after `addXp` with the amount actually given. `Clans` subscribes. The Clans PR adds it to `Progression`.
+- Each system's PR adds its own saved key to the `PlayerData` template. Add one line each; the PR that merges second rebases.
+- `Story.progress(player, event: string, key: string?)`: other systems report a player's action (`"equip"`, `"upgrade"`, `"questDone"`, `"floor"`). Callers add it after `Story` merges. Until then, chapter steps use only the events `Story` sees by itself: `talk`, `reach`, `kill`, `level`, `enterDungeon`. `Story` requires `Enemies` and `Progression` only; it never requires `Inventory`, `Quests`, `Dungeon` or `Clans`, so the callers can require it without a cycle.
+- `Bestiary` and `Story` count kills through `Enemies.onKilled`. A player counts when their credit is above 0. An enemy's `Variant` attribute, once #68 adds it, is recorded too.
+- `Variety/Week.weekNumber(t: number): number`: whole weeks since Monday 2024-01-01 00:00 UTC. Every server agrees, so weekly rotations and clan weeks need no server-to-server sync.
+
+### Saved data (one key per system)
+
+- `Story = { Chapter = "", Step = 0, Count = 0, Done = { [chapterId] = os.time() } }`
+- `Bestiary = { Kills = { [kind] = n }, Milestone = { [kind] = highest reached index }, Variants = { [kind .. "/" .. variant] = true } }`
+- `Clans = { ClanId = "", Claimed = { Week = 0, Tier = 0 } }`. A cache only: the clan's record is the truth. On join the server loads the record and clears `ClanId` if the player is no longer a member. `Claimed` is per player and per week, so switching clans mid-week cannot claim a tier twice.
+
+Clan records live outside PlayerData, in DataStore `Clans` (`Clans_Dev_<PlaceId>` in Studio and dev places, the same rule as PlayerData):
+- `clan_<clanId>`, with fields:
+  - `Name`, `Tag`
+  - `Banner = { Primary, Secondary, Emblem }` (indexes into `Clans/Config`)
+  - `Leader` (userId)
+  - `Members = { [userId string] = "Leader" | "Officer" | "Member" }`
+  - `Week`, `WeekPoints = { [userId string] = points }`, `Reached` (highest tier this week), `LastWeek`
+  - `Created`
+- `name_<lowercase name>` → clanId. It is claimed with `UpdateAsync` only when empty, so two servers cannot create the same name.
+
+Writes use `UpdateAsync` only, wrapped in `pcall`, with retry and backoff. Points are buffered on the server and flushed per clan every 60 s, on the player's leave and in `BindToClose`. A failed flush keeps the buffer. A change to membership, roles or banner publishes `{ clanId }` on MessagingService topic `Clans`, so other servers with members online reload the record.
+
+### Story rules
+
+- One chapter per world, as data in `Story/Chapters`:
+  - `{ id, world, name, steps, unlocks? }`
+  - each step: `{ id, text, event, key?, count, dialogue = { { speaker, line } }?, reward = { xp, gold, items }? }`
+- The server advances a step only when its own check passes:
+  - `talk`: a `StoryNpc` ProximityPrompt whose `StoryId` equals `key`, triggered by this player on the server
+  - `reach`: the root part within the `Radius` attribute (default 12) of the `StoryPoint` whose `StoryId` equals `key`, checked every 0.5 s and only for players on a reach step
+  - `kill`: credit above 0 on an enemy of kind `key`
+  - `level`: `Progression.level` at least `count`
+  - `enterDungeon`: the player's `InDungeon` attribute turns true
+- Rewards go through `Progression.grant`, once per step, saved before they are given.
+- Chapter 1 (Mortalis) is a placeholder plot. It covers: the captain at the plaza, the wild gate, 3 bandits, level 2, back to the captain, the cave mouth, entering the dungeon. It ends with "to be continued" and the what-next card. Its last step becomes the boss dungeon when that exists.
+
+### Clans phase 1 rules
+
+Limits come from `Clans/Config`:
+- create: level 10 and 5000 gold
+- 20 members
+- weekly cap of 2000 points per member
+- tier goals of 300, 900 and 1800 points per active member
+- banner palette and emblem list
+
+The rules:
+- **Create:** the name is 3-20 letters, digits or spaces and the tag 2-4 characters A-Z or 0-9. Both are filtered with `TextService:FilterStringAsync`; if the filtered text differs from what was sent, it is rejected. The gold is taken only after the name claim succeeds, and the claim is released if taking the gold fails.
+- **Invite:**
+  - phase 1 works within the same server only
+  - Officer or Leader sends it; the target is not in a clan and the clan is below the cap
+  - pending invites live in server memory for 60 s
+- **Roles:**
+  - The Leader promotes, demotes and transfers leadership.
+  - An Officer kicks Members.
+  - The Leader kicks anyone.
+  - A Leader with other members must transfer before leaving. A Leader alone disbands, which frees the name.
+- **Points:**
+  - Every XP a member earns (`Progression.onXp`) adds the same number of points, up to the weekly cap.
+  - When `Variety/Week` changes, the `UpdateAsync` transform first copies the old week to `LastWeek = { Week, Reached, Contributors = { userId string } }`, then resets `WeekPoints` and `Reached`.
+- **Weekly bar:**
+  - A tier is reached when the week's total reaches the tier goal times the active members (members with points this week).
+  - The flush that raises the record's `Reached` publishes `{ clanId }`, so every server grants the tier to its online contributors through `Progression.grant`.
+  - A contributor who was offline collects on their next join, from the current week or from `LastWeek`, oldest first.
+  - `Claimed` stops any repeat.
+- Player attributes (read-only for clients): `ClanId`, `ClanTag`.
+
+### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Clans.Create` | `name: string, tag: string` | not in a clan; level and gold from config; name and tag rules and filter; the name claim | 1 |
+| `Clans.Invite` | `userId: number` | the sender is Officer or Leader; the target is in this server and not in a clan; the clan is below the cap | 1 |
+| `Clans.Respond` | `clanId: string, accept: boolean` | a pending invite from that clan to this player; still below the cap | 1 |
+| `Clans.Leave` | (none) | in a clan; the Leader-transfer rule | 1 |
+| `Clans.Kick` | `userId: number` | the role rule; the target is in the same clan | 1 |
+| `Clans.SetRole` | `userId: number, role: string` | the sender is Leader; `"Officer"`, `"Member"` or `"Leader"` (transfer); the target is in the same clan | 1 |
+| `Clans.SetBanner` | `primary: number, secondary: number, emblem: number` | the sender is Leader; whole numbers inside the config lists | 1 |
+
+Rates are at least 1: `RateLimiter` holds at most `perSecond` tokens, so a rate below 1 would refuse every call.
+
+`Story` and `Bestiary` have no client-to-server remotes. Prompts are handled on the server, and dialogue paging happens on the client only.
+
+### Server to client
+
+| Remote | Payload | Meaning |
+|---|---|---|
+| `Story.State` | `{ chapter, step, text, count, goal, dialogue? }` or `nil` | the current objective line; dialogue to show; `nil` when no chapter is active |
+| `Story.ChapterDone` | `{ chapter, next = { { id, text } } }` | the what-next card (next Ascension tier, clans, endless dungeon) |
+| `Bestiary.Sync` | `{ kills, milestone, variants }` | full snapshot on join; then batched at most every 5 s while counts change |
+| `Clans.Sync` | `{ id, name, tag, banner, role, members = { { userId, role, points } }, week = { total, goals, reached } }` or `nil` | full clan view after any change and on join |
+| `Clans.Invited` | `{ clanId, name, tag, fromUserId }` | an invite card |
+
+### World tags
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `StoryNpc` | Story | a story character with a ProximityPrompt; attribute `StoryId` |
+| `StoryPoint` | Story | a place a step sends the player to; attributes `StoryId`, `Radius` |
+
+The map builder places the chapter 1 tags in `Test`. To test in a dev place, place throwaway tagged parts there.
+
+### Shared tables for variety (built by their first user)
+
+- `Variety/Modifiers`: entries `{ id, name, text, kind = "Warning" | "Boon", rewardMult, effect = { <key> = fraction } }`. An activity rolls at most 2 modifiers, at most 1 of them a Boon. Each list of offers always has one option without modifiers. Modifiers are shown before accepting. Reward = base times the product of the Warning `rewardMult` values, capped at 2.0. The server applies the effects.
+- `Variety/Weekly`: a `rotation` list of `{ enemy, material, element }`. This week's entry is `rotation[weekNumber % #rotation + 1]`.
+
+### How a cheater would try it, and the answer
+
+- **Story:**
+  - Every step is checked on the server from its own sources: prompts, positions, kill credit, level, attributes. The client sends nothing.
+  - Rewards are saved once per step.
+- **Bestiary:** counts come only from `Enemies.onKilled` credit. Killing players counts nothing.
+- **Clans, client input:** the client sends only names, tags, ids and choices. Roles are checked on the server for every action, and text is filtered.
+- **Clans, points:**
+  - Points come only from server XP.
+  - Each member has a weekly cap, and goals scale per active member, so a big clan or an alt army gains no edge.
+  - Tier rewards are claimed once per player per week.
+- **Clans, data:** names are claimed atomically, gold is taken after the claim, and a failed write keeps the buffered points.
+- **Clans, invites:** an invite expires after 60 s and needs both people in the same server, so there is no invite spam from outside.
