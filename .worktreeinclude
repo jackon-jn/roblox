@@ -1,0 +1,3 @@
+# Gitignored files copied into every new Claude worktree (claude -w <name>).
+# Type definitions for luau-lsp; the luau-check hook needs them in each worktree.
+globalTypes.d.luau
