@@ -119,7 +119,7 @@ Decided by jackon-jn on 2026-12-09. omivie keeps the ability side. These four pa
 - **Gear:** gives stats only, no new moves.
 - **Death:** costs nothing in the open world. In the dungeon it costs the run's unbanked gold and items; XP is kept.
 - **Levels:** small stat growth, a level gate on gear, and skill points. The skill tree (omivie, not built) spends the points.
-- **Players:** no trading between players. Killing a player (duel, PvP toggle) gives nothing.
+- **Players:** items and gold move between players only through the trade window and base stalls (see "Bases, building, automation, trading and stalls"). Killing a player (duel, PvP toggle) gives nothing.
 - **Numbers:** values in the data tables are starting proposals.
 
 ### Systems and owners
@@ -775,3 +775,236 @@ Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If 
 - **Alt that lands one hit on every kill:** each contributor rolls independently, so alts only multiply their own rolls, the same limit normal loot has. Credit rules stay Combat's.
 - **Skipping the forge or upgrade cost:** the server checks and takes the material in the same all-or-nothing step as every other cost.
 - **Spamming the forge hook:** it rides the existing `Forge.Begin` rate limit and check.
+
+## Bases, building, automation, trading and stalls (issue #130, owner jackon-jn, draft 2026-12-10)
+
+Decided by jackon-jn on 2026-12-10: a personal island per player in the same server, reached by a portal from the plaza (friends in the server can visit; rebuilt from the save on join); as much building freedom as possible within a part budget; automation for ore, herbs and so on, always slower than playing actively; friends can co-own a base and share resources; a two-sided, server-checked trade window (both confirm twice, no Robux) plus base stalls that sell while the owner is in the same server. The feel (not the blocks, names or art) is the Roblox game Islands. The server owns every number; all numbers below are proposals. No Robux anywhere: no paid slots, budget, machines or trade items.
+
+**Critical items** (player data and dupes): the island save format and size cap, the atomic trade swap, and stall sales while the owner is busy. Their rules are exact and are the part to review first.
+
+### Parts and files
+
+| Side | System | Job |
+|---|---|---|
+| server + client | `Bases` | island slots, build, budget, save, machines, shared chest, co-owners, stalls |
+| server + client | `Trade` | the trade window |
+| shared | `Bases/Pieces`, `Bases/Codec`, `Bases/Automation`, `Trade/Session`, `Trade/Rules` | code-free tables and pure functions with specs |
+
+`Trade/Session` is a pure state machine (no Roblox calls), so the confirm, leave and offer-change rules can be tested by `lune run test`. `Bases/Codec` is the pure encode and decode of a piece. Both systems call only what exists: `Progression.spendGold/addGold`, `Inventory.add/remove/count`, `Dungeon.inRun`, `PlayerData`. The server entry of each system is a `Systems/<Feature>/init.luau` as usual; `Bases` keeps its helpers (stalls, machines, chest) inside its own folder because only `Bases` may write the base record.
+
+### Where things are saved (critical)
+
+Two places, because a shared base cannot live in one player's profile (the session lock belongs to one player's server).
+
+1. **Player profile** (`PlayerData`, two small keys, written only by their own systems):
+   - `Bases = { Home = "", Own = "" }`: `Own` is the base this player created (`"b_<userId>"`), `Home` is the base they live in (`Own`, or another player's shared base). Both are strings of at most 24 characters. `Home` is only a pointer: the base record decides who may enter.
+   - `Trade = { Day = 0, GoldSent = 0 }`: the day number (UTC, `os.time() // 86400`) and the gold this player has given away that day, for the daily cap below.
+2. **Base record**: its own ProfileStore, store name `Bases` (`Bases_Dev_<PlaceId>` in Studio and dev places, the same rule as `PlayerData`), one key per base: `Base_<baseId>`. It is opened with `StartSessionAsync`, so the session lock, autosave and `EndSession` work as for players. Only the `Bases` system writes it.
+
+Base record (`V` is the format version; the template is reconciled on load):
+
+```
+{
+  V = 1,
+  Owners = { [userIdString] = "Owner" | "Builder" },      -- at most 4
+  Level = 1,                                               -- budget level, 1-5
+  Access = "Friends" | "Everyone",                         -- who may visit
+  Next = 1,                                                -- next piece id
+  Pieces = { [pieceIdString] = { typeIdx, x, y, z, rot, sx, sy, sz, color, mat, state } },
+  Chest = { [itemId] = count },                            -- shared storage, at most 64 ids
+  Stalls = { [slot 1-8] = { item, count, price, seller } },-- escrowed stock
+  Earnings = { [userIdString] = gold },                    -- stall income waiting to be collected
+  Log = { { t, who, what } },                              -- last 20 chest and stall actions
+}
+```
+
+- **Piece** is a flat array of 11 whole numbers: `typeIdx` (index into `Bases/Pieces`), `x, y, z` in quarter studs from the island centre (x, z from -256 to 256, y from 0 to 320, so 128 by 128 studs and 80 high), `rot` 0-23 (steps of 15 degrees around Y), `sx, sy, sz` size in half studs (limits per type), `color` 1-32, `mat` 1-8 (material list in data), `state` 0-255 (a type's own switch, for example a lamp on). `Codec.decode` rejects anything that is not a whole number in range, so a bad save entry is dropped, never run.
+- **Size cap:** the budget has 5 levels: 400, 700, 1000, 1300, 1600 pieces (hard maximum 1600). One piece is at most about 70 bytes encoded, so a full island is about 112 KB; the record also holds at most 64 chest ids, 8 stall slots and 20 log lines, all under 10 KB. `MAX_BYTES` = 200,000 for the encoded record (checked on every place, never only on save) against the 4 MB limit of one DataStore key. A place that would pass either cap is refused. The pure spec encodes 1600 worst-case pieces and asserts the size.
+- **Versions:** a record with a `V` higher than the server knows is not loaded and never overwritten: the player gets "Your base needs a newer version", and keeps their profile. A lower `V` is migrated in memory by a function per version, then saved.
+- **When it saves:** edits change the in-memory record at once. The server calls `Save()` on a base at most once every 60 s while it is dirty, plus ProfileStore's own 5 minute autosave, plus on the last owner leaving and on `BindToClose`. A crash can lose up to the last 60 s of building. It never touches the player's profile.
+- **Loading:** when an owner joins, the server reads their `Home` pointer, opens the base session and checks the player is in `Owners`. If not (they were kicked while offline), `Home` is set back to `Own`. The island is built from the record in the first portal use (not on join, to save server work), 40 pieces per frame so the server never stalls. A base nobody is on for 60 s is saved, its session ended and its instances destroyed.
+- **One session at a time (known limit of v1):** a base is open in at most one server. If a co-owner joins another server while it is open elsewhere, they get "Your base is open in another server" and cannot enter it until it closes. They still keep their own island (`Own`). See the open forks.
+
+### The island
+
+- **Place:** island slots are computed by code, never edited by hand: slot `k` is centred at `(400 * (k % 5), 3000, 400 * (k // 5))`, far from the map and dungeon rooms, with a code-built 128 by 128 plate. At most 10 islands are loaded per server (the 11th owner gets "All islands are busy, try again in a minute"). At most 6 visitors per island.
+- **Portal:** tag `BasePortal` at the plaza (a ProximityPrompt `Enter`). It opens a list of the player's own island plus friends' islands that are loaded on this server. An island above the visitor limit is not listed.
+- **Who may enter:** owners always. Others only when the base's `Access` is `"Friends"` and `player:IsFriendsWith(owner)` for any owner (read on the server), or `Access` is `"Everyone"`. Visitors can walk, use stalls as buyers and nothing else.
+- **Return:** a `BaseExit` tag part on the plate (ProximityPrompt `Leave`) teleports back to the `BasePortal`. Falling below Y 2900 also returns the player to the island spawn.
+- **Safe:** the plate is tagged `SafeZone` (existing tag): no event enemies and no player damage on an island. The island has no enemy spawns.
+- **Blocked:** entry is refused in combat (no damage dealt or taken for 5 s), in a dungeon run, in a duel, in a trade, and while another entry happened less than 5 s ago.
+
+### Building
+
+- Building is **free of cost for plain pieces** (blocks, walls, floors, ramps, fences, doors, lamps, decor): the user wants maximum freedom, so the only limits are the budget, the bounds and the per-type size range. Machines, stalls and budget levels cost gold and materials (below), which keeps gold and materials moving.
+- **Catalog (`Bases/Pieces`)**, per type: `id`, `kind` (`Block`, `Wall`, `Floor`, `Ramp`, `Door`, `Light`, `Decor`, `Chest`, `Stall`, `Machine`), `minSize`, `maxSize` (half studs per axis), `limit` (per base, for example `Chest` 1, `Stall` 2, each `Machine` kind 2), `cost = { gold, materials }`, `slots` (stalls: 4 each, so 2 stalls = the 8 slots). About 24 types for v1. A type removed later leaves its saved entries ignored, not an error.
+- **Rotation, size and colour** are free within the ranges, so almost anything can be built. Pieces can overlap; nothing is checked for physics, so a player cannot trap another one: the spawn area (12 studs around `BaseSpawn`, the plate centre) and the exit stay empty (pieces touching them are refused).
+- **Who builds:** `Owner` and `Builder` roles on the base the player is standing on. The server derives the base from the player's position (which island slot), never from an argument.
+- **Removing** a plain piece frees its budget and refunds nothing (it cost nothing). Removing a machine, chest or stall piece first needs it empty (stall slots, chest, machine buffer): the server returns the stored items to the remover's bag if they fit and refuses otherwise.
+
+### Automation (always slower than playing)
+
+- **Machines:** `Mine` makes `iron_ore`, `Sawmill` makes `timber`, `Garden` makes `healing_herb`. Spawners for monsters and automatic loot collection from the deck are not in v1 (they touch combat; see the forks). There is no food item in the game, so "food automation" is the Garden making herbs until a food item exists.
+- **Rates (`Bases/Automation`)**, per machine, per minute: tier 1: 0.5, tier 2: 0.75, tier 3: 1.0. At most 2 machines of each kind per base, so at most 2 per minute of any one material.
+- **The ratio, stated and tested:** in `World/Nodes` a player working 4 nodes earns about 6.7 ore, 10 timber or 8 herbs a minute (a node's average yield divided by its respawn, times 4). The maximum a base can make is 2 a minute, which is **30% of active ore play, 20% of active timber and 25% of active herbs**. The data rule is: the maximum passive rate of a kind must be at most 30% of its active rate, and the spec fails if a table change breaks it. Tiers are a gold and material sink (below).
+- **Accrual:** no timer runs. Each machine stores `At` (`os.time()` of its last collect). Output = `min(elapsed, 3600) / 60 * rate`, so a machine stores at most **60 minutes** of work, whether the owner was online or not. Elapsed time below 0 (a clock that went back) counts as 0.
+- **Collect:** remote `Base.Collect`; the amount is computed on the server at that moment, moved into the bag with `Inventory.add`, and `At` is set to now. If the bag stack is full, the part that fits moves and `At` advances only by the matching share of time. So passive income needs the player to come back and collect at least once an hour, and AFK for 8 hours pays 1 hour.
+- **Cost (sinks), proposals:** buying a machine 200 gold + 10 timber + 10 iron ore; tier 2: 300 gold + 20 timber; tier 3: 800 gold + 40 timber + 10 spirit shards. Budget level 2: 500 gold + 20 timber; level 3: 1500 gold + 40 timber + 20 iron ore; level 4: 4000 gold + 60 timber + 30 spirit shards; level 5: 10000 gold + 100 timber + 60 spirit shards. At the fighting rate in #129 (about 1,900 gold an hour), the whole path is about 20 hours of play.
+
+### Co-owned bases and shared resources
+
+- **Roles:** the creator is the `Owner`; up to 3 others are `Builder`s (4 total). Both can build, collect machines and use the shared chest; only the Owner invites, kicks, changes `Access` and buys budget levels. Roles are saved in the base record.
+- **Invite:** the Owner invites a player in the same server (`Base.Invite`); the target answers within 15 s. On accept the target's `Home` is set to this base and their personal island is kept (`Own`) untouched. An invite needs: both in this server, the target not already in a shared base, the base below 4 owners.
+- **Leave or kick:** `Base.LeaveShared` or `Base.Kick` removes the player from `Owners` and sets their `Home` back to `Own` (when they are online; otherwise on their next load, see Loading). Their placed pieces stay. Nothing in the chest is theirs after that. If the Owner leaves, the longest-standing Builder becomes Owner; if the Owner wants the base back there is no undo (it is a fork).
+- **Shared resources** are the base chest only: items, no gold. `Base.Chest Put` moves items out of the bag into the chest record; `Take` the other way. Each step is one server action: check the count, remove from one side, add to the other; a failed add undoes the remove. Every Put and Take is written to `Log` (who, what, when; last 20). There is no per-owner limit in v1; the Owner can kick a griefer.
+
+### Trading: the trade window
+
+Replaces the old rule "no trading between players". Killing a player (duel, PvP toggle) still gives nothing.
+
+**Who can trade (`Trade/Rules`):** both players level 5 or higher and `Player.AccountAge` at least 7 days, in the same server, within 40 studs of each other, neither in a dungeon run, a duel, combat (5 s) or another trade. These gates make a throwaway account unable to move goods. No Robux, ever: only items and gold.
+
+**What can be offered:** up to 8 item ids (1-99 each) and 0 to 100,000 gold per side. Materials and `charm_forge` yes. Gear only if it is not equipped and its upgrade level is 0 (forge progress cannot move). Each side's daily limit: the gold a player gives away through trades and stalls together is at most 200,000 per UTC day (`Trade.GoldSent`), checked when the swap runs.
+
+**The window as a state machine (`Trade/Session`).** A session holds `{ a, b, offerA, offerB, version, step, confirmA, confirmB, ... }`.
+
+1. **Invite:** `Trade.Invite(target)`. It lasts 15 s; one pending invite per target; 3 s cooldown for the sender. `Trade.Respond(true)` opens the window. Both players are frozen out of the other systems that touch their inventory (Forge, Shop, Waystone travel, base chest, dungeon entry refuse "you are trading").
+2. **Edit:** each side sends its whole offer with `Trade.Offer`. The server checks it against what that player owns right now and replaces that side's offer. **Any change to any offer sets `version` to `version + 1` and clears both confirms** and returns to step 1 (edit). Offers are shown to both sides from the server's copy only.
+3. **Confirm 1 ("Accept"):** `Trade.Confirm(1, version)`. It counts only if `version` equals the server's current version, so an Accept given to an old offer is ignored (the bait-and-switch rule). When both have accepted the same version, the step becomes `final` and a 3 second lock starts, during which the final button is disabled.
+4. **Confirm 2 ("Final"):** `Trade.Confirm(2, version)`, accepted only after the 3 s lock, and only for the same version. The final screen lists exactly the items and gold from the server's copy.
+5. **Execute** when both final confirms are in for the same version (below).
+
+**Rules for leaving, disconnecting and changing the offer.** Nothing is taken from either player until step 5, so every one of these just cancels with nothing moved:
+
+| Event | Result |
+|---|---|
+| Either player leaves the server, disconnects or their profile closes before step 5 | the session is cancelled; the other player is told; nothing moved |
+| Either player edits the offer after any confirm | `version + 1`, all confirms cleared, back to edit |
+| Either player confirms an old `version` | ignored; the client is sent the current state |
+| One player presses Cancel, dies, enters a dungeon run, a duel or combat | cancelled |
+| The players move more than 60 studs apart | cancelled |
+| No action for 120 s | cancelled |
+| A second `Trade.Invite` or a second session for the same player | refused |
+| The server is shutting down (`BindToClose`) or `ProfileStore.IsCriticalState` is true | new trades refused; open ones cancelled |
+
+**Step 5, the atomic swap, in this exact order:**
+
+1. Freeze the session (`step = "executing"`; no more offers or confirms).
+2. **Write a trade record** to DataStore `TradeLog` (`Trade_<id>`: both userIds, both offers, time, `SetAsync`, up to 3 tries 1 s apart). If it still fails, cancel with nothing moved ("try again"). This is the only yield; the record exists so support can find and repair a trade if a crash splits it.
+3. **Without any yield from here to the end:** re-check everything against live data for both sides: both players are still in the server with loaded profiles; neither is in a dungeon run; each still owns every offered item and the gold (same equipped and upgrade rules); each receiver has room (`count + incoming <= maxStack` after their own outgoing items are removed); no gold passes the cap of 1e9; the daily gold limit holds. Any failure cancels the whole trade with nothing moved.
+4. Execute with a journal: remove A's offer from A and B's from B, then add A's to B and B's to A. The validation makes every step succeed; if a step fails anyway, the journal is reversed in order and the trade is cancelled and logged as `TRADE_FAULT`.
+5. Update `Trade.GoldSent` for each side, call `profile:Save()` on both profiles back to back, tell both clients, end the session.
+
+Because step 3 and step 4 have no yield, no other system and no other remote can change inventory in between: it is one server step.
+
+**Known residual risk:** two profiles are saved separately, so a server crash in the second or so between the two saves could keep one side's change and lose the other's (one side's items doubled). Mitigations in the spec: the trade is refused while the server is closing or ProfileStore is in a critical state, both saves start together, and the `TradeLog` record is the repair evidence. A fully crash-proof swap is not possible with two separate profiles; the user decides if this is acceptable (see the forks).
+
+### Stalls
+
+A stall is a `Stall` piece in a base (2 per base, 4 slots each, 8 slots in total).
+
+- **List:** `Stall.Set(slot, itemId, count, price)` by an owner on their island: item tradable by the same rules (no equipped or upgraded gear), count 1-99, unit price a whole number 1 to 1,000,000. The listed items are **removed from the seller's bag at once and held in the base record** (`Stalls[slot]`, with `seller`). Listed items are in no bag, so the trade window, the forge and the merchant cannot touch them: that is why a stall and a trade can run at the same time without a dupe.
+- **Clear:** `Stall.Clear(slot)` puts the stock back in the owner's bag if it fits; otherwise it stays listed and the owner is told.
+- **Buy:** `Stall.Buy(slot, count, unitPrice)`; `unitPrice` is the price the buyer saw. One server step: the stall is open (its seller is in this server with a loaded profile, see below); the buyer is within 12 studs of that stall piece, is not the seller, is level 5+ with an account at least 7 days old, not in a dungeon run, not in a trade; `unitPrice` equals the listed price (so a last-moment price change refuses the buy); `count` is 1 up to what is listed; the buyer has `price * count` gold; the result fits their stack; the buyer's daily gold limit holds. Then: spend the buyer's gold, add the items to the buyer, reduce the stall slot, and add `price * count - fee` to `Earnings[seller]`. The fee is **5%, rounded up to at least 1 gold** (a gold sink).
+- **Collect:** `Stall.Collect()` on the island: moves the caller's `Earnings` into their gold with `Progression.addGold`, then sets it to 0 in the record. Gold over the 1e9 cap stays in `Earnings`.
+- **While the owner is busy:** a stall sells whenever its seller (the player in `seller`) is still in this server with a loaded profile. Being AFK, in a dungeon run, in a trade, forging, or on another island does not stop it, because the stock is escrowed and the payment goes to `Earnings` in the base record, never into a busy player's bag. The seller cannot edit a stall from the dungeon or from a trade: `Set`, `Clear` and `Collect` need the seller on their island and not in a trade. If the seller leaves the server, their slots close at once; the stock stays in the record and shows up for them on their next entry (take or relist).
+- **Save order:** when a buy changes both a base record and the buyer's profile, the server saves the base record first and the buyer second (back to back). If a crash splits them, the likely result is a lost item (the buyer's profile rolls back to before the buy, the stock and the seller's earnings are already saved) and never a copy. This is an intentional bias: lose rather than duplicate.
+- **Visitors:** buyers can be friends or anyone, depending on the base's `Access` (default `"Friends"`; `"Everyone"` lets strangers walk in and buy, nothing else).
+
+### Remotes (client to server). All arguments checked on the server; bad calls are dropped.
+
+| Remote | Args | Server checks | Rate/s |
+|---|---|---|---|
+| `Base.Enter` | `ownerUserId: number` | integer; the base is loaded; caller is an owner, or `Access` allows them; within 14 studs of a `BasePortal` part; not blocked (combat, dungeon, duel, trade, entry cooldown 5 s); island has visitor room | 1 |
+| `Base.Leave` | none | caller is on an island; not in a trade | 1 |
+| `Base.Place` | `typeId: string, x, y, z, rot, sx, sy, sz, color, mat: number` | caller is Owner or Builder of the base whose island they are on (from position); `typeId` known; all whole numbers in range; piece fully inside the bounds and outside the spawn and exit area; size inside the type's range; budget, `MAX_BYTES` and the type's `limit` not passed; cost paid (check first, then take, all or none) | 10 |
+| `Base.Remove` | `pieceId: number` | integer; exists on this base; builder rights; machine, chest and stall pieces must be empty | 10 |
+| `Base.Paint` | `pieceId: number, color, mat: number` | whole numbers in range; builder rights | 10 |
+| `Base.Collect` | `pieceId: number` | a machine on this base; the caller is on the island and has builder rights | 2 |
+| `Base.Upgrade` | `what: string, pieceId: number?` | `what` is `"Budget"` or `"Machine"`; Owner (Budget) or builder rights (Machine); next level exists; cost paid, all or none | 1 |
+| `Base.Chest` | `action: string, itemId: string, count: number` | `"Put"` or `"Take"`; item known and tradable; integer 1-99; builder rights; the target side has room; the chest has at most 64 ids | 5 |
+| `Base.Invite` | `target: Player` | Owner; target in this server; not in a shared base; below 4 owners; one invite per target; cooldown | 1 |
+| `Base.Respond` | `accept: boolean` | answers a live invite only | 2 |
+| `Base.Kick` | `userId: number` | Owner; the target is another owner of this base | 1 |
+| `Base.LeaveShared` | none | caller is in a shared base they do not own alone | 1 |
+| `Base.SetAccess` | `access: string` | Owner; `"Friends"` or `"Everyone"` | 1 |
+| `Stall.Set` | `slot, itemId, count, price` | slot integer 1-8 on a stall piece the caller is within 12 studs of; they are the owner or builder; item rules above; they own `count`; price whole 1-1,000,000 | 3 |
+| `Stall.Clear` | `slot: number` | the caller is the slot's seller and on the island | 3 |
+| `Stall.Buy` | `slot, count, unitPrice: number` | all checks in the Buy rule above | 3 |
+| `Stall.Collect` | none | caller is on the island they have earnings in; not in a trade | 1 |
+| `Trade.Invite` | `target: Player` | the "Who can trade" rules; no live session | 1 |
+| `Trade.Respond` | `accept: boolean` | answers a live invite from that player | 2 |
+| `Trade.Offer` | `items: { { id: string, count: number } }, gold: number` | at most 8 entries; ids distinct and known; counts whole 1-99; gold whole 0-100,000; the caller owns it all; gear rules | 4 |
+| `Trade.Confirm` | `step: number, version: number` | step 1 or 2; version equals the session's; step 2 only after the 3 s lock | 3 |
+| `Trade.Cancel` | none | the caller has a session | 2 |
+
+Server to client (the client sends nothing for these): `Base.State { baseId, level, budgetUsed, owners, access, pieces? }` (the island itself replicates as parts), `Base.Chest { items, log }`, `Base.Invited { from }`, `Stall.State { stalls, earnings }`, `Trade.Invited { from }`, `Trade.State { step, version, mine, theirs, confirmedMine, confirmedTheirs, lockEndsAt }`, `Trade.Closed { reason }`. Player attributes (read-only for clients): `BaseId` (the base the player stands on, or `""`), `InBase` (boolean).
+
+### World tags
+
+| Tag | Read by | Meaning |
+|---|---|---|
+| `BasePortal` | Bases | plaza gate to the islands |
+| `BaseExit` | Bases | exit pad on every island plate (created by code) |
+| `BaseSpawn` | Bases | arrival point of an island (created by code) |
+| `Stall` | Bases | a stall piece in a base (created by code, never by hand) |
+| `SafeZone` | WorldDirector, Combat | existing; the island plate carries it |
+
+Only `BasePortal` is placed by hand (story or the map builder, in the plaza). Everything else is code-built.
+
+### Sources and sinks
+
+| | Gold | Materials |
+|---|---|---|
+| Sources | stall earnings (moved from a buyer, not created), trades (moved) | machines (at most 30% of active play), Garden and Mine output |
+| Sinks | machines and tiers, budget levels, stall fee (5%) | machine and budget costs, stall fee does not touch items |
+
+Trades and stalls only move gold, they never create it; the 5% fee removes some. The 200,000 a day limit bounds how much one account can pass on.
+
+### Edge cases
+
+- **Island loading while the player leaves:** the build job checks the player and the base are still there every batch and stops.
+- **Owner leaves with visitors on the island:** visitors are returned to the plaza; the island is saved and ends (60 s grace only applies while an owner or visitors are present).
+- **Piece id reuse:** ids only go up (`Next`), so a removed id is never reused and a late `Base.Remove` cannot hit a new piece.
+- **Co-owners editing at once:** every edit is a server action in one thread against the same in-memory record, so there are no merge conflicts; last write wins per piece.
+- **Item removed from `Items` later:** a saved item id that no longer exists is ignored when read, never an error; the count stays in the record.
+- **Profile not loaded or base not loaded:** every remote is refused.
+- **Stack limits:** the receiver's `maxStack` is checked before anything moves, in trades, stall buys, chest takes and machine collects.
+- **Trade and stall sale at once:** impossible to dupe, because listed stock is in the base record, not in the bag the trade reads.
+
+### How a cheater would try it, and the answer
+
+- **Placing a piece outside the island or inside the spawn:** bounds and the reserved area are checked on the server from the integers, never from an instance the client sends.
+- **Exceeding the budget with a burst:** every `Place` checks the count against `Level` at that moment, and `Next` and the record are changed in one step; the rate limit is 10 a second.
+- **A huge or malformed save entry** (a hand-edited or old record): `Codec.decode` drops anything out of range; the record is capped at `MAX_BYTES` on every edit.
+- **Using another player's island data or chest:** the base is derived from where the player stands and from the roles in the record, never from an argument id.
+- **Machine output higher than the rate:** the output is `min(elapsed, 3600)` times the table rate on the server; `At` is server time; clients send only the machine id.
+- **Faking the trade confirm after changing the offer:** a confirm for an old `version` is ignored and any offer change clears every confirm.
+- **Leaving or disconnecting to keep both sides' goods:** nothing moves before the final swap; a leave cancels the trade.
+- **Overfilling the receiver to make the swap partly fail:** room is checked for both sides before anything moves; one failure cancels all.
+- **Selling the same item in a stall and a trade or the forge:** listed items are already out of the bag.
+- **Changing the stall price just as someone buys:** `Stall.Buy` carries the price the buyer saw; a mismatch refuses it.
+- **Stall self-buying to launder or move gold:** a seller cannot buy their own stall, the fee takes 5%, and the daily gold limit counts it.
+- **Alt accounts funnelling gold or items to a main:** both sides need level 5 and a 7 day old account, and the 200,000 a day limit and the trade log make large moves visible.
+- **Real-money trades:** nothing here accepts Robux; the log and limits only limit and show the damage (real-money trading is against the rules and is moderation, not code).
+- **Co-owner griefing the chest:** every action is in `Log`; the Owner can kick.
+- **Spamming invites and windows:** per-sender cooldowns, one pending invite per target, a `Net` rate limit on every remote.
+- **Teleporting by entering an island from anywhere:** `Base.Enter` needs the plaza portal within 14 studs and the target base loaded on this server.
+
+### Tests that must pass before the code is merged
+
+- `Bases/Codec`: round trip of valid pieces; every out-of-range value is rejected; 1600 worst-case pieces stay under 150 KB.
+- `Bases/Automation`: the 30% rule against `World/Nodes`; elapsed below 0 is 0; elapsed above 3600 is capped.
+- `Trade/Session`: leave in every step; offer change after Accept 1; stale version ignored; final before the 3 s lock refused; edit between two confirms clears both.
+- Studio, 2 clients: a full trade; a trade cancelled by a leave in each step; a trade where the receiver's stack is full; a stall buy while the seller is in a dungeon run; a stall price change racing a buy; two servers (a co-owner in the second server cannot open the base).
+
+### Open forks for the user (nothing here is decided yet)
+
+1. **A shared base is open in one server at a time.** Proposal: simple and safe (the second co-owner waits). Alternative: teleport co-owners into one reserved server for the base, which allows a base with several players at any time but is a larger piece of work and splits them from their friends' servers.
+2. **Who can visit.** Proposal: friends by default, with the owner able to open the island to everyone so strangers can buy at stalls. Alternative: always friends only (stalls then sell to friends only).
+3. **Trade limits.** Proposal: level 5 and 7 day old account, 100,000 gold per trade, 200,000 a day. Too strict, or too loose for the economy you want?
+4. **Plain pieces are free; machines, stalls and budget cost gold and materials.** Alternative: every piece costs a few materials (more sink, less freedom).
+5. **The base chest.** Proposal: every co-owner can take anything, with a log and kick. Alternative: Builders take only what they put in.
+6. **Crash window on a trade.** A crash between two profile saves can split a trade. The log makes repair possible. Accept for v1, or hold items in escrow (a larger design with an escrow record per trade).
+7. **Monster spawners and auto loot** (in the deck) are left out of v1 because they touch Combat and Enemies. Add them later as a separate issue?
+8. **Food.** There is no food item (no hunger in the design). The Garden makes herbs for now. Should food (with a use) come, or is herbs enough?
