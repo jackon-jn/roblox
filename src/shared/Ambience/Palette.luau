@@ -206,8 +206,8 @@ Palette.biomes = {
 		saturationAdd = -0.2,
 		cloudCoverAdd = 0.45,
 		fireflies = 0,
-		brightnessMul = 0.55,
-		exposureAdd = -0.2,
+		brightnessMul = 0.7,
+		exposureAdd = -0.1,
 	},
 	Mist = {
 		tintMul = rgb(215, 225, 235),
@@ -218,7 +218,7 @@ Palette.biomes = {
 		saturationAdd = -0.22,
 		cloudCoverAdd = 0.2,
 		fireflies = 0.3,
-		brightnessMul = 0.8,
+		brightnessMul = 0.9,
 	},
 	SpiritTide = {
 		tintMul = rgb(190, 215, 255),
