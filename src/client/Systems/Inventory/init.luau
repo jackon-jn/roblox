@@ -1,12 +1,14 @@
 --!strict
--- Inventory screen: owned items, the three equipped slots, and Equip / Unequip / Upgrade buttons. Opens with the Bag
--- button or the B key. The client only shows the server's snapshot (Inventory.Sync) and sends item ids; the server
--- decides every result (level, combat, forge distance, gold and materials).
+-- Inventory screen (the Bag): the three equipped slots, a grid of everything you own with the selected item's details
+-- below it, and the forge options (weather, charm, essence) as action chips. Opens with the Bag dock button or the
+-- B key. The client only shows the server's snapshot (Inventory.Sync) and sends item ids; the server decides every
+-- result (level, combat, forge distance, gold and materials).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Dock = require(script.Dock)
 local Forge = require(ReplicatedStorage.Shared.Items.Forge)
 local ForgePanel = require(script.ForgePanel)
 local Items = require(ReplicatedStorage.Shared.Items.Items)
@@ -14,16 +16,31 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Theme)
 local Weather = require(ReplicatedStorage.Shared.Weather)
 
-local PANEL_MAX = Vector2.new(480, 420)
+local PANEL_MAX = Vector2.new(600, 400)
+local LEFT_WIDTH = 176 -- equipment column
+local CELL = 56
+local DETAIL_HEIGHT = 112
+local TARGET = 44 -- every button is at least this tall (44 px: a thumb)
+local SLOTS = { "Weapon", "Armor", "Relic" }
 
 type Snapshot = { items: { [string]: number }, equipped: { [string]: string }, upgrades: { [string]: number } }
+type SlotCard = { button: TextButton, name: TextLabel, stat: TextLabel }
 
 local Inventory = {}
 
 local snapshot: Snapshot = { items = {}, equipped = { Weapon = "", Armor = "", Relic = "" }, upgrades = {} }
+local selected: string? = nil
 local panel: Frame
 local summary: TextLabel
-local list: ScrollingFrame
+local grid: ScrollingFrame
+local emptyNote: TextLabel
+local slotCards: { [string]: SlotCard } = {}
+local detailName: TextLabel
+local detailInfo: TextLabel
+local detailButtons: Frame
+local primary: TextButton
+local forge: TextButton
+local chips: { weather: TextButton, charm: TextButton, essence: TextButton }
 
 local function itemName(itemId: string): string
 	local item = Items.byId[itemId]
@@ -47,14 +64,77 @@ local function weatherCost(item: Items.Item, target: number): string
 	return if n > 0 then ` +{n} weather` else ""
 end
 
-local function refresh()
-	local player = Players.LocalPlayer
-	summary.Text = `Level {player:GetAttribute("Level") or 1}   Gold {player:GetAttribute("Gold") or 0}\n`
-		.. `Weapon: {itemName(snapshot.equipped.Weapon)}   Armor: {itemName(snapshot.equipped.Armor)}   Relic: {itemName(
-			snapshot.equipped.Relic
-		)}`
+local function upgradeText(item: Items.Item, level: number): string
+	local target = level + 1
+	if target > item.maxUpgrade then
+		return "Max"
+	end
+	local chance = math.floor(Forge.chance(target, 0, false, ForgePanel.weather) * 100)
+	return `Forge +{target} ({chance}%, {item.upgrade.gold * target}g{weatherCost(item, target)})`
+end
 
-	Theme.clear(list)
+-- A raised button with a border that turns gold when `on`.
+local function mark(button: TextButton, on: boolean)
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = if on then Theme.color.gold else Theme.color.stroke
+		stroke.Thickness = if on then Theme.line.strong else Theme.line.thin
+	end
+end
+
+local function refreshChips()
+	local essence = if ForgePanel.essence then Items.byId[ForgePanel.essence] else nil
+	chips.weather.Text = `Weather\n{ForgePanel.weather}`
+	chips.charm.Text = `Charm\n{if ForgePanel.charm then "on" else "off"}`
+	chips.essence.Text = `Essence\n{if essence then essence.name else "none"}`
+	mark(chips.weather, ForgePanel.weather > 0)
+	mark(chips.charm, ForgePanel.charm)
+	mark(chips.essence, essence ~= nil)
+end
+
+local function refreshDetail()
+	local id = selected
+	local item = if id then Items.byId[id] else nil
+	local count = if id then snapshot.items[id] else nil
+	if item == nil or count == nil then
+		selected = nil
+		detailName.Text = "Select an item"
+		detailName.TextColor3 = Theme.color.muted
+		detailInfo.Text = "Tap an item or a slot to see what it does."
+		detailButtons.Visible = false
+		return
+	end
+	local isGear = item.slot ~= "Material"
+	local level = snapshot.upgrades[item.id] or 0
+	detailName.TextColor3 = Theme.color.text
+	detailName.Text = if isGear then `{item.name}{if level > 0 then " +" .. level else ""}` else `{item.name} x{count}`
+	detailButtons.Visible = isGear
+	if not isGear then
+		detailInfo.Text = "Crafting material, used at the forge."
+		return
+	end
+	detailInfo.Text = `Lv {item.level} {item.slot}: {statText(item.id)}`
+	local equipped = snapshot.equipped[item.slot] == item.id
+	local tooLow = not equipped and (Players.LocalPlayer:GetAttribute("Level") or 1) < item.level
+	primary.Text = if equipped then "Unequip" elseif tooLow then `Needs Lv {item.level}` else "Equip"
+	primary.BackgroundTransparency = if tooLow then 0.6 else 0 -- the server still decides; this only says why it would refuse
+	forge.Text = upgradeText(item, level)
+end
+
+local function refreshSlots()
+	for _, slot in SLOTS do
+		local card = slotCards[slot]
+		local id = snapshot.equipped[slot]
+		local has = id ~= nil and id ~= "" and Items.byId[id] ~= nil
+		card.name.Text = if has then itemName(id) else "Empty"
+		card.name.TextColor3 = if has then Theme.color.text else Theme.color.muted
+		card.stat.Text = if has then statText(id) else ""
+		mark(card.button, has and selected == id)
+	end
+end
+
+local function refreshGrid()
+	Theme.clear(grid)
 	local order = 0
 	for _, item in Items.list do
 		local count = snapshot.items[item.id]
@@ -62,67 +142,207 @@ local function refresh()
 			continue
 		end
 		order += 1
-		local isGear = item.slot ~= "Material"
-		local row =
-			Theme.box(list, { Size = UDim2.new(1, -8, 0, Theme.size.row * 2 + Theme.size.gap), LayoutOrder = order })
-		local level = snapshot.upgrades[item.id] or 0
-		local title = if isGear
-			then `{item.name}{if level > 0 then " +" .. level else ""}  (Lv {item.level} {item.slot})`
-			else `{item.name} x{count}`
-		Theme.label(row, title, {
-			Size = UDim2.new(1, 0, 0, 18),
+		local cell = Theme.button(grid, "", { LayoutOrder = order })
+		local equipped = item.slot ~= "Material" and snapshot.equipped[item.slot] == item.id
+		Theme.stroke(cell, Theme.color.stroke, Theme.line.thin)
+		mark(cell, selected == item.id) -- the border is the selection; an equipped item has a gold name
+		local name = Theme.label(cell, item.name, {
+			Position = UDim2.fromOffset(3, 3),
+			Size = UDim2.new(1, -6, 1, -16),
+			TextColor3 = if equipped then Theme.color.gold else Theme.color.text,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		})
+		Theme.fitText(name, Theme.type.caption)
+		if count > 1 then
+			Theme.label(cell, `x{count}`, {
+				AnchorPoint = Vector2.new(1, 1),
+				Position = UDim2.new(1, -4, 1, -2),
+				Size = UDim2.fromOffset(CELL - 8, 14),
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextColor3 = Theme.color.gold,
+				TextSize = Theme.type.caption,
+				FontFace = Theme.font.bold,
+			})
+		end
+		cell.Activated:Connect(function()
+			selected = item.id
+			Inventory.refresh()
+		end)
+	end
+	emptyNote.Visible = order == 0
+end
+
+function Inventory.refresh()
+	local player = Players.LocalPlayer
+	summary.Text = `Lv {player:GetAttribute("Level") or 1}   {player:GetAttribute("Gold") or 0} gold`
+	refreshGrid()
+	refreshSlots()
+	refreshDetail()
+	refreshChips()
+end
+
+-- An item card inside a column (slot cards and chips): raised, thin border.
+local function card(parent: Instance, props: { [string]: any }): TextButton
+	local button = Theme.button(parent, "", props)
+	Theme.stroke(button, Theme.color.stroke, Theme.line.thin)
+	return button
+end
+
+-- A dark inset behind the grid and the details.
+local function well(parent: Instance, props: { [string]: any }): Frame
+	local frame = Theme.box(parent, props)
+	frame.BackgroundColor3 = Theme.color.ink
+	frame.BackgroundTransparency = 0.45
+	Theme.corner(frame)
+	Theme.stroke(frame, Theme.color.stroke, Theme.line.thin)
+	return frame
+end
+
+local function buildSlots(left: Frame)
+	for index, slot in SLOTS do
+		local button = card(left, {
+			Position = UDim2.fromOffset(0, (index - 1) * 46), -- 3 cards + the chip row fit a 188 px body on the smallest phone
+			Size = UDim2.new(1, 0, 0, 42),
+		})
+		Theme.label(button, string.upper(slot), {
+			Position = UDim2.fromOffset(6, 2),
+			Size = UDim2.new(1, -12, 0, 11),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = Theme.color.muted,
+			TextSize = Theme.type.caption - 1,
+		})
+		local name = Theme.label(button, "", {
+			Position = UDim2.fromOffset(6, 12),
+			Size = UDim2.new(1, -12, 0, 16),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			FontFace = Theme.font.bold,
 		})
-		if not isGear then
-			continue
-		end
-		Theme.label(row, statText(item.id), {
-			Size = UDim2.new(1, 0, 0, 16),
-			Position = UDim2.fromOffset(0, 18),
+		Theme.fitText(name, Theme.type.hud)
+		local stat = Theme.label(button, "", {
+			Position = UDim2.fromOffset(6, 28),
+			Size = UDim2.new(1, -12, 0, 13),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = Theme.color.muted,
-			TextSize = Theme.size.small,
 		})
-		local buttons = Theme.box(
-			row,
-			{ Size = UDim2.new(1, 0, 0, Theme.size.row), Position = UDim2.new(0, 0, 1, -Theme.size.row) }
-		)
-		Theme.list(buttons, Enum.FillDirection.Horizontal)
-		local equipped = snapshot.equipped[item.slot] == item.id
-		local equip =
-			Theme.button(buttons, if equipped then "Unequip" else "Equip", { Size = UDim2.new(0.5, -3, 1, 0) })
-		equip.Activated:Connect(function()
-			if equipped then
-				Net.fireServer("Inventory.Unequip", item.slot)
-			else
-				Net.fireServer("Inventory.Equip", item.id)
+		Theme.fitText(stat, Theme.type.caption)
+		button.Activated:Connect(function()
+			local id = snapshot.equipped[slot]
+			if id ~= "" and Items.byId[id] then
+				selected = id
+				Inventory.refresh()
 			end
 		end)
-		local target = level + 1
-		local label = if target > item.maxUpgrade
-			then "Max"
-			else `Forge +{target} ({math.floor(Forge.chance(target, 0, false, ForgePanel.weather) * 100)}%, {item.upgrade.gold * target}g{weatherCost(
-				item,
-				target
-			)})`
-		local upgrade = Theme.button(buttons, label, { Size = UDim2.new(0.5, -3, 1, 0) })
-		upgrade.Activated:Connect(function()
-			panel.Visible = false
-			Net.fireServer("Forge.Begin", item.id, ForgePanel.essence, ForgePanel.charm, ForgePanel.weather)
-		end)
+		slotCards[slot] = { button = button, name = name, stat = stat }
 	end
+end
+
+local function buildChips(left: Frame)
+	-- what the next forge attempt uses; the server checks that the player owns them
+	local row = Theme.box(left, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, TARGET),
+	})
+	local function chip(index: number): TextButton
+		local button = card(row, {
+			Position = UDim2.new((index - 1) / 3, if index == 1 then 0 else 2, 0, 0),
+			Size = UDim2.new(1 / 3, if index == 3 then -2 else -4, 1, 0),
+		})
+		Theme.fitText(button, Theme.type.caption)
+		return button
+	end
+	chips = { weather = chip(1), charm = chip(2), essence = chip(3) }
+	chips.weather.Activated:Connect(function()
+		ForgePanel.weather = (ForgePanel.weather + 1) % (Weather.FORGE_MAX + 1)
+		Inventory.refresh()
+	end)
+	chips.charm.Activated:Connect(function()
+		ForgePanel.charm = not ForgePanel.charm
+		Inventory.refresh()
+	end)
+	chips.essence.Activated:Connect(function()
+		ForgePanel.cycleEssence()
+		Inventory.refresh()
+	end)
+end
+
+local function buildRight(right: Frame)
+	local gridWell = well(right, { Size = UDim2.new(1, 0, 1, -(DETAIL_HEIGHT + 6)) })
+	Theme.pad(gridWell, 6)
+	grid = Theme.scroll(gridWell, { Size = UDim2.fromScale(1, 1) })
+	local layout = Instance.new("UIGridLayout")
+	layout.CellSize = UDim2.fromOffset(CELL, CELL)
+	layout.CellPadding = UDim2.fromOffset(6, 6)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = grid
+	emptyNote =
+		Theme.label(gridWell, "Nothing here yet. Defeat enemies and finish quests to find gear and materials.", {
+			Size = UDim2.fromScale(1, 1),
+			TextColor3 = Theme.color.muted,
+			Visible = false,
+		})
+
+	local detail = well(right, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, DETAIL_HEIGHT),
+	})
+	Theme.pad(detail, 8)
+	detailName = Theme.label(detail, "", {
+		Size = UDim2.new(1, 0, 0, 22),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		FontFace = Theme.font.bold,
+		TextSize = Theme.type.body,
+	})
+	detailInfo = Theme.label(detail, "", {
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 16),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Theme.color.muted,
+	})
+	Theme.fitText(detailInfo, Theme.type.caption)
+	detailButtons = Theme.box(detail, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, TARGET),
+	})
+	primary = Theme.button(detailButtons, "Equip", {
+		Size = UDim2.new(0.4, -3, 1, 0),
+		BackgroundColor3 = Theme.color.gold,
+		TextColor3 = Theme.color.ink,
+	})
+	forge = Theme.button(detailButtons, "", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0.6, -3, 1, 0),
+	})
+	Theme.stroke(forge, Theme.color.stroke, Theme.line.thin)
+	Theme.fitText(forge, Theme.type.caption + 1)
+	primary.Activated:Connect(function()
+		local item = if selected then Items.byId[selected] else nil
+		if item == nil then
+			return
+		end
+		if snapshot.equipped[item.slot] == item.id then
+			Net.fireServer("Inventory.Unequip", item.slot)
+		else
+			Net.fireServer("Inventory.Equip", item.id)
+		end
+	end)
+	forge.Activated:Connect(function()
+		local item = if selected then Items.byId[selected] else nil
+		if item == nil or item.slot == "Material" then
+			return
+		end
+		panel.Visible = false
+		Net.fireServer("Forge.Begin", item.id, ForgePanel.essence, ForgePanel.charm, ForgePanel.weather)
+	end)
 end
 
 local function build()
 	local gui = Theme.screen("Inventory", 20)
-	local open = Theme.button(gui, "Bag", {
-		Size = UDim2.fromOffset(64, Theme.size.row),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 96), -- below the Roblox top bar and menu buttons
-	})
 	panel = Theme.panel(gui, {
-		Size = UDim2.fromScale(0.92, 0.8),
+		Size = UDim2.fromScale(0.94, 0.92),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Visible = false,
@@ -133,57 +353,43 @@ local function build()
 	Theme.pad(panel, 10)
 
 	local close = Theme.button(panel, "X", {
-		Size = UDim2.fromOffset(Theme.size.row, Theme.size.row),
+		Size = UDim2.fromOffset(TARGET, TARGET),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
 	})
 	Theme.label(panel, "Bag", {
-		Size = UDim2.new(1, -Theme.size.row - 6, 0, Theme.size.row),
+		Size = UDim2.fromOffset(90, TARGET),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		FontFace = Theme.font.title,
-		TextSize = Theme.size.heading,
+		TextSize = Theme.type.title - 4,
 	})
 	summary = Theme.label(panel, "", {
-		Size = UDim2.new(1, 0, 0, 40),
-		Position = UDim2.fromOffset(0, Theme.size.row + 4),
-		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(90, 0),
+		Size = UDim2.new(1, -90 - TARGET - 6, 0, TARGET),
+		TextXAlignment = Enum.TextXAlignment.Right,
 		TextColor3 = Theme.color.gold,
-		TextSize = Theme.size.small,
+		FontFace = Theme.font.bold,
 	})
-	-- what the next forge attempt uses; the server checks that the player owns them
-	local options =
-		Theme.box(panel, { Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, Theme.size.row + 46) })
-	Theme.list(options, Enum.FillDirection.Horizontal)
-	local weather = Theme.button(options, `Weather: {ForgePanel.weather}`, { Size = UDim2.new(1 / 3, -4, 1, 0) })
-	weather.Activated:Connect(function()
-		ForgePanel.weather = (ForgePanel.weather + 1) % (Weather.FORGE_MAX + 1)
-		weather.Text = `Weather: {ForgePanel.weather}`
-		refresh()
-	end)
-	local charm = Theme.button(options, "Charm: off", { Size = UDim2.new(1 / 3, -4, 1, 0) })
-	charm.Activated:Connect(function()
-		ForgePanel.charm = not ForgePanel.charm
-		charm.Text = if ForgePanel.charm then "Charm: on" else "Charm: off"
-	end)
-	local essence = Theme.button(options, "Essence: none", { Size = UDim2.new(1 / 3, -4, 1, 0) })
-	essence.Activated:Connect(function()
-		ForgePanel.cycleEssence()
-		local item = if ForgePanel.essence then Items.byId[ForgePanel.essence] else nil
-		essence.Text = `Essence: {if item then item.name else "none"}`
-	end)
-	list = Theme.scroll(
-		panel,
-		{ Size = UDim2.new(1, 0, 1, -(Theme.size.row + 82)), Position = UDim2.fromOffset(0, Theme.size.row + 82) }
-	)
-	Theme.list(list, Enum.FillDirection.Vertical, 8)
+	Theme.fitText(summary, Theme.type.body)
+
+	local body =
+		Theme.box(panel, { Position = UDim2.fromOffset(0, TARGET + 6), Size = UDim2.new(1, 0, 1, -(TARGET + 6)) })
+	local left = Theme.box(body, { Size = UDim2.new(0, LEFT_WIDTH, 1, 0) })
+	buildSlots(left)
+	buildChips(left)
+	local right = Theme.box(body, {
+		Position = UDim2.fromOffset(LEFT_WIDTH + 8, 0),
+		Size = UDim2.new(1, -(LEFT_WIDTH + 8), 1, 0),
+	})
+	buildRight(right)
 
 	local function toggle()
 		panel.Visible = not panel.Visible
 		if panel.Visible then
-			refresh()
+			Inventory.refresh()
 		end
 	end
-	open.Activated:Connect(toggle)
+	Dock.add("Bag", 1, toggle)
 	close.Activated:Connect(function()
 		panel.Visible = false
 	end)
@@ -200,13 +406,13 @@ function Inventory.start()
 	Net.onClient("Inventory.Sync", function(data: Snapshot)
 		snapshot = data
 		if panel.Visible then
-			refresh()
+			Inventory.refresh()
 		end
 	end)
 	for _, name in { "Level", "Gold" } do
 		Players.LocalPlayer:GetAttributeChangedSignal(name):Connect(function()
 			if panel.Visible then
-				refresh()
+				Inventory.refresh()
 			end
 		end)
 	end

@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Dock = require(script.Parent.Inventory.Dock)
 local Net = require(ReplicatedStorage.Shared.Net)
 local QuestData = require(ReplicatedStorage.Shared.Quests.Quests)
 local Rules = require(ReplicatedStorage.Shared.Quests.Rules)
@@ -143,6 +144,10 @@ function Quests.start()
 		end
 	end)
 	render()
+
+	Dock.add("Quests", 2, function()
+		window.Visible = not window.Visible
+	end)
 
 	-- the server makes the prompt (so it can resync the list when it is used); this only opens the screen
 	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
