@@ -7,11 +7,15 @@ local function asset(id: number): string
 end
 
 return {
-	-- Flipbook sheets (4 x 4, frames left to right, top to bottom), by texture.
+	-- Flipbook sheets (frames left to right, top to bottom), by texture.
 	grid = {
-		[asset(132799703234780)] = Enum.ParticleFlipbookLayout.Grid4x4, -- fireBurst
-		[asset(88577652903703)] = Enum.ParticleFlipbookLayout.Grid4x4, -- flameLoop
-		[asset(80205897491846)] = Enum.ParticleFlipbookLayout.Grid4x4, -- smokeToon
+		[asset(115918463288486)] = Enum.ParticleFlipbookLayout.Grid8x8, -- fireBurst
+		[asset(120009833177187)] = Enum.ParticleFlipbookLayout.Grid8x8, -- flameLoop
+		[asset(71717179825273)] = Enum.ParticleFlipbookLayout.Grid8x8, -- smokeToon
+		[asset(80501941361829)] = Enum.ParticleFlipbookLayout.Grid8x8, -- shockwave
+		[asset(114320280729231)] = Enum.ParticleFlipbookLayout.Grid8x8, -- slashArc
+		[asset(120144878966980)] = Enum.ParticleFlipbookLayout.Grid8x8, -- sparkBurst
+		[asset(107842774920999)] = Enum.ParticleFlipbookLayout.Grid4x4, -- ember
 	} :: { [string]: Enum.ParticleFlipbookLayout },
 
 	-- Built into Roblox Studio (rbxasset://, no upload).
@@ -50,9 +54,17 @@ return {
 
 	-- Toon VFX set made for this game by tools/vfx/maketex.py (art/vfx/textures), uploaded 2026-12-08 as Decals;
 	-- these are their image ids. Flipbook sheets are listed in `grid` below.
-	fireBurst = asset(132799703234780), -- fire_burst_4x4.png: toon explosion, 16 frames
-	flameLoop = asset(88577652903703), -- flame_loop_4x4.png: licking flame tongue, 16-frame loop
-	smokeToon = asset(80205897491846), -- smoke_toon_4x4.png: cel smoke puff that dissolves, 16 frames
+	-- Cel flipbooks rendered in Blender by art/vfx/flipbooks.py (art/vfx/textures/flip, see its README), uploaded
+	-- to the Aevrathos group on 2026-12-09 as Images. 8 x 8 sheets of 64 frames unless noted.
+	fireBurst = asset(115918463288486), -- fire_burst.png: white-hot core blooms into cel bands, breaks up
+	flameLoop = asset(120009833177187), -- flame_loop.png: rising flame tongue, seamless loop
+	smokeToon = asset(71717179825273), -- smoke_toon.png: puffy cel smoke eaten into wisps
+	shockwave = asset(80501941361829), -- shockwave.png: flat ring that grows, thins and breaks into arcs
+	slashArc = asset(114320280729231), -- slash_arc.png: crescent smear that tears into shards
+	sparkBurst = asset(120144878966980), -- spark_burst.png: core flash, then needle sparks
+	ember = asset(107842774920999), -- ember.png: 4 x 4 flickering ember, loop
+	-- 8 x 4 sheet of tall 256 x 512 frames: not a ParticleEmitter grid, so not in `grid` (code-driven use only).
+	fireColumn = asset(100112884596146), -- fire_column_loop.png: tall pillar flame, loop
 	impactStar = asset(121094234995450), -- impact_star.png: sharp anime impact spikes
 	shockRing = asset(116604875426361), -- shock_ring.png: thin broken ring
 	speedLines = asset(94405179917666), -- speed_lines.png: radial speed lines
