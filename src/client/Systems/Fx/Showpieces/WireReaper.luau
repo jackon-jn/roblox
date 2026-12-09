@@ -200,10 +200,24 @@ local function cable(caster: Model, target: Model, seconds: number)
 		beam.Transparency = NumberSequence.new(strand.alpha)
 		beam.LightEmission = strand.light
 		beam.FaceCamera = true
-		beam.Segments = 2
+		beam.Segments = 16
+		beam.CurveSize0, beam.CurveSize1 = 5, -4 -- thrown slack...
 		beam.Parent = hand
 		table.insert(beams, beam)
 	end
+	-- ...and whipped taut in a few frames as the hook bites
+	local started = os.clock()
+	local whip: RBXScriptConnection
+	whip = RunService.RenderStepped:Connect(function()
+		local t = math.clamp((os.clock() - started) / 0.1, 0, 1)
+		local slack = (1 - t) ^ 2
+		for _, beam in beams do
+			beam.CurveSize0, beam.CurveSize1 = 5 * slack, -4 * slack
+		end
+		if t >= 1 then
+			whip:Disconnect()
+		end
+	end)
 	Sfx.play("whoosh_light", (hand :: BasePart).Position, { pitch = 1.6 })
 	task.delay(0.06, function()
 		Sfx.play("hit_light", (body :: BasePart).Position, { pitch = 1.4 })
@@ -313,6 +327,19 @@ Choreo.register("WireReaper", function(context)
 				spin = -900,
 				material = Enum.Material.ForceField,
 			})
+			-- the black twin: a soot crescent a beat behind and a little larger, so the cut has a dark edge
+			task.delay(1 / 30, function()
+				Shapes.play("crescent", {
+					cframe = CFrame.new(at) * CFrame.Angles(0, math.rad(index * 120 - 14), math.rad(-12 + index * 12)),
+					from = Vector3.new(7.6, 0.5, 3.2),
+					to = Vector3.new(12, 0.6, 4.6),
+					color = Color3.fromRGB(18, 16, 20),
+					life = 0.16,
+					alpha = { 0.1, 0.3, 1 },
+					spin = -900,
+					material = Enum.Material.SmoothPlastic,
+				})
+			end)
 			Shapes.play("crescent", {
 				cframe = CFrame.new(at) * CFrame.Angles(0, math.rad(index * 120), math.rad(-12 + index * 12)),
 				from = Vector3.new(5.5, 0.25, 1.4),
