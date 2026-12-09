@@ -1,8 +1,9 @@
 --!strict
--- Sound settings: a small button that opens a panel with three sliders (master, music, effects).
+-- Sound settings: a dock button (Inventory/Dock) that opens a panel with three sliders (master, music, effects).
 
 local UserInputService = game:GetService("UserInputService")
 
+local Dock = require(script.Parent.Parent.Inventory.Dock)
 local Settings = require(script.Parent.Settings)
 local Theme = require(script.Parent.Parent.Parent.Theme)
 
@@ -70,14 +71,9 @@ end
 
 function Panel.build()
 	local gui = Theme.screen("Audio", 6)
-	local toggle = Theme.button(gui, "Sound", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 12),
-		Size = UDim2.fromOffset(72, Theme.size.row),
-	})
 	local panel = Theme.panel(gui, {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 12 + Theme.size.row + Theme.size.gap),
+		Position = UDim2.new(1, -8, 0, Dock.BOTTOM + Theme.size.gap), -- hangs under the dock
 		Size = UDim2.fromOffset(240, #ROWS * Theme.size.row + 16),
 		Visible = false,
 	})
@@ -85,7 +81,7 @@ function Panel.build()
 	for i, row in ROWS do
 		slider(panel, row[1], row[2], (i - 1) * Theme.size.row)
 	end
-	toggle.Activated:Connect(function()
+	Dock.add("Sound", 3, function()
 		panel.Visible = not panel.Visible
 	end)
 end
