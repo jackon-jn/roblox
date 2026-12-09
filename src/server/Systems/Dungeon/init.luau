@@ -34,7 +34,7 @@ local Dungeon = {}
 local ENTRANCE_TAG = "DungeonEntrance"
 local ENTER_RANGE = 12 -- studs from an entrance part
 local ROOM_SIZE = 110 -- studs, square
-local SLOT_SPACING = 400 -- studs between two players' rooms
+local SLOT_SPACING = 600 -- studs between two players' rooms: more than twice the longest reach (Bolt range 300), so no hit crosses rooms
 local ROOM_HEIGHT = 3000 -- far above the map, so no player walks into a room by accident
 local SPAWN_BACK = 40 -- the player starts this far behind the room centre
 

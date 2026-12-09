@@ -225,7 +225,7 @@ Dungeon floors are built by code in a region far from the map (greybox for now),
 - **Amounts:** every amount comes from a data table on the server. The client sends only ids and intent.
 - **Gold:** gold changes only through `Progression`; it never goes negative and is capped at 1e9.
 - **Kill rewards:** nothing for killing players or for enemies the player did not damage.
-- **Dungeon:** one run per player. Banking happens only between floors. Death or leaving the game mid-run loses the bag.
+- **Dungeon:** Solo only: one player per run; other players cannot enter, damage run enemies or add to its bag. Rooms are 600 studs apart (the longest ability reach is the Bolt range of 300), so no hit crosses rooms. One run per player. Banking happens only between floors. Death or leaving the game mid-run loses the bag.
 - **Quests:** one reward per completion. The repeat cooldown is saved, so rejoining does not reset it.
 - **Upgrades:** check every cost first, then take it all; no partial take on failure.
 
