@@ -99,9 +99,9 @@ function M.run()
 	disc(folder, "Paving", R, TOP, 3, "cobble", Color3.fromRGB(150, 138, 120), true)
 	-- inner floors sit 0.45 higher than first built so the dais and the inner kerb stand clear of them
 	disc(folder, "InnerFloor", 44, TOP + 0.6, 3, "stone", Color3.fromRGB(186, 174, 150), true)
-	disc(folder, "FightRingBand", M.GATE_R + 0.7, TOP + 0.75, 3, "slate", Color3.fromRGB(70, 66, 64), true)
+	disc(folder, "FightRingBand", M.GATE_R + 0.7, TOP + 0.75, 3, "stone", Color3.fromRGB(128, 118, 104), true)
 	disc(folder, "FightRingInner", M.GATE_R - 0.7, TOP + 0.9, 3, "stone", Color3.fromRGB(176, 164, 140), true)
-	disc(folder, "GateDais", 27, TOP + 1.35, 3, "slate", Color3.fromRGB(110, 104, 96), true)
+	disc(folder, "GateDais", 27, TOP + 1.35, 3, "stone", Color3.fromRGB(150, 140, 124), true)
 	-- inner kerb: 56 thin limestone blocks round the inner floor edge, 1.0 high, 1.5 wide
 	local innerKerb = Instance.new("Folder")
 	innerKerb.Name, innerKerb.Parent = "InnerKerb", folder
