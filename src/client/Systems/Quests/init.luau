@@ -50,7 +50,7 @@ local function row(parent: Instance, order: number, title: string, detail: strin
 	local press = Theme.button(card, button, {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(84, Theme.size.row),
+		Size = UDim2.fromOffset(84, 44), -- a full thumb target
 	})
 	press.Activated:Connect(onPress)
 	return press
@@ -69,7 +69,7 @@ function Quests.start()
 	limit.Parent = window
 	Theme.pad(window, 10)
 	Theme.label(window, "Quest Board", {
-		Size = UDim2.new(1, -44, 0, 30),
+		Size = UDim2.new(1, -52, 0, 44),
 		FontFace = Theme.font.title,
 		TextSize = Theme.size.heading + 4,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -77,9 +77,9 @@ function Quests.start()
 	local close = Theme.button(window, "X", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(36, 30),
+		Size = UDim2.fromOffset(44, 44),
 	})
-	local list = Theme.scroll(window, { Position = UDim2.fromOffset(0, 38), Size = UDim2.new(1, 0, 1, -38) })
+	local list = Theme.scroll(window, { Position = UDim2.fromOffset(0, 52), Size = UDim2.new(1, 0, 1, -52) })
 	Theme.list(list, Enum.FillDirection.Vertical)
 
 	local latest: Sync? = nil
