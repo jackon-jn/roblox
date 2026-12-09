@@ -142,6 +142,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 - `Inventory.add(player, itemId: string, count: number): boolean` (false for an unknown id or a full stack), `Inventory.remove(player, itemId, count): boolean` (false if short; takes nothing then), `Inventory.count(player, itemId): number`.
 - `Inventory.rollLoot(kind: string, luck: number?): { [string]: number }`: a pure roll on the loot table, with no side effects.
 - `Inventory.bonuses(player)`: the equipped gear's stats, upgrades included.
+- `Inventory.onEquipChanged(callback: (player) -> ())`: fires after an equip, an unequip, an upgrade of an equipped item, losing an equipped item, and once when the player's data loads. `Stats` subscribes to rebuild combat stats; `Inventory` never requires `Stats`.
 - `Stats.bonuses(player): { [string]: number }`: level growth plus `Inventory.bonuses`. Keys are `Combat/Core` `Stats` keys; values are fractions added to the affinity's own.
 - `Stats.onChanged(callback: (player) -> ())`: fires on a level-up or an equip change.
 - `Progression.onLevelChanged(callback: (player) -> ())`: a change callback that `Stats` subscribes to in its `start()`. Dependencies run one way: `Stats` requires `Progression`; `Progression` never requires `Stats` (a require cycle breaks `Loader`).
@@ -168,6 +169,7 @@ A caller whose callee has not merged yet uses a stub with the same signature.
 
 | Remote | Args | Server checks | Rate/s |
 |---|---|---|---|
+| `Inventory.Request` | (none) | data loaded (ignored before); the client sends it once on start to get an `Inventory.Sync` | 1 |
 | `Inventory.Equip` | `itemId: string` | known gear id; owned (count at least 1); level at least the item's level; alive; not in combat | 3 |
 | `Inventory.Unequip` | `slot: string` | `"Weapon"`, `"Armor"` or `"Relic"`; alive; not in combat | 3 |
 | `Inventory.Upgrade` | `itemId: string` | owned gear; below its max upgrade; within 12 studs of a `Forge`. Checks the gold and the materials first, then takes both; never part of the cost | 2 |
