@@ -22,6 +22,7 @@ type Run = {
 	slot: number,
 	floor: number,
 	cleared: boolean,
+	spawning: boolean, -- true while the floor's enemies are still being created: no clear before the last one exists
 	bag: Bag,
 	pending: { [Model]: boolean }, -- enemies of the current floor still alive
 	room: Folder?,
@@ -106,6 +107,13 @@ local function buildRoom(run: Run)
 			Color3.fromRGB(48, 42, 38)
 		)
 	end
+	wall(
+		room,
+		"Roof",
+		Vector3.new(ROOM_SIZE, 2, ROOM_SIZE),
+		middle + Vector3.new(0, wallHeight + 1, 0),
+		Color3.fromRGB(48, 42, 38)
+	)
 	room.Parent = workspace
 	run.room = room
 end
@@ -150,11 +158,20 @@ local function finish(run: Run, outcome: "bank" | "died" | "left")
 	end
 end
 
+local function markCleared(run: Run)
+	run.cleared = true
+	local saved = Deps.saved(run.owner)
+	if saved and run.floor > saved.BestFloor then
+		saved.BestFloor = run.floor
+	end
+end
+
 local function spawnFloor(run: Run)
 	local plan = Plan.forFloor(run.floor)
 	local floor = run.floor
 	local middle = centre(run)
 	run.cleared = false
+	run.spawning = true
 	run.pending = {}
 	buildRoom(run)
 	teleport(run.owner, CFrame.new(middle + Vector3.new(-SPAWN_BACK, 4, 0), middle + Vector3.new(0, 4, 0)))
@@ -183,8 +200,12 @@ local function spawnFloor(run: Run)
 			end
 		end
 	end
+	run.spawning = false
 	if spawned == 0 then
 		finish(run, "bank") -- nothing could spawn: pay out what the player has instead of trapping them
+	elseif next(run.pending) == nil then
+		markCleared(run) -- every enemy died while the loop was still running
+		send(run)
 	end
 end
 
@@ -222,6 +243,7 @@ local function enter(player: Player)
 		slot = freeSlot(),
 		floor = 1,
 		cleared = false,
+		spawning = false,
 		bag = { gold = 0, items = {} },
 		pending = {},
 		room = nil,
@@ -254,12 +276,8 @@ local function onKilled(kind: string, model: Model, credit: { [Player]: number }
 			run.bag.items[itemId] = (run.bag.items[itemId] or 0) + count
 		end
 	end
-	if next(run.pending) == nil then
-		run.cleared = true
-		local saved = Deps.saved(run.owner)
-		if saved and run.floor > saved.BestFloor then
-			saved.BestFloor = run.floor
-		end
+	if not run.spawning and next(run.pending) == nil then
+		markCleared(run)
 	end
 	send(run)
 end
