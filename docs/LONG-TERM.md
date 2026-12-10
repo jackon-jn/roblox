@@ -53,6 +53,30 @@ Ranked by value for build cost. Each line names where it is built.
 | 7 | **Build variety** | 64 affinities and combo reactions already give build choice. Later, gear affixes that change how a combo triggers, not only numbers. | later; touches combat design |
 | 8 | **Social goals** | A clan weekly bar that any XP fills; everyone who added to it gets the reward. | `Clans` phase 1 |
 
+## Freedom: three pillars (direction set by the owner, 2026-12-10)
+
+Most action RPGs end at "hunt, level up, upgrade the weapon". This game should feel different each session and leave the player free to choose how to spend an evening. Research notes are kept outside the repo (`C:\dev\references\freedom-research-2026-12-10.md`). We take principles only, never another game's shapes, names or art.
+
+1. **Read the fight and shape the hunt.**
+   - Enemies telegraph strong attacks. A dodge or parry in time staggers the enemy and opens a crit window.
+   - Parts can be broken: a weak-point crystal lowers armour, and broken parts drop their own materials.
+   - Forge recipes ask for specific parts, so the player chooses which monster to hunt and where to hit it.
+   - Terrain kills: knock an enemy off a cliff or into a hazard.
+   - A kill streak builds into Fever. Kills feel heavy: hitstop, shatter or ragdoll, and XP and gold that fountain out and fly to the player.
+2. **A world that changes the rules, not only the numbers.**
+   - Weekly mutators on contracts and dungeons. An element and weather table: storm plus wet makes lightning stronger, rain weakens fire.
+   - The world director gets storyteller presets (calm, classic, chaos) with a tension curve.
+   - Quests start in the world: picking up an object or entering a zone starts the objective. One zone gives several objectives at once.
+   - Monster factions fight each other, and ambushes come from the sky or from underground.
+3. **Many ways to spend an evening.**
+   - Fighting, gathering, building a base, running a stall, filling the Bestiary, climbing Ascension, and clan goals all lead somewhere. Each one is a path to progress, not a side chore.
+
+**Signature:** a world director with tunable storyteller presets, joined to an element and weather chemistry table, so the same field plays differently from one session to the next.
+
+**Hard limits:**
+- Faction behaviour stays at faction level. No individual enemy remembers the player or changes because of a past encounter: a per-enemy "nemesis"-style system is covered by an active patent (US 10,926,179, to about 2036).
+- The chore rules below still apply.
+
 ## Rules that keep it from turning into a chore
 
 - No required dailies. Rotations are weekly, rewards are capped, and skipping a week costs little.
@@ -64,17 +88,27 @@ Ranked by value for build cost. Each line names where it is built.
 
 ## Build order
 
-1. **Now:**
-   - Story chapter 1 with a placeholder plot (new issue).
-   - Bestiary (new issue).
-   - HUD readability pass (new issue).
-   - Clans phase 1 once this file and its contract merge.
-   - The world look pass continues in #64.
-2. **After the in-flight PRs (#62, #69, #70, the dungeon PR) merge:**
-   - modifiers on hunt contracts (Quests follow-up)
-   - pity counter (Inventory follow-up)
-   - dungeon variety (#67), world director with weekly featured (#65), roster and variants (#68)
-   - dungeon and world bridges: sigils, the floor hook, deep materials (new issue), then Breach and Rifts with the world director (#65)
-3. **When Mortalis has a boss dungeon:** Ascension tiers for Mortalis.
-4. **Then:** clan phase 2: weekly clan boss raid, PvE territory race, seasonal ladder.
-5. **Later decisions:** clan PvP skirmishes, clan monetization (cosmetic), gear affixes.
+Re-ordered by the owner 2026-12-10: early hunting comes first.
+
+1. **Hunting feel:**
+   - enemy telegraphs and the punish window
+   - kill streak, Fever and kill feel (contract in MVP-SPEC "Hunting feel")
+2. **Hunting depth:**
+   - enemy roster with roles and Tempered variants (#68)
+   - part breaks with part materials for the forge
+   - quests that start in the world, and zones with several objectives
+3. **Variety:**
+   - Bestiary and weekly featured (#73)
+   - weekly mutators
+   - the element and weather table
+   - storyteller presets on the world director (#65, #110)
+   - faction clashes and ambushes
+4. **Co-op (#66).** Then boss dungeon and Ascension (#76).
+5. **Clans:**
+   - phase 1 (#74)
+   - phase 2 (#77): weekly clan boss raid and seasonal ladder; the territory race was rejected and its replacement is being chosen
+   - growth gives utility perks only
+6. **Later decisions:**
+   - clan PvP skirmishes
+   - clan monetization (cosmetic)
+   - gear affixes
