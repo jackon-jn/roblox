@@ -108,6 +108,41 @@ local function nearForge(): boolean
 	return false
 end
 
+-- First thing the player lacks for the next Forge attempt, or nil. Mirrors the server's begin() checks; the server decides.
+local function missingForCost(item: Items.Item): string?
+	local target = (snapshot.upgrades[item.id] or 0) + 1
+	local gold = item.upgrade.gold * target
+	if (Players.LocalPlayer:GetAttribute("Gold") or 0) < gold then
+		return `Need {gold} gold`
+	end
+	local ids = {}
+	for id in item.upgrade.materials do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	for _, id in ids do
+		local need = item.upgrade.materials[id] * target
+		if (snapshot.items[id] or 0) < need then
+			return `Need {need} {itemName(id)}`
+		end
+	end
+	local weather = (item.upgrade.anyWeather or 0) * math.max(0, target - 3) + ForgePanel.weather
+	local owned = 0
+	for _, id in Weather.materials() do
+		owned += snapshot.items[id] or 0
+	end
+	if owned < weather then
+		return `Need {weather} weather materials`
+	end
+	if ForgePanel.charm and (snapshot.items[Forge.CHARM] or 0) < 1 then
+		return `Need {itemName(Forge.CHARM)}`
+	end
+	if ForgePanel.essence and (snapshot.items[ForgePanel.essence] or 0) < 1 then
+		return `Need {itemName(ForgePanel.essence)}`
+	end
+	return nil
+end
+
 -- A raised button with a border that turns gold when `on`.
 local function mark(button: TextButton, on: boolean)
 	local stroke = button:FindFirstChildOfClass("UIStroke")
@@ -392,6 +427,11 @@ local function buildRight(right: Frame)
 		end
 		if not nearForge() then
 			detailInfo.Text = "Stand at a forge to forge"
+			return
+		end
+		local missing = missingForCost(item)
+		if missing then
+			detailInfo.Text = missing
 			return
 		end
 		panel.Visible = false
