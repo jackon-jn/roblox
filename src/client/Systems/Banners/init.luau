@@ -18,6 +18,8 @@ type Slot = { priority: number, wrapper: Frame, panel: Frame }
 
 local column: Frame?
 local slots: { Slot } = {}
+local holds: { [string]: boolean? } = {}
+local holding = false
 
 local function getColumn(): Frame
 	if column then
@@ -44,7 +46,7 @@ end
 local function arrange()
 	local wanted = {}
 	for _, slot in slots do
-		if slot.panel.Visible then
+		if slot.panel.Visible and not (holding and slot.priority ~= Banners.PRIORITY.Objective) then
 			table.insert(wanted, slot)
 		else
 			slot.wrapper.Visible = false
@@ -77,6 +79,18 @@ function Banners.slot(name: string, priority: number): Frame
 	table.insert(slots, { priority = priority, wrapper = wrapper, panel = panel })
 	panel:GetPropertyChangedSignal("Visible"):Connect(arrange)
 	return panel
+end
+
+--[[
+	While any key is held, only the Objective banner shows (a centred panel needs the room). The others queue and come
+	back when every hold is released, if their owner still shows them.
+	@param key string -- one per owner, e.g. "forge"
+	@param on boolean -- true to hold, false to release
+]]
+function Banners.hold(key: string, on: boolean)
+	holds[key] = if on then true else nil
+	holding = next(holds) ~= nil
+	arrange()
 end
 
 return Banners
