@@ -8,8 +8,8 @@ Owner: jackon-jn. Decided with the owner on 2026-12-10. This file is the design;
 2. **Per-world endgame (Ascension).** Beating a world's boss dungeon unlocks that world's Ascension tier 1. Each tier re-runs the same world's instanced content with stronger enemies, more modifiers and better materials. Each world's materials stay unique, so old worlds stay useful after new ones ship. A new world never requires the previous world's Ascension.
 3. **Clan endgame (PvE competition).** Clans compete without fighting each other:
    - a weekly clan boss raid scored by damage
-   - a PvE territory race (clans earn standing in named regions by clearing content there)
-   - a seasonal clan ladder that both feed
+   - a weekly Depth League (one shared infinite-dungeon seed; score = the best 5 members' depth) and weekly Commissions (gathered and crafted material orders)
+   - a seasonal clan ladder that all of them feed
 
    Every playstyle adds to the clan. Clan-vs-clan PvP (small, rating-matched teams on reserved servers) is a later decision. There are no scheduled sieges.
 
@@ -106,7 +106,7 @@ Re-ordered by the owner 2026-12-10: early hunting comes first.
 4. **Co-op (#66).** Then boss dungeon and Ascension (#76).
 5. **Clans:**
    - phase 1 (#74)
-   - phase 2 (#77): weekly clan boss raid and seasonal ladder; the territory race was rejected and its replacement is being chosen
+   - phase 2 (#77): weekly clan boss raid and seasonal ladder; clan competition (the owner chose this 2026-12-10, in place of the rejected territory race): a weekly **Depth League**, where every clan runs the same infinite-dungeon seed and scores by its best 5 members' depth, plus weekly **Commissions**, orders for gathered and crafted materials. Both feed one weekly clan score, capped per member
    - growth gives utility perks only
 6. **Later decisions:**
    - clan PvP skirmishes
