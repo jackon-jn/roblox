@@ -546,8 +546,11 @@ function FrameRunner.basic(player: Player, root: BasePart, aim: Vector3, step: n
 		step = step,
 		finisher = finisher,
 	})
-	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -3.5)
-	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(6, 7, 7), overlap)
+	-- HuntReach: a server-set bonus (Hunt streak tier 30) on the character, at most +25% reach
+	local huntReach = character:GetAttribute("HuntReach")
+	local reachScale = 1 + (if type(huntReach) == "number" then math.clamp(huntReach, 0, 0.25) else 0)
+	local center = CFrame.lookAt(root.Position, root.Position + look) * CFrame.new(0, 0, -3.5 * reachScale)
+	local parts = workspace:GetPartBoundsInBox(center, Vector3.new(6, 7, 7 * reachScale), overlap)
 	for _, enemy in enemiesInParts(parts, player) do
 		Entities.assist(player, enemy)
 		Core.damage(

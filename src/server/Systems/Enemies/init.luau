@@ -11,6 +11,9 @@ local Combat = require(script.Parent.Combat)
 local Core = Combat.Core
 
 type Kind = "Dummy" | "Boss" | "Bandit" | "Scrapper"
+-- An attack in its windup: the strike lands at `endsAt` (os.clock) in the box fixed at the start (`origin`, `direction`).
+type Windup =
+	{ target: Model, origin: Vector3, direction: Vector3, endsAt: number, marker: Part, highlight: Highlight? }
 type Enemy = {
 	model: Model,
 	kind: Kind,
@@ -19,6 +22,7 @@ type Enemy = {
 	lastHurt: number,
 	lastHealth: number,
 	level: number,
+	windup: Windup?,
 }
 export type SpawnOptions = { respawn: boolean?, level: number?, attributes: { [string]: any }? }
 export type KilledCallback = (kind: string, model: Model, credit: { [Player]: number }) -> ()
@@ -38,6 +42,11 @@ local MAX_ENEMIES = 40
 local MAX_LEVEL = 100
 local CREDIT_SHARE = 0.1 -- least share of the damage that earns a kill's credit
 local LEVEL_SCALE = 0.2 -- health and damage added per level above 1
+local WINDUP = 0.6 -- seconds from the red marker to the strike
+local HEAVY_WINDUP = 1.0
+local EXPOSE_SECONDS = 2 -- how long a parried or dodged enemy stays Exposed (a SETTINGS row may set less)
+local STRIKE_WIDTH = 7 -- width of the strike box and its marker, studs
+local STRIKE_BACK = 1 -- the box starts this far behind the enemy
 
 local SETTINGS: {
 	[Kind]: {
@@ -49,6 +58,8 @@ local SETTINGS: {
 		pants: Color3,
 		damage: number?,
 		attackTime: number?,
+		heavy: boolean?, -- longer windup and a red Highlight on the enemy
+		exposeSeconds: number?, -- Exposed time after a parry or dodge, at most EXPOSE_SECONDS
 	},
 } =
 	{
@@ -71,6 +82,7 @@ local SETTINGS: {
 		Bandit = {
 			health = 300,
 			speed = 14,
+			heavy = true,
 			name = "Bandit",
 			skin = Color3.fromRGB(215, 170, 130),
 			shirt = Color3.fromRGB(110, 40, 35),
@@ -158,6 +170,20 @@ local function creditFor(model: Model): { [Player]: number }
 	return credit
 end
 
+-- Ends the enemy's windup (struck, cancelled, dead or destroyed): the marker and Highlight go, the attribute clears.
+local function endWindup(enemy: Enemy)
+	local windup = enemy.windup
+	if windup == nil then
+		return
+	end
+	enemy.windup = nil
+	windup.marker:Destroy()
+	if windup.highlight then
+		windup.highlight:Destroy()
+	end
+	enemy.model:SetAttribute("Windup", nil)
+end
+
 local function spawnEnemy(kind: Kind, at: CFrame, opts: SpawnOptions?): Model?
 	if #enemies >= MAX_ENEMIES then
 		return nil
@@ -185,12 +211,14 @@ local function spawnEnemy(kind: Kind, at: CFrame, opts: SpawnOptions?): Model?
 	table.insert(enemies, enemy)
 	-- Destroying a model without killing it (quest abandoned, dungeon run over) must free its slot too.
 	model.Destroying:Once(function()
+		endWindup(enemy)
 		local index = table.find(enemies, enemy)
 		if index then
 			table.remove(enemies, index)
 		end
 	end)
 	humanoid.Died:Once(function()
+		endWindup(enemy)
 		local credit = creditFor(model)
 		for _, callback in killedCallbacks do
 			task.spawn(callback, kind, model, credit)
@@ -231,9 +259,107 @@ local function nearestTarget(enemy: Enemy, position: Vector3): (Model?, Vector3?
 	return best, if bestRoot then bestRoot.Position else nil
 end
 
-local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now: number)
+-- The windup ended: re-check the strike box (stepping out of it means no damage), then hit. A parry or dodge leaves
+-- the enemy Exposed.
+local function strike(enemy: Enemy, windup: Windup)
+	if enemy.windup ~= windup then
+		return -- cancelled meanwhile
+	end
+	endWindup(enemy)
+	local target = windup.target
+	local targetRoot = Core.root(target)
+	if targetRoot == nil or not Core.alive(target) or not Core.alive(enemy.model) then
+		return
+	end
 	if not Combat.canAct(enemy.model) or Combat.isDisrupted(enemy.model) then
+		return
+	end
+	Core.fx({
+		kind = "Slash",
+		origin = windup.origin,
+		direction = windup.direction,
+		range = BANDIT_REACH,
+		color = Color3.fromRGB(255, 80, 80),
+	})
+	local offset = (targetRoot.Position - windup.origin) * Vector3.new(1, 0, 1)
+	local along = offset:Dot(windup.direction)
+	local side = math.abs(offset:Dot(windup.direction:Cross(Vector3.yAxis)))
+	if along < -STRIKE_BACK or along > BANDIT_REACH or side > STRIKE_WIDTH / 2 then
+		return
+	end
+	if Combat.Status.has(enemy.model, "Disoriented") and math.random() < 0.1 then
+		return
+	end
+	local settings = SETTINGS[enemy.kind]
+	local _, avoided =
+		Combat.enemyHit(enemy.model, target, (settings.damage or BANDIT_DAMAGE) * (1 + LEVEL_SCALE * (enemy.level - 1)))
+	if avoided then
+		Combat.expose(enemy.model, math.min(EXPOSE_SECONDS, settings.exposeSeconds or EXPOSE_SECONDS))
+	end
+end
+
+-- Starts an attack: a red marker on the ground where it will land (and a red Highlight on a heavy one), the `Windup`
+-- attribute (server time the strike lands), then `strike`.
+local function beginWindup(enemy: Enemy, humanoid: Humanoid, root: BasePart, target: Model, targetPosition: Vector3)
+	local flat = (targetPosition - root.Position) * Vector3.new(1, 0, 1)
+	local direction = if flat.Magnitude > 0.01 then flat.Unit else root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if direction.Magnitude < 0.01 then
+		return
+	end
+	direction = direction.Unit
+	local heavy = SETTINGS[enemy.kind].heavy == true
+	local seconds = if heavy then HEAVY_WINDUP else WINDUP
+	local length = BANDIT_REACH + STRIKE_BACK
+	local feet = root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight - 0.1, 0)
+	local marker = Instance.new("Part")
+	marker.Name = "StrikeMarker"
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.CanQuery = false
+	marker.CanTouch = false
+	marker.CastShadow = false
+	marker.Material = Enum.Material.Neon
+	marker.Color = Color3.fromRGB(255, 40, 40)
+	marker.Transparency = 0.55
+	marker.Size = Vector3.new(STRIKE_WIDTH, 0.2, length)
+	local center = feet + direction * ((BANDIT_REACH - STRIKE_BACK) / 2)
+	marker.CFrame = CFrame.lookAt(center, center + direction)
+	marker.Parent = enemy.model
+	local highlight: Highlight? = nil
+	if heavy then
+		highlight = Instance.new("Highlight")
+		local glow = highlight :: Highlight
+		glow.FillColor = Color3.fromRGB(255, 40, 40)
+		glow.FillTransparency = 0.6
+		glow.OutlineColor = Color3.fromRGB(255, 40, 40)
+		glow.Adornee = enemy.model
+		glow.Parent = enemy.model
+	end
+	local windup: Windup = {
+		target = target,
+		origin = root.Position,
+		direction = direction,
+		endsAt = os.clock() + seconds,
+		marker = marker,
+		highlight = highlight,
+	}
+	enemy.windup = windup
+	enemy.model:SetAttribute("Windup", workspace:GetServerTimeNow() + seconds)
+	task.delay(seconds, strike, enemy, windup)
+end
+
+local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now: number)
+	local windup = enemy.windup
+	if windup and not Core.alive(windup.target) then
+		endWindup(enemy) -- the target died or left: the attack is cancelled
+	end
+	if not Combat.canAct(enemy.model) or Combat.isDisrupted(enemy.model) then
+		endWindup(enemy) -- staggered, frozen or Exposed mid-windup: the attack is cancelled
 		humanoid:MoveTo(root.Position)
+		return
+	end
+	if enemy.windup then
+		humanoid:MoveTo(root.Position) -- hold still while winding up
 		return
 	end
 	local target, targetPosition = nearestTarget(enemy, root.Position)
@@ -249,21 +375,7 @@ local function banditThink(enemy: Enemy, humanoid: Humanoid, root: BasePart, now
 	end
 	if target and distance <= BANDIT_REACH and now >= enemy.nextAttack then
 		enemy.nextAttack = now + (SETTINGS[enemy.kind].attackTime or BANDIT_ATTACK_TIME)
-		Core.fx({
-			kind = "Slash",
-			origin = root.Position,
-			direction = (targetPosition - root.Position).Unit,
-			range = BANDIT_REACH,
-			color = Color3.fromRGB(255, 80, 80),
-		})
-		local miss = if Combat.Status.has(enemy.model, "Disoriented") then 0.1 else 0
-		if math.random() >= miss then
-			Combat.enemyHit(
-				enemy.model,
-				target,
-				(SETTINGS[enemy.kind].damage or BANDIT_DAMAGE) * (1 + LEVEL_SCALE * (enemy.level - 1))
-			)
-		end
+		beginWindup(enemy, humanoid, root, target, targetPosition)
 	end
 end
 

@@ -119,6 +119,7 @@ local function onIncoming(target: Model, hit: Core.Hit, amount: number, attacker
 		local parry = parries[target]
 		if parry and now < parry.expires then
 			parries[target] = nil
+			hit.avoided = "Parry"
 			popup(target, "Parried")
 			task.defer(riposte, parry, target, attacker)
 			return 0
