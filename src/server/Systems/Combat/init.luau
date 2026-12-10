@@ -750,11 +750,24 @@ end
 --[[
 	An enemy's melee hit on a player or summon. Runs guard reactions, then the normal damage path.
 ]]
-function Combat.enemyHit(enemy: Model, target: Model, amount: number): number
+-- Returns the damage dealt and, when the target negated the hit, how: "Parry" or "Dodge" (else nil).
+function Combat.enemyHit(enemy: Model, target: Model, amount: number): (number, string?)
 	if Players:GetPlayerFromCharacter(target) then
 		FrameRunner.onGuardedHit(target, enemy)
 	end
-	return Core.damage(target, { sourceModel = enemy, kind = "Enemy", flat = amount })
+	local hit: Core.Hit = { sourceModel = enemy, kind = "Enemy", flat = amount }
+	local dealt = Core.damage(target, hit)
+	return dealt, hit.avoided
+end
+
+-- Leaves an enemy Exposed for `seconds` (reset, never extended past it): it cannot act and takes 2x damage.
+function Combat.expose(enemy: Model, seconds: number)
+	Core.state(enemy).exposedUntil = os.clock() + seconds
+	enemy:SetAttribute("Exposed", workspace:GetServerTimeNow() + seconds)
+	local root = Core.root(enemy)
+	if root then
+		Core.popup(root.Position + Vector3.new(0, 3, 0), "Exposed", Color3.fromRGB(255, 200, 80))
+	end
 end
 
 --[[

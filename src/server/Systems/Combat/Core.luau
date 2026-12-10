@@ -34,6 +34,7 @@ export type ModelState = {
 	speedBoost: number,
 	speedBoostUntil: number,
 	dodgeUntil: number,
+	exposedUntil: number, -- Exposed (an enemy whose attack was parried or dodged): cannot act, takes 2x damage
 	nextDot: number,
 	lastAttacker: Player?,
 	damageBy: { [Player]: number }, -- health each player took off this model (kill credit, Enemies)
@@ -62,6 +63,7 @@ export type Hit = {
 	position: Vector3?,
 	bonus: number?,
 	released: boolean?, -- a hit held by Zero Hour, landing now that time resumes
+	avoided: string?, -- set when the target negated the hit: "Dodge" (Core.damage) or "Parry" (Mechanics/Defense)
 }
 
 export type Stats = {
@@ -199,6 +201,7 @@ function Core.state(model: Model): ModelState
 		speedBoost = 0,
 		speedBoostUntil = 0,
 		dodgeUntil = 0,
+		exposedUntil = 0,
 		nextDot = 0,
 		lastAttacker = nil,
 		damageBy = {},
@@ -669,6 +672,9 @@ function Core.damage(target: Model, hit: Hit): number
 	if state.statuses.Fractured then
 		amount *= 1.1
 	end
+	if os.clock() < state.exposedUntil then
+		amount *= 2
+	end
 	if source and hit.kind == "Reaction" then
 		amount = reactionAllowance(state, source, amount)
 	end
@@ -680,6 +686,7 @@ function Core.damage(target: Model, hit: Hit): number
 		local mitigation, evaded = Core.provider.incoming(targetPlayer, hit)
 		local root = Core.root(target)
 		if os.clock() < state.dodgeUntil then
+			hit.avoided = "Dodge"
 			if root then
 				Core.popup(root.Position, "Dodged", Color3.fromRGB(200, 200, 255))
 			end
@@ -790,7 +797,10 @@ function Core.canAct(model: Model): boolean
 		return true
 	end
 	local now = os.clock()
-	return now >= state.staggerUntil and now >= state.frozenUntil and now >= state.heldUntil
+	return now >= state.staggerUntil
+		and now >= state.frozenUntil
+		and now >= state.heldUntil
+		and now >= state.exposedUntil
 end
 
 return Core
