@@ -8,16 +8,19 @@ local Theme = require(script.Parent.Parent.Theme)
 local MAX_VISIBLE = 2
 local MAX_WIDTH = 340
 local DEFAULT_HEIGHT = 52
+local MAX_QUEUE_SECONDS = 30 -- a banner held back longer than this stays out until its owner hides and shows it again
 
 local Banners = {}
 
 -- Priorities: higher is shown first and wins when more than MAX_VISIBLE want to show.
 Banners.PRIORITY = { Objective = 4, Surge = 3, WorldEvent = 2, Weather = 1 }
 
-type Slot = { priority: number, wrapper: Frame, panel: Frame }
+type Slot = { priority: number, wrapper: Frame, panel: Frame, queuedAt: number?, expired: boolean }
 
 local column: Frame?
 local slots: { Slot } = {}
+local holds: { [string]: boolean? } = {}
+local holding = false
 
 local function getColumn(): Frame
 	if column then
@@ -44,10 +47,23 @@ end
 local function arrange()
 	local wanted = {}
 	for _, slot in slots do
-		if slot.panel.Visible then
-			table.insert(wanted, slot)
-		else
+		if not slot.panel.Visible then
 			slot.wrapper.Visible = false
+			slot.queuedAt = nil
+			slot.expired = false
+		elseif holding and slot.priority ~= Banners.PRIORITY.Objective then
+			slot.wrapper.Visible = false
+			slot.queuedAt = slot.queuedAt or os.clock()
+		else
+			if slot.queuedAt and os.clock() - slot.queuedAt > MAX_QUEUE_SECONDS then
+				slot.expired = true
+			end
+			slot.queuedAt = nil
+			if slot.expired then
+				slot.wrapper.Visible = false
+			else
+				table.insert(wanted, slot)
+			end
 		end
 	end
 	table.sort(wanted, function(a, b)
@@ -74,9 +90,21 @@ function Banners.slot(name: string, priority: number): Frame
 		Visible = false,
 	})
 	local panel = Theme.panel(wrapper, { Name = "Panel", Size = UDim2.new(1, 0, 0, DEFAULT_HEIGHT), Visible = false })
-	table.insert(slots, { priority = priority, wrapper = wrapper, panel = panel })
+	table.insert(slots, { priority = priority, wrapper = wrapper, panel = panel, expired = false })
 	panel:GetPropertyChangedSignal("Visible"):Connect(arrange)
 	return panel
+end
+
+--[[
+	While any key is held, only the Objective banner shows (a centred panel needs the room). The others queue and come
+	back when every hold is released, unless they waited longer than MAX_QUEUE_SECONDS.
+	@param key string -- one per owner, e.g. "forge"
+	@param on boolean -- true to hold, false to release
+]]
+function Banners.hold(key: string, on: boolean)
+	holds[key] = if on then true else nil
+	holding = next(holds) ~= nil
+	arrange()
 end
 
 return Banners
