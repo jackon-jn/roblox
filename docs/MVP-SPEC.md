@@ -897,3 +897,67 @@ Upgrade cost: the steel gear row (gold 120, iron_ore 4) plus the rule below. If 
 - **Alt that lands one hit on every kill:** each contributor rolls independently, so alts only multiply their own rolls, the same limit normal loot has. Credit rules stay Combat's.
 - **Skipping the forge or upgrade cost:** the server checks and takes the material in the same all-or-nothing step as every other cost.
 - **Spamming the forge hook:** it rides the existing `Forge.Begin` rate limit and check.
+
+## Hunting feel (owner jackon-jn, draft 2026-12-10; numbers are the owner's proposals)
+
+The design is in `docs/LONG-TERM.md` ("Freedom: three pillars", pillar 1). There are two parts with separate files, so two builders can work at once. Combat and Enemies are omivie's systems; changes to them go in as small PRs.
+
+### H1. Enemy telegraphs and the punish window (Enemies, Combat)
+
+- **Windup before every enemy attack.** A normal attack winds up for 0.6 s and a heavy attack for 1.0 s; each kind's numbers live in its `SETTINGS` row. During the windup the server shows the tell:
+  - a red ground marker the size of the hit area: a Part with CanCollide, CanQuery and CanTouch off, removed when the attack ends;
+  - for heavy attacks, a red Highlight on the model as well.
+  The model gets the attribute `Windup` (the windup's end time from `workspace:GetServerTimeNow()`), so clients can add effects later.
+- **The hit lands at the end of the windup.** The server checks the target's position again at that moment, against reach and arc. Stepping out of the area means no damage.
+- **Punish window.** The hit counts as punished when the target parried it (the existing Parry window) or dodged it (inside the existing dodge i-frames). The enemy is then **Exposed for 2 s**: it cannot act, and it takes **2x damage** from every player. The popup reads "Exposed".
+- **Contract with Combat:**
+  - `Combat.enemyHit(enemy, target, amount)` returns `(damage, avoided)`, where `avoided` is `"Parry" | "Dodge" | nil`.
+  - `Combat.expose(enemy, seconds)` sets the Exposed state; `Core.damage` doubles damage on an Exposed target, and `Combat.canAct` returns false while Exposed.
+- **Edge cases:**
+  - The enemy dies or is destroyed during the windup: the marker is removed and nothing lands.
+  - The target dies or leaves: the attack is cancelled.
+  - Exposed does not stack: a new expose resets the timer to 2 s and never extends it.
+  - Bosses may set `exposeSeconds` lower in `SETTINGS`.
+- **Server validation:** everything runs on the server. There are no new remotes, so the client has nothing it could send to fake a parry.
+- **Done when:**
+  - In a playtest, a Bandit shows the marker before every hit.
+  - Walking out of the marker avoids the damage.
+  - A parry or dodge timed into the hit shows "Exposed", and the next player hit on that enemy deals 2x (read from the damage popup or a `Core.damage` return).
+  - The console shows no errors.
+
+### H2. Kill streak, Fever and kill feel (new `Hunt` system, server and client)
+
+- **Streak, server side.** `Hunt` subscribes to `Enemies.onKilled(kind, model, credit)`.
+  - Every player with at least 25% credit gets +1 streak, if their previous counted kill was less than 10 s ago; otherwise their streak restarts at 1.
+  - `Dummy` kills never count. Enemies more than 5 levels below the player count once every 10 s at most, so farming weak enemies does not build a streak.
+- **Tiers:**
+
+  | Streak | Effect |
+  |---|---|
+  | 10 | +10% walk speed |
+  | 30 | +15% melee reach |
+  | 50 | **Fever** for 20 s: 1.5x XP and 1.5x drop chance on kills, with a screen and character effect |
+
+  - When Fever ends, the streak resets to 0.
+  - The tier effects go through an existing modifier path if Combat has one (`Core.mod` reads class bonuses). If none fits, `Hunt` asks for one small Combat hook in its PR; it never writes WalkSpeed directly while Combat owns it.
+- **Rewards.** Progression and Inventory read `Hunt.multiplier(player, "xp" | "drop")` (1 or 1.5). The server alone decides the multiplier.
+- **Remote:** `Hunt.Streak` goes server to client with `{ count: number, tier: number, feverUntil: number }`. The client sends nothing.
+- **Client feel**, client only; server state is unchanged:
+  - a streak counter that pulses and shows a 10 s ring;
+  - the Fever effect;
+  - on a credited kill: a short hitstop through the existing `Fx/Feel` API (no edit in Fx), the body shatters into pieces or goes ragdoll, and XP and gold orbs fountain out and fly to the player.
+  - The rewards have already been granted by the server; the orbs only show them.
+- **Saved data:** none. The streak lasts one session.
+- **Done when:**
+  - A test with 10, 30 and 50 kills shows each tier, read from the `Hunt.Streak` payload and the WalkSpeed or reach values.
+  - Fever doubles nothing and only applies 1.5x.
+  - A dummy never counts.
+  - The orbs fly to the right player in Server & Clients with 2 clients.
+  - The console shows no errors.
+
+### Later in pillar 1 (contracts written before code)
+
+- Part breaks and part materials for the forge.
+- Quests that start in the world (picking up an object or entering a zone) and zones with several objectives.
+- Terrain kills.
+- Faction clashes at faction level only (see the patent note in LONG-TERM).
