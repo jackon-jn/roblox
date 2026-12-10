@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Forge = require(ReplicatedStorage.Shared.Items.Forge)
 local Items = require(ReplicatedStorage.Shared.Items.Items)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Banners = require(script.Parent.Parent.Banners)
 local Theme = require(script.Parent.Parent.Parent.Theme)
 
 -- `over` is the end of the attempt of `owner`; the other fields are absent then.
@@ -110,6 +111,9 @@ function ForgePanel.start()
 		Position = UDim2.new(0.5, 0, 0, 94),
 		Visible = false,
 	})
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		Banners.hold("forge", panel.Visible)
+	end)
 	Theme.pad(panel, 8)
 	Theme.list(panel, Enum.FillDirection.Vertical, 4)
 	title = Theme.label(panel, "", { Size = UDim2.new(1, 0, 0, 22), FontFace = Theme.font.bold })
