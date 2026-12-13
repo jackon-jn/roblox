@@ -63,13 +63,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
 
-### L-008 · 2026-10-11 · screen_capture is black while Studio is minimised, and leaves SurfaceGuis out
+### L-008 · 2026-10-11 · screen_capture is blank (black or white) while Studio is minimised, and leaves SurfaceGuis out
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers)
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); confirmed 2026-12-14 in Gameeee: captures came back plain white while minimised, `ShowWindow(hwnd, 4)` fixed them
 - Scope: global (Windows)
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-14
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -222,6 +222,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: lead session 2026-12-10: an instance_path click on `CharacterCreator.Content.Footer.Confirm` closed the creator (capture UI_ColdJoin_HUD2)
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-028 · 2026-12-14 · A flat terrain fill reads about 2 studs above its full cells, and a raycast right after the write sees the old ground
+- Trigger: Gameeee hub terraces built with `Terrain:FillBlock` came out 2 studs higher than planned; cells full up to Y 0 read 2.0 by raycast, full up to -16 read -14.2. Raycasts in the same execute_luau call right after FillBlock returned the old surface.
+- Hypothesis: the smooth-terrain mesher puts a flat surface above the top of the full cells (roughly full top + 2 + 4 x occupancy of the cell above); the physics copy of the terrain updates after the script yields.
+- Rule: to get a walkable surface at Y = S on a 4-stud grid, fill full cells to S - 2, or end with a top cell at 0.5 occupancy; check heights with raycasts in a separate execute_luau call (or after `task.wait()`), never in the call that wrote the voxels.
+- Evidence: Gameeee session 2026-12-14: terraces fixed with 0.5-occupancy top cells; dock floor full to -16 read -14.2 in a later call
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-029 · 2026-12-14 · A WedgePart (and Terrain:FillWedge) rises toward its own +Z
+- Trigger: stair parapets and ramp wedges in the Gameeee greybox needed their orientation checked before they matched the steps.
+- Hypothesis: the wedge's tall vertical face is its +Z face and the slope runs down toward -Z, for both the part and `FillWedge`.
+- Rule: point the wedge's +Z (rotate the CFrame) at the high end of the stair or ramp; with an unrotated CFrame the top is at the larger Z.
+- Evidence: Gameeee session 2026-12-14: grand-stair and east-stair parapets placed with unrotated wedges rising toward +Z matched the steps in screenshots
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
