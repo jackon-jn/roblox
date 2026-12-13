@@ -223,6 +223,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-028 · 2026-12-13 · Far landmarks vanish in play captures at Studio's saved QualityLevel 1; Edit captures ignore QualityLevel
+- Trigger: in a play client the castle (~1,500 studs away) and other far landmarks were missing from every spawn-view capture, so haze was blamed and Atmosphere.Offset tuned for nothing. `settings().Rendering.QualityLevel` was Level01; at Level21 the same view showed them. In Edit, captures at Level01 and Level05 were identical to Level21.
+- Hypothesis: play clients cull distant parts by render quality; Edit renders with `EditQualityLevel` (Automatic), not `QualityLevel`.
+- Rule: before judging distance or skyline in a play capture, read `settings().Rendering.QualityLevel`; take evidence at Level21, also check Level01 for phones, then restore the user's value. Do not use Edit captures to test quality culling.
+- Evidence: gameee session 2026-12-13, captures SpawnView_Q21_Offset025 vs SpawnView_AfterIntro_v3, G1v2_SpawnView_Q1/Q5
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+
+### L-029 · 2026-12-13 · A Client execute_luau can undo the game's camera switch
+- Trigger: the console printed "The execute_luau changed camera type. Resetting from Enum.CameraType.Custom back to Enum.CameraType.Scriptable" after Client reads that ran while the game's intro was handing the camera over; the game itself had set Custom.
+- Hypothesis: the tool restores the CameraType it saw when the call began, even when the game changed it meanwhile.
+- Rule: do not run Client execute_luau while a game camera sequence (intro, cutscene, travel) is running, or wait (task.wait) inside one call until it ends; afterwards read `workspace.CurrentCamera.CameraType` before trusting a camera bug.
+- Evidence: gameee playtests 2026-12-13 (intro and waystone travel), console lines above
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+
+### L-030 · 2026-12-13 · Windows PC: `python` is the Store stub, and there is no ffmpeg
+- Trigger: `python` opened the Microsoft Store alias instead of running; frame extraction from the reference mp4s could not use ffmpeg.
+- Hypothesis: the Python install registers only the `py` launcher; ffmpeg was never installed.
+- Rule: run Python as `py` on this PC; do not plan on ffmpeg (ask before installing it).
+- Evidence: gameee session 2026-12-13
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
