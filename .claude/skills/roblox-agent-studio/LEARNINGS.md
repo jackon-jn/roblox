@@ -223,6 +223,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-028 · 2026-12-13 · A Studio window can get a new id when its place closes; list again before retrying
+- Trigger: on 2026-12-13 a read of Roblox's Studio MCP guide (create.roblox.com/docs/en-us/studio/mcp) found: "A Studio instance can get a new ID when its place closes, so agents call list_roblox_studios again after closing a place." The same page: each Studio instance has only one place open at a time.
+- Hypothesis: a call that fails with a "not found" or stale-target error after a place was closed, reopened or switched used the old id, not a broken connection. Not yet seen to be the cause of a real drop.
+- Rule: after a place closes or reopens, and after any Studio tool error that names the target, call `list_roblox_studios` again and use the new `id` as `studio_id` before retrying. Retrying with the old id does not count as a retry.
+- Evidence: Roblox's Studio MCP guide, read 2026-12-13 (rows for `close_place` and `open_place`, and the Studio instance ID section).
+- Scope: all
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-13
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
