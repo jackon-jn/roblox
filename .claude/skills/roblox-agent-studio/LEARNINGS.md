@@ -234,10 +234,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-029 · 2026-12-13 · A Client execute_luau can undo the game's camera switch
 - Trigger: the console printed "The execute_luau changed camera type. Resetting from Enum.CameraType.Custom back to Enum.CameraType.Scriptable" after Client reads that ran while the game's intro was handing the camera over; the game itself had set Custom.
 - Hypothesis: the tool restores the CameraType it saw when the call began, even when the game changed it meanwhile.
-- Rule: do not run Client execute_luau while a game camera sequence (intro, cutscene, travel) is running, or wait (task.wait) inside one call until it ends; afterwards read `workspace.CurrentCamera.CameraType` before trusting a camera bug.
-- Evidence: gameee playtests 2026-12-13 (intro and waystone travel), console lines above
+- Rule: do not run Client execute_luau while a game camera sequence (intro, cutscene, travel) is running. Waiting inside one call does not help: a call that starts under Scriptable and ends under Custom is reset too. Poll with short calls that return at once until `workspace.CurrentCamera.CameraType` is Custom, then work; if it was reset, set `CurrentCamera.CFrame` yourself for captures. Read the CameraType before trusting a camera bug.
+- Evidence: gameee playtests 2026-12-13 (intro and waystone travel), console lines above; 2026-12-14 a call that waited inside for the intro to end was reset the same way (capture Play_Ember_1 kept the old view)
 - Scope: skill
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+- Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-14
 
 ### L-030 · 2026-12-13 · Windows PC: `python` is the Store stub, and there is no ffmpeg
 - Trigger: `python` opened the Microsoft Store alias instead of running; frame extraction from the reference mp4s could not use ffmpeg.
@@ -246,6 +246,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: gameee session 2026-12-13
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+
+### L-031 · 2026-12-14 · ChangeHistoryService Cancel does not undo terrain writes
+- Trigger: a script painted path terrain with WriteVoxels inside a recording, then errored; `FinishRecording(id, Cancel)` ran, but the paint stayed.
+- Hypothesis: terrain voxel writes are not part of the change-history recording the tool can cancel.
+- Rule: treat every Terrain write (WriteVoxels, Fill*, ReplaceMaterial) as permanent. Test the maths on one small region first, and re-run only the failed part after an error, never the whole script.
+- Evidence: gameee session 2026-12-14, the path paint persisted after a cancelled "pool" script (raycast spot checks)
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-032 · 2026-12-14 · Terrain voxel heights: occupancy is not linear height; water needs room; ReadVoxelChannels keeps Size on the result
+- Trigger: water written at a level computed from solid occupancy (`y0 + occ*4`) sat about 2.3 studs below the real ground, and one pool rendered no water. `ReadVoxelChannels(...).SolidMaterial.Size` was nil.
+- Hypothesis: the rendered surface of a partly filled voxel is higher than its linear occupancy height; liquid in the top voxel of an almost full solid voxel (≤ 0.16) does not render.
+- Rule: measure real ground heights by raycast (Include Terrain, IgnoreWater) before writing water or building on terrain. Before writing LiquidOccupancy at level w, check the ring of columns just outside the pool for any surface lower than w + 0.2 (a breach). If the water does not render, lower the floor voxel under it. Read `Size` from the ReadVoxelChannels result table (`ch.Size`); ReadVoxels' `mats.Size` does exist.
+- Evidence: gameee session 2026-12-14: pond at w -3.0 (138 wet columns, 0 breaches) and east arena pool fixed by deepening the floor voxel, both checked by raycast probes
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-033 · 2026-12-14 · Terrain:FillBlock(part.CFrame, part.Size) comes out about 2 studs bigger than the part
+- Trigger: blockout ridges turned into terrain with FillBlock stood 2.0 to 2.8 studs above the part tops and bulged about 2 studs past the faces, so the walkable surface no longer matched the invisible collider kept for flood proofs.
+- Hypothesis: voxel smoothing rounds the fill up to the 4-stud grid.
+- Rule: to match a collider, clear the area with FillBlock(Air) first, then fill with `part.Size - Vector3.new(4, 4, 4)`; check with raycasts (terrain vs part top within about ±1.5) and re-run the reachability flood afterwards.
+- Evidence: gameee session 2026-12-14: after the refit, WestRidgeN terrain-part -1.4..0.1, WestRidgeS -0.4..1.1; flood from the trail base reached both tops and no cell above 80
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
