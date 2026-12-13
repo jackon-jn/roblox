@@ -38,6 +38,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: repo:roblox
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-005 · 2026-12-13 · jq on Windows writes CRLF, so a jq rewrite of a repo JSON file changes every line
+- Trigger: adding the Stop hook to `.claude/settings.json` with `jq ... > tmp && mv tmp file` gave a 121-line diff for an 11-line change.
+- Hypothesis: the Windows jq build writes `\r\n`; the repo stores LF and `core.autocrlf` is false, so every line differs.
+- Rule: change a tracked JSON file with the Edit tool, not by rewriting it with jq. Run `git diff --stat` after any scripted rewrite.
+- Evidence: `printf '{"a":1}' | jq .` printed `\r\n` line ends (od -c); `git diff --ignore-cr-at-eol --stat` showed only the 11 new lines.
+- Scope: env:windows
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-13
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
