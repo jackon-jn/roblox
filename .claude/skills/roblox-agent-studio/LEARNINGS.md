@@ -159,13 +159,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: repo:roblox
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
-### L-020 · 2026-12-10 · screen_capture in Play: camera_position is ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
-- Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow.
-- Hypothesis: in Play the capture uses the player camera; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
-- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel.
-- Evidence: live session 2026-12-10 (Windows)
+### L-020 · 2026-12-10 · screen_capture in Play: camera_position may be ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
+- Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow. (4) 2026-12-13/14: in Play, `camera_position` with `look_at_position` set the view correctly in more than 15 captures, so (1) no longer holds every time.
+- Hypothesis: older Studio builds used the player camera for Play captures; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
+- Rule: in Play, pass `camera_position` and `look_at_position`, then check the capture shows that view; if it shows the player camera, set `CurrentCamera.CFrame` with `execute_luau` in the Client DM instead (mind L-029). Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel.
+- Evidence: live session 2026-12-10 (Windows); gameee captures 2026-12-14 (Play_Skyline2_QL1, Play_Skyline2_QL3_Bridge, Play_Skyline3_QL1)
 - Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-14
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
@@ -224,17 +224,17 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
 ### L-028 · 2026-12-13 · Far landmarks vanish in play captures at Studio's saved QualityLevel 1; Edit captures ignore QualityLevel
-- Trigger: in a play client the castle (~1,500 studs away) and other far landmarks were missing from every spawn-view capture, so haze was blamed and Atmosphere.Offset tuned for nothing. `settings().Rendering.QualityLevel` was Level01; at Level21 the same view showed them. In Edit, captures at Level01 and Level05 were identical to Level21.
-- Hypothesis: play clients cull distant parts by render quality; Edit renders with `EditQualityLevel` (Automatic), not `QualityLevel`.
-- Rule: before judging distance or skyline in a play capture, read `settings().Rendering.QualityLevel`; take evidence at Level21, also check Level01 for phones, then restore the user's value. Do not use Edit captures to test quality culling.
-- Evidence: gameee session 2026-12-13, captures SpawnView_Q21_Offset025 vs SpawnView_AfterIntro_v3, G1v2_SpawnView_Q1/Q5
+- Trigger: in a play client the castle (~1,500 studs away) and other far landmarks were missing from every spawn-view capture, so haze was blamed and Atmosphere.Offset tuned for nothing. `settings().Rendering.QualityLevel` was Level01; at Level21 the same view showed them. In Edit, captures at Level01 and Level05 were identical to Level21. 2026-12-14: at Level01 far terrain is not drawn either (the castle's mountain was missing, so the horizon showed sea and sky), and the castle was still missing at Level03.
+- Hypothesis: play clients cull distant parts and terrain by render quality; Edit renders with `EditQualityLevel` (Automatic), not `QualityLevel`.
+- Rule: before judging distance or skyline in a play capture, read `settings().Rendering.QualityLevel`; take evidence at Level21, also check Level01 and Level03 for phones, then restore the user's value. Do not use Edit captures to test quality culling. To keep a far landmark on low quality, see L-034.
+- Evidence: gameee session 2026-12-13, captures SpawnView_Q21_Offset025 vs SpawnView_AfterIntro_v3, G1v2_SpawnView_Q1/Q5; 2026-12-14 Play_FrameSilhouette_QL1 (before the hill was added)
 - Scope: skill
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-14
 
 ### L-029 · 2026-12-13 · A Client execute_luau can undo the game's camera switch
 - Trigger: the console printed "The execute_luau changed camera type. Resetting from Enum.CameraType.Custom back to Enum.CameraType.Scriptable" after Client reads that ran while the game's intro was handing the camera over; the game itself had set Custom.
 - Hypothesis: the tool restores the CameraType it saw when the call began, even when the game changed it meanwhile.
-- Rule: do not run Client execute_luau while a game camera sequence (intro, cutscene, travel) is running. Waiting inside one call does not help: a call that starts under Scriptable and ends under Custom is reset too. Poll with short calls that return at once until `workspace.CurrentCamera.CameraType` is Custom, then work; if it was reset, set `CurrentCamera.CFrame` yourself for captures. Read the CameraType before trusting a camera bug.
+- Rule: do not run Client execute_luau while a game camera sequence (intro, cutscene, travel) is running. Waiting inside one call does not help: a call that starts under Scriptable and ends under Custom is reset too. Poll with short calls that return at once until `workspace.CurrentCamera.CameraType` is Custom, then work; if it was reset, pass `camera_position` and `look_at_position` to `screen_capture` (L-020) or set `CurrentCamera.CFrame` yourself. Read the CameraType before trusting a camera bug.
 - Evidence: gameee playtests 2026-12-13 (intro and waystone travel), console lines above; 2026-12-14 a call that waited inside for the intro to end was reset the same way (capture Play_Ember_1 kept the old view)
 - Scope: skill
 - Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-14
@@ -268,6 +268,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: voxel smoothing rounds the fill up to the 4-stud grid.
 - Rule: to match a collider, clear the area with FillBlock(Air) first, then fill with `part.Size - Vector3.new(4, 4, 4)`; check with raycasts (terrain vs part top within about ±1.5) and re-run the reachability flood afterwards.
 - Evidence: gameee session 2026-12-14: after the refit, WestRidgeN terrain-part -1.4..0.1, WestRidgeS -0.4..1.1; flood from the trail base reached both tops and no cell above 80
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-034 · 2026-12-14 · Far-landmark copy for low QualityLevel: a ViewportFrame in a BillboardGui draws nothing, plain Frames do and get hazed
+- Trigger: a BillboardGui with a ViewportFrame copy of a far castle showed only the frame border at Level01 (parented to a part), only the background in PlayerGui with Adornee set, and nothing as a SurfaceGui; the same ViewportFrame in a ScreenGui rendered. A terrain silhouette failed too: Client `ReadVoxels` at the castle (beyond the 1024 streaming radius) returned only Air while the server had Rock and Slate.
+- Hypothesis: ViewportFrames render only in ScreenGuis; the client holds no terrain beyond its streaming radius.
+- Rule: for a landmark that must show at low QualityLevel, make it Persistent and draw a flat copy from plain Frames in a BillboardGui (LightInfluence 0, MaxDistance huge, AlwaysOnTop false) anchored behind the model: one Frame per part at its projected outline, plus a stepped shape for any terrain it stands on. The engine applies Atmosphere haze to the billboard, and the real model hides it wherever it is drawn. Never plan on client terrain or a ViewportFrame for it.
+- Evidence: gameee `src/client/Systems/Ambience/Skyline.luau`; captures Play_Skyline3_QL1 (copy visible), Play_Skyline2_QL21 and Play_Skyline2_QL3_WestBook_Eye (no double image); a green test Frame at about 1,900 studs looked teal through the haze
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-035 · 2026-12-14 · screen_capture leaves out Fire and ParticleEmitters
+- Trigger: forge fire and spark emitters that were Enabled and visible in the running client were missing from every MCP capture of the same view.
+- Hypothesis: the capture renders a frame without particle systems.
+- Rule: do not judge particles from a capture. Read their properties (Enabled, Rate, parent visible) with `execute_luau`, and ask the user to look when the look matters.
+- Evidence: gameee session 2026-12-13/14, forge and brazier captures
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
