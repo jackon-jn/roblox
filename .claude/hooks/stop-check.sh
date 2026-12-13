@@ -15,10 +15,15 @@ out=$("$b/selene" src 2>&1) || p="$p
 $out"
 # The session-start hook already reports missing type definitions; skip the type check without them.
 if [ -f globalTypes.d.luau ]; then
-	"$b/rojo" sourcemap -o sourcemap.json >/dev/null 2>&1
-	out=$("$b/luau-lsp" analyze --platform roblox --sourcemap sourcemap.json --defs @roblox=globalTypes.d.luau --ignore "src/server/Packages/**" src 2>&1) || p="$p
+	if ! out=$("$b/rojo" sourcemap -o sourcemap.json 2>&1); then
+		p="$p
+== rojo sourcemap (type check skipped)
+$out"
+	else
+		out=$("$b/luau-lsp" analyze --platform roblox --sourcemap sourcemap.json --defs @roblox=globalTypes.d.luau --ignore "src/server/Packages/**" src 2>&1) || p="$p
 == luau-lsp analyze
 $(printf '%s\n' "$out" | grep -v -e '^\[INFO\]' -e '^\[WARN\]')"
+	fi
 fi
 out=$("$b/lune" run test 2>&1) || p="$p
 == lune run test
