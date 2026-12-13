@@ -239,6 +239,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
+### L-030 · 2026-12-14 · screen_capture and playtests render at Studio's own graphics quality, so quality-gated LOD shows its low fallback
+- Trigger: every Gameeee capture showed a far landmark as its low-quality billboard impostor (stacked flat boxes in the sky), although the real spire was in the place; a playtest client read its rendering quality as QualityLevel1.
+- Hypothesis: Studio on this PC renders at quality level 1, and the game's Skyline code swaps landmarks for impostors below a quality threshold; the capture tool shows exactly what that viewport renders.
+- Rule: before judging distant art in captures, read the client's quality level; to show the high-quality look, capture close enough that the real model is drawn, or raise Studio's graphics quality first; tell reviewers which they are seeing.
+- Evidence: Gameeee session 2026-12-14: Gate 2 captures K/L/O show the impostor; capture P from W3 shows the real spire
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
