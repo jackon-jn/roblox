@@ -239,11 +239,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
-### L-030 · 2026-12-14 · screen_capture and playtests render at Studio's own graphics quality, so quality-gated LOD shows its low fallback
-- Trigger: every Gameeee capture showed a far landmark as its low-quality billboard impostor (stacked flat boxes in the sky), although the real spire was in the place; a playtest client read its rendering quality as QualityLevel1.
-- Hypothesis: Studio on this PC renders at quality level 1, and the game's Skyline code swaps landmarks for impostors below a quality threshold; the capture tool shows exactly what that viewport renders.
-- Rule: before judging distant art in captures, read the client's quality level; to show the high-quality look, capture close enough that the real model is drawn, or raise Studio's graphics quality first; tell reviewers which they are seeing.
-- Evidence: Gameeee session 2026-12-14: Gate 2 captures K/L/O show the impostor; capture P from W3 shows the real spire
+### L-030 · 2026-12-14 · Captures render at Studio's own graphics quality; read the DataModel before naming a far shape in one
+- Trigger: a Gameeee gate pack called the stacked pale boxes in every far capture "the spire's low-quality impostor", and the reviewer failed the gate on that claim. The boxes were a different landmark (a 981-stud book tower, hazed pale blue). A playtest client read its rendering quality as QualityLevel1; from 966 studs the hub town was past draw distance while the Skyline copies stayed.
+- Hypothesis: Studio on this PC renders at quality level 1, so captures show what a low-quality client sees (far parts and terrain dropped, quality-gated copies shown); and a hazed far silhouette is easy to mistake for the object you expect to see.
+- Rule: before judging distant art in captures, read the client's quality level (UserSettings().GameSettings.SavedQualityLevel in a playtest) and tell reviewers which look they are seeing. Before naming a far shape in a capture, find it in the DataModel (bounding boxes and tags of the models near the view ray); never go by its look.
+- Evidence: Gameeee session 2026-12-14: Gate 2 round 1 FAIL item 3; a DataModel read found Landmarks.BookTower (40 parts, centre (-681,490,-1503)); the round-2 playtest read QualityLevel1 and showed the spire as its real 7-part model at 556 studs and as its Skyline copy at 966 studs.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
