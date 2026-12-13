@@ -1,6 +1,7 @@
 --!strict
--- Fireball input and sending. Q starts a charge; a tap (under TAP_TIME) latches it and it grows while you move.
--- Left click throws far, right click lobs a close crater, a second Q press throws. Holding Q and letting go throws.
+-- Fireball input and sending. Press 1 (hotbar) to equip the Ember Bolt tool. Then a click starts a charge; a quick
+-- click (under TAP_TIME) latches it and it grows while you move, and the next click throws far. Holding the click and
+-- letting go throws. Right click while charging lobs a close crater. Putting the tool away cancels the charge.
 -- The client only sends intent (an aim point and lob or not); the server owns the clock, damage and hits.
 
 local Players = game:GetService("Players")
@@ -106,25 +107,16 @@ local function begin()
 	end)
 end
 
-UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-	if processed then
-		return
-	end
-	if input.KeyCode == Config.KEY then
-		if not charging then
-			begin()
-		elseif latched then
-			release(false)
-		end
-	elseif charging and input.UserInputType == Enum.UserInputType.MouseButton1 then
+local function press()
+	if not charging then
+		begin()
+	elseif latched then
 		release(false)
-	elseif charging and input.UserInputType == Enum.UserInputType.MouseButton2 then
-		release(true)
 	end
-end)
+end
 
-UserInputService.InputEnded:Connect(function(input: InputObject)
-	if input.KeyCode ~= Config.KEY or not keyHeld or not charging then
+local function lift()
+	if not keyHeld or not charging then
 		return
 	end
 	keyHeld = false
@@ -133,7 +125,27 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	else
 		release(false)
 	end
+end
+
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	if not processed and charging and input.UserInputType == Enum.UserInputType.MouseButton2 then
+		release(true)
+	end
 end)
+
+-- Hook each Ember Bolt tool once, the first time it is equipped (each respawn gives a new one).
+local hooked: { [Tool]: true } = setmetatable({}, { __mode = "k" }) :: any
+local function onEquip(child: Instance)
+	if not child:IsA("Tool") or child.Name ~= Config.TOOL_NAME or hooked[child] then
+		return
+	end
+	hooked[child] = true
+	child.Activated:Connect(press)
+	child.Deactivated:Connect(lift)
+	child.Unequipped:Connect(function()
+		release(false) -- the server sees the tool put away and cancels
+	end)
+end
 
 -- Never trip or ragdoll ----------------------------------------------------------------------------------------------
 local function onCharacter(character: Model)
@@ -141,6 +153,7 @@ local function onCharacter(character: Model)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	setCharging(false)
+	character.ChildAdded:Connect(onEquip)
 end
 player.CharacterAdded:Connect(onCharacter)
 if player.Character then

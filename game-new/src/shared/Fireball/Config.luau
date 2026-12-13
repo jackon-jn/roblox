@@ -6,8 +6,8 @@ local POWER = 100 -- damage of a full-strength hit, before the move's magnitude
 local MAGNITUDE = 0.85 -- the Bolt frame's damage share
 
 local Config = {
-	KEY = Enum.KeyCode.Q,
-	TAP_TIME = 0.3, -- a key press shorter than this latches the charge; longer, and letting go throws
+	TOOL_NAME = "Ember Bolt", -- the hotbar Tool (StarterPack, slot 1); the move only works while it is equipped
+	TAP_TIME = 0.3, -- a click shorter than this latches the charge; longer, and letting go throws
 	AIM_RANGE = 300, -- how far the client's pointer ray reaches
 	MAX_AIM_DISTANCE = 600, -- the server refuses an aim point further than this from the caster
 

@@ -26,6 +26,16 @@
       "$properties": {
         "RespectFilteringEnabled": true
       }
+    },
+    "StarterPack": {
+      "Ember Bolt": {
+        "$className": "Tool",
+        "$properties": {
+          "RequiresHandle": false,
+          "CanBeDropped": false,
+          "ToolTip": "Click to charge and throw. Right click while charging to lob."
+        }
+      }
     }
   }
 }

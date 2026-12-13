@@ -84,6 +84,12 @@ local function casterOf(player: Player): (Model?, Humanoid?, BasePart?)
 	return character, humanoid, root
 end
 
+-- The hotbar Tool is in the character's hands (players can only equip what the server gave them).
+local function equipped(character: Model): boolean
+	local tool = character:FindFirstChild(Config.TOOL_NAME)
+	return tool ~= nil and tool:IsA("Tool")
+end
+
 -- Bodies -----------------------------------------------------------------------------------------------------------
 
 -- The model with a Humanoid that owns this part, if any.
@@ -366,6 +372,10 @@ local function release(player: Player, aim: Vector3, lob: boolean)
 		end
 		return
 	end
+	if not equipped(character) then -- put away mid-charge: cancelled, cooldown still spent
+		endCharge(player, character)
+		return
+	end
 	local grown = math.clamp((os.clock() - charge.startedAt - Config.WINDUP) / Config.GROW_TIME, 0, 1)
 	fireAll("Throw", { caster = character, aim = aim, grown = grown, lob = lob })
 	local cast: Cast = { burned = {}, hit = {}, origin = root.Position, caster = character }
@@ -391,7 +401,13 @@ castRemote.OnServerEvent:Connect(function(player: Player, aimValue: unknown)
 	local aim = if root then validAim(aimValue, root) else nil
 	local cooldownKey = `{player.UserId}:{ABILITY}`
 	local now = os.clock()
-	if character == nil or aim == nil or charges[player] or now < (cooldownUntil[cooldownKey] or 0) then
+	if
+		character == nil
+		or aim == nil
+		or not equipped(character)
+		or charges[player]
+		or now < (cooldownUntil[cooldownKey] or 0)
+	then
 		fxRemote:FireClient(player, "Denied", {})
 		return
 	end
