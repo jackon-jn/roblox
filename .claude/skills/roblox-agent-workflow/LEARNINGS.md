@@ -83,6 +83,20 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-010 · 2026-12-15 · Grounding a kit swap: one unit per model, terrain-only rays for burial, footings on slopes, re-run must move nothing
+- Trigger: after swapping the Gameeee hub greybox for kit meshes, props sat 1.6-1.95 studs inside terrain raised since the blockout. On slopes, waystones and pylons could not touch the ground everywhere. The first footing run drifted ±0.05 on a re-run. Raised pylons cut into the lintel and the decor that sat on or beside them.
+- Hypothesis: the greybox was grounded against old terrain. A ray that can hit parts reads the prop's own footing as ground. A threshold with no tolerance flips on float noise.
+- Rule:
+  - Ground per unit: each kit model with its own sibling parts, and each fence post on its own, with each rail following its nearest post. Exclude rails, invisible or non-collidable parts and anything that moves from the rays.
+  - Take the lowest gap from a normal ray and the burial depth from a terrain-only ray (`FilterType Include`, `{workspace.Terrain}`).
+  - Where burial exceeds the allowed sink, lift the prop and fill under it with a stone Part in the kit's own material. Terrain `FillBlock` is 4-stud voxels, too coarse for this.
+  - Give the threshold a tolerance (0.05). Prove the pass by running it twice: the second run must move nothing.
+  - After raising a support, re-seat what rests on it and push nearby decor out radially, keeping each piece's depth below terrain. Then rescan the clashes.
+  - A Cylinder turned on its side has its height in `Size.X`.
+- Evidence: Gameeee tools/world/ground_hub.luau (jackon-jn/gameee 679f2b0): market +1.70, yard +1.70 to +1.95, 11 footings, re-run "non-zero moves: none"; theme/pylon clashes 10 → 0; Pass_N lintel +7.7
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why

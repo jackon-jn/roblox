@@ -66,10 +66,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-008 · 2026-10-11 · screen_capture is black or white while Studio is minimised, and leaves SurfaceGuis out
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
-- Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee session 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change
+- Rule: if captures are blank, read `IsIconic` on the Studio window. If it is minimised, record the current foreground window, restore Studio with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)`, then read the foreground window again: Studio takes focus on restore despite the flag, so hand it straight back (`AttachThreadInput` to the foreground thread, then `SetForegroundWindow` + `BringWindowToTop` on the user's window). A restored window covered by other windows still captures, so leave it restored behind the user's window. To check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee session 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change; 2026-12-15 later: `IsIconic` true, `ShowWindow(hwnd, 4)` (with `SetWindowPos HWND_BOTTOM` before and after) left Studio as the foreground window; `AttachThreadInput` + `SetForegroundWindow` (returned false) + `BringWindowToTop` put Windows Terminal back in front, and the next Edit capture behind it was a normal image
 - Scope: global (Windows)
-- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-15
+- Status: active · helpful 4 · harmful 1 · last_confirmed 2026-12-15
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -254,6 +254,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee session 2026-12-14: before `coll=Default`; after ApplyMesh `PreciseConvexDecomposition/Precise`, size 32 × 8.7 × 32 unchanged
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-032 · 2026-12-15 · Each execute_luau call in Edit is one undo step; ChangeHistoryService:Undo() takes back a bad world edit
+- Trigger: an Edit script built a wrong CFrame and moved 10 decor parts about 2000 studs, mirrored to about (−1062, 106). It still reported "clear".
+- Hypothesis: the MCP wraps each execute_luau call in its own change-history recording ("Assistant NNNN"), so the whole call undoes as one step.
+- Rule: if an Edit write goes wrong, run `game:GetService("ChangeHistoryService"):Undo()` as the next call, before any other write. Read positions back to prove the undo, then redo the fix. Do not trust a script's own "ok" line: read the moved parts back.
+- Evidence: Gameeee session 2026-12-15: after Undo the cyber cubes were back near (1060, −110) and the SE crystals beside their pylons; the clean radial push then cleared 2 ThornRoots, 4 GlitchCubes and 4 RiftCrystals
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
