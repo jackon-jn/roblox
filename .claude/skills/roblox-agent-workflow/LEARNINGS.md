@@ -122,6 +122,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
 <!-- Example (delete once you have a real entry):
+### L-013 · 2026-12-15 · World QA after a kit swap: scan the whole map root, read copied looks back, and watch hidden colliders
+- Trigger: four problems in one Wilds swap.
+  - A grounding run on a sub-folder flagged trees elsewhere: its nature filter covers only the root it is given.
+  - Footings meant to copy their kit's stone stayed Plastic: the lookup matched `_Cobble`, but the kit parts were named plainly `Cobble`.
+  - fixGrounding lifted a small boulder onto a hidden greybox collider that sat under the new boulder mesh.
+  - New QA kinds raised 17 new flags at once: yard pieces placed on paving on purpose, long walls judged as circles, and props over the hidden colliders of gameplay models.
+- Hypothesis: a swap leaves old invisible parts and new naming behind. A QA tool only knows the kinds and roots it is given.
+- Rule:
+  - Run grounding and clearance on the whole map root.
+  - After copying a material or colour, read it back and count the Plastic ones.
+  - When a mesh now collides, archive the hidden collider under it. Measure props on the ground under any hidden collider they skin.
+  - When a new kind is added, triage each new flag before fixing it. Mark intended cases with an attribute (`OnPaving`) or a report-only kind; never loosen a check to hide them.
+- Evidence: Gameeee session 2026-12-15, place version 164: Plastic footings went from 15 to 0, roadside from 8 to 0, and clearance from 9 to 1 (the accepted hidden chest)
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why

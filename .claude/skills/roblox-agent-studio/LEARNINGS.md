@@ -263,6 +263,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-033 · 2026-12-15 · Terrain raycasts do not see terrain writes made earlier in the same execute_luau call
+- Trigger: a tool banked terrain round 15 footings with `Terrain:FillBlock`, then re-measured them in the same call. Every "before" and "now" pair was identical. A separate call then showed the fill had worked.
+- Hypothesis: terrain edits reach the physics/query side only after the current script yields to the engine, so raycasts in the same call read the old voxels.
+- Rule: after any `FillBlock`, `FillBall` or `WriteVoxels`, measure in a later execute_luau call. Inside one call, work from the values you sampled before the write (for example the pad height you filled to), never from a re-sample.
+- Evidence: Gameeee session 2026-12-15, swap_wilds_rest: the same-call report repeated the before numbers; the next call read all 15 footing exposures at 0.97 stud or less
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
