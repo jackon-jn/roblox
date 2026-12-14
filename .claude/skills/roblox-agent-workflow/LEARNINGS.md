@@ -97,6 +97,31 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-011 · 2026-12-15 · Scatter on steep ground: fit a plane to the samples and lean pieces with it; flat-ground rules skip a whole pass
+- Trigger: the Gameeee B4 dressing placed 0 rocks on the Pass_N approach. Every spot was skipped as "steep" because the pass floor climbs about 41% and the rule compared the highest and lowest ground samples against a flat base.
+- Hypothesis: a flat tolerance measures the slope, not the bumps. On a steady grade every spot looks rough even when the ground is smooth.
+- Rule:
+  - Sample a 3 x 3 grid under the piece. Fit a plane: the mean height plus x and z slopes from the outer rows.
+  - Judge roughness by the residuals from that plane, not by max minus min.
+  - Lean rocks and grass with the plane, up to a cap (35 degrees). Keep built props level.
+  - Sink the piece to the lowest residual, and skip it when that would bury more than 60% of its height.
+  - Test overlap with `GetPartsInPart` on the placed meshes. `GetPartBoundsInBox` uses axis-aligned boxes, so it reports touches that are not there.
+- Evidence: jackon-jn/gameee tools/world/dress_b4.luau (afb007a): Pass_N went from 0 to 17 pieces; 139 pieces in total; Qa.grounding found all 120 measurable pieces ok; GetPartsInPart found 0 touches
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-012 · 2026-12-15 · Pathfinding checks: aim at open ground beside a target, and read a path past a barrier as a design question
+- Trigger: the first route check from spawn aimed at each Waystone's and seal's centre and returned NoPath for targets that were fine, because the goal point sat inside the part. With ground points 6 studs out in 8 directions, all 9 waystones and 8 seals were reachable. The same check also found walkable routes round 6 of the 7 pass seals over the mountain flanks.
+- Hypothesis: `ComputeAsync` fails when the goal is inside collision geometry. A seal wall only blocks its own gap; the real barrier is the server region check.
+- Rule:
+  - For each target, raycast the ground at 8 points about 6 studs around it, and count it reachable if any path succeeds.
+  - When a path goes past a barrier, do not plug the terrain at once. Check what actually enforces the barrier (here, the server region check pulls a player back to their last good spot), test that by placing a character past the barrier, and report the route as a design question.
+  - Ground the test character first. A pivot into terrain sets "last good" underground.
+- Evidence: Gameeee Play solo 2026-12-15: teleports to N+25 and NE+25 were pulled back to (72,175,-1200) within 2 s; the route checks are recorded in jackon-jn/gameee docs/MVP-SPEC.md World QA at v160
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+<!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
