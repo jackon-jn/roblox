@@ -231,6 +231,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-029 · 2026-12-15 · Edit-mode captures show Edit's lighting, not what a client sees
+- Trigger: Gameee hub visual QA 2026-12-15: a fresh reviewer judged the hub "cool blue, no golden morning" from Edit captures. Edit's Lighting.ClockTime was 16.8; in play the WorldClock starts at 7:30 and a client palette sets brightness, ambient and Atmosphere.
+- Hypothesis: `screen_capture` in Edit renders the saved Lighting; runtime clock and palette code runs only in a playtest.
+- Rule: when the game sets lighting at runtime, take review captures in play (wait for the intro to end, then a Scriptable camera in the Client DM) or first set Edit's Lighting to the runtime key; tell the reviewer which it is.
+- Evidence: Gameee place 92802777016008: Edit ClockTime 16.80 vs client ClockTime 7.63, Atmosphere haze 1.00 vs 1.56; the play capture showed the warm haze and motes.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-030 · 2026-12-15 · A darker Neon colour still renders as a full-bright band
+- Trigger: Gameee spawn rune rings in Neon (255,200,50) read as UI selection rings; changing the colour to (230,165,60) looked the same on screen in play.
+- Hypothesis: Neon renders its colour as emission that clips under Future lighting and bloom, so moderate colour changes barely show.
+- Rule: for an inlay or trim that must read as material rather than a glow, use a non-Neon material (Metal or Foil with a gold colour); keep Neon for things meant to glow or guide.
+- Evidence: Gameee commit 97a2f0c; the play capture after the change shows a gold metal inlay.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
