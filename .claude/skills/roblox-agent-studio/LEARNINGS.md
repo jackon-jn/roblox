@@ -243,7 +243,15 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: a Gameeee gate pack called the stacked pale boxes in every far capture "the spire's low-quality impostor", and the reviewer failed the gate on that claim. The boxes were a different landmark (a 981-stud book tower, hazed pale blue). A playtest client read its rendering quality as QualityLevel1; from 966 studs the hub town was past draw distance while the Skyline copies stayed.
 - Hypothesis: Studio on this PC renders at quality level 1, so captures show what a low-quality client sees (far parts and terrain dropped, quality-gated copies shown); and a hazed far silhouette is easy to mistake for the object you expect to see.
 - Rule: before judging distant art in captures, read the client's quality level (UserSettings().GameSettings.SavedQualityLevel in a playtest) and tell reviewers which look they are seeing. Before naming a far shape in a capture, find it in the DataModel (bounding boxes and tags of the models near the view ray); never go by its look.
-- Evidence: Gameeee session 2026-12-14: Gate 2 round 1 FAIL item 3; a DataModel read found Landmarks.BookTower (40 parts, centre (-681,490,-1503)); the round-2 playtest read QualityLevel1 and showed the spire as its real 7-part model at 556 studs and as its Skyline copy at 966 studs.
+- Evidence: Gameeee session 2026-12-14: Gate 2 round 1 FAIL item 3; a DataModel read found Landmarks.BookTower (56 parts, centre (-681,490,-1503)); the round-2 playtest read QualityLevel1 and showed the spire as its real 7-part model at 556 studs and as its Skyline copy at 966 studs.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-031 · 2026-12-14 · To level a patch of terrain exactly, write voxels copied from a good neighbour; FillBlock rounds half cells up
+- Trigger: a Gameeee plaza hump (up to 5.1 on a plaza at 2.0) was cut with `FillBlock` Air and refilled with a Grass block ending mid-cell. Twice the patch read higher than before (3.9 instead of 2.0).
+- Hypothesis: `FillBlock` keeps the larger occupancy in a partly covered cell, so a block that ends halfway through a cell leaves it nearly full. An Air fill does not lower a half cell either.
+- Rule: to make a patch match the flat ground beside it, `ReadVoxels` one column of that ground (resolution 4), then `WriteVoxels` the same materials and occupancies over the patch's grid-aligned region. Take a `CopyRegion` backup first and check with raycasts in a later call (L-028).
+- Evidence: Gameeee session 2026-12-14: the neighbour column was Grass 1.0 in cell y -4..0 and Air above. Written over x -96..-68, z -84..-72, the patch read 2.0 at every sample from z -79 to -71.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
