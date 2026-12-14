@@ -67,9 +67,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee session 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee session 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change
 - Scope: global (Windows)
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-14
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-15
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -237,6 +237,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: stop Play, edit in Edit, start Play again to test; never edit the world inside Play and expect it to stay (except throwaway test state such as attributes, which you reset before Stop anyway).
 - Evidence: Gameeee session 2026-12-14 (RuneDoor and invisible-wall fixes re-tested after a Play restart)
 - Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-030 · 2026-12-15 · Hold a Play camera for captures with a render-step binding, not one CFrame write
+- Trigger: in Gameeee Play captures, a camera set once by Client execute_luau was back on the character in the next capture; the console said the Assistant reset CameraType from Scriptable to Custom after the call.
+- Hypothesis: the tool restores the CameraType it saw when the call began (see L-029 in PR 192), so anything set once is undone.
+- Rule: bind `RunService:BindToRenderStep("ShotCam", Enum.RenderPriority.Last.Value, fn)` where fn sets `CameraType = Scriptable`, `FieldOfView` and `CFrame` every frame, then call `screen_capture` with no camera arguments; unbind when done. A narrow FieldOfView (about 28) zooms in on a far detail without moving the eye.
+- Evidence: Gameeee session 2026-12-15, captures C1_Q1_peaks_try5 and C1_Q1_zoom_left held the bound view at (0, 52, 190) across several calls
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-031 · 2026-12-14 · A script cannot change a MeshPart's CollisionFidelity in Studio; build a new MeshPart and ApplyMesh it
+- Trigger: setting `CollisionFidelity` on the uploaded kit MeshParts from execute_luau left them at Default, so walkable pieces (bridges, stairs, altar) kept coarse hulls.
+- Hypothesis: CollisionFidelity is fixed when the MeshPart's physics data is built; the property is not script-writable on an existing part.
+- Rule: `local mp = AssetService:CreateMeshPartAsync(part.MeshId, { CollisionFidelity = Enum.CollisionFidelity.PreciseConvexDecomposition, RenderFidelity = Enum.RenderFidelity.Automatic })`, then `part:ApplyMesh(mp)`; read the property back. Use it only on walkable pieces; everything else keeps Default or Box.
+- Evidence: Gameeee session 2026-12-14: before `coll=Default`; after ApplyMesh `PreciseConvexDecomposition/Precise`, size 32 × 8.7 × 32 unchanged
+- Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
 <!-- Example (delete once you have a real entry):

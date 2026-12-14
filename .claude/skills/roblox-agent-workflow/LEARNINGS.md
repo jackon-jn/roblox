@@ -62,6 +62,27 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
+### L-008 · 2026-12-15 · World tool scripts: five engine facts that broke Gameeee map passes
+- Trigger: Gameeee map tools (grounding, route checks, frontier seals, far-ridge impostors) gave wrong results in one session, one fact at a time.
+- Hypothesis: each is engine behaviour that reads naturally the wrong way.
+- Rule:
+  - `workspace:IsA("Model")` is true: a "walk up to the nearest Model" loop must stop at workspace.
+  - A Luau if-expression returns one value: `local a, b = if c then f() else g()` leaves `b` nil.
+  - A ray that starts inside terrain hits nothing: start grounding rays above the highest possible surface.
+  - A slanted buttress leaves a gap at its foot: close a pass with a solid fill and prove it with `PathfindingService:CreatePath():ComputeAsync` (it works in Edit; expect NoPath).
+  - Sort flat impostor pieces by distance: frames in one BillboardGui share a plane, so a ZIndex per kind (all snow caps over all rocks) drew far caps over near peaks.
+- Evidence: Gameeee session 2026-12-14 to 2026-12-15 (tools/world in jackon-jn/gameee; the PassN_EndRock fill turned the pass check to NoPath; the 44 ridge billboards now carry one ZIndex per peak)
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-009 · 2026-12-15 · UIGradient.Rotation turns in screen pixels about the frame's centre, not corner to corner
+- Trigger: cutting a mountain flank (a triangle) out of a non-square Frame with a hard-step UIGradient: a Studio test showed the cut line turns in pixel space about the frame's centre, so an angle picked as if the frame were square misses its corners.
+- Hypothesis: the gradient axis is rotated in pixel space, so 45 degrees only meets the corners of a square frame.
+- Rule: for a diagonal cut through the centre of a W × H frame, use Rotation = `math.deg(math.atan2(W, H))` for one diagonal and 180 minus that for the other, with Transparency 1 up to 0.5 and 0 from 0.501.
+- Evidence: Gameeee Skyline.luau 2026-12-15: flank rotations 54.5 / 125.5 degrees on 1.4 : 1 flanks, peaks drawn as clean triangles in capture C1_Q1_peaks_try5
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
