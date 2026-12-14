@@ -63,13 +63,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
 
-### L-008 · 2026-10-11 · screen_capture is black while Studio is minimised, and leaves SurfaceGuis out
+### L-008 · 2026-10-11 · screen_capture is black or white while Studio is minimised, and leaves SurfaceGuis out
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers)
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee session 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it
 - Scope: global (Windows)
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-14
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -218,10 +218,26 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-027 · 2026-12-10 · In-game GUI clicks: aim by instance_path, not by screenshot pixels; Lighting.Technology is unreadable
 - Trigger: in a Play session in `Test`, a click at screenshot pixels divided by 1.25 missed the Character Creator's Confirm button (the screen stayed). In the same session, execute_luau failed on `Lighting.Technology` ("lacking capability RobloxScript").
 - Hypothesis: the viewport has a 58 px GUI inset and the screenshot is scaled, so pixel maths drifts; `Technology` is a protected property.
-- Rule: for a game GUI button, find its path with execute_luau (Client) and click with `user_mouse_input` `instance_path: "LocalPlayer.PlayerGui.<Gui>.<...>"`. Leave `Lighting.Technology` out of read scripts. `screen_capture` during Play shows the client view with its GUI, which works as UI evidence.
+- Rule: for a game GUI button, find its path with execute_luau (Client) and click with `user_mouse_input` `instance_path: "LocalPlayer.PlayerGui.<Gui>.<...>"`. Leave `Lighting.Technology` out of read scripts, and `workspace.StreamingPauseMode` too (not a valid member; read `StreamingEnabled`, `StreamingMinRadius`, `StreamingTargetRadius`, `StreamingIntegrityMode`). `screen_capture` during Play shows the client view with its GUI, which works as UI evidence.
 - Evidence: lead session 2026-12-10: an instance_path click on `CharacterCreator.Content.Footer.Confirm` closed the creator (capture UI_ColdJoin_HUD2)
 - Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-14
+
+### L-028 · 2026-12-14 · Test a ProximityPrompt from execute_luau with InputHoldBegin; separate execute_luau calls run one after another
+- Trigger: a waystone trip test needed the prompt fired and the server watched at once. A server watcher sent in the same message as the client trigger ran first, timed out after 20 s, and only then did the trigger run. Triggering the prompt itself worked from the client.
+- Hypothesis: the MCP server runs execute_luau calls in order, even when they are sent in parallel; a client execute_luau may call `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` like the player's own input.
+- Rule: to press a prompt in a test, move the character next to it (server `PivotTo`), then in a Client call run `prompt:InputHoldBegin(); task.wait(prompt.HoldDuration + 0.2); prompt:InputHoldEnd()`. Never rely on two execute_luau calls overlapping: fire the action first, then read the result in the next call (poll inside it with `task.wait`).
+- Evidence: Gameeee session 2026-12-14: InputHoldBegin on the bridgehead waystone opened the travel panel (ok=true); the parallel watcher returned `sawTravel=false` before the trigger call ran
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-029 · 2026-12-14 · Play runs on a copy of the place taken at start; Edit changes made meanwhile are not in it
+- Trigger: world fixes made in the Edit DataModel while a Play session ran did not show in that session's Server or Client reads, and edits made in Play were gone after Stop.
+- Hypothesis: Studio copies the Edit DataModel into the Play DataModels when Play starts, and throws them away at Stop.
+- Rule: stop Play, edit in Edit, start Play again to test; never edit the world inside Play and expect it to stay (except throwaway test state such as attributes, which you reset before Stop anyway).
+- Evidence: Gameeee session 2026-12-14 (RuneDoor and invisible-wall fixes re-tested after a Play restart)
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words

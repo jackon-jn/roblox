@@ -38,6 +38,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: repo:roblox
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-005 · 2026-12-14 · World QA: invisible greybox volumes are walls, and art meshes hide their colliders from raycasts
+- Trigger: a world QA pass on the Gameeee map found 4 forgotten greybox volumes (Transparency 1, CanCollide true) blocking ridge and castle routes. The first grounding scan also called many props "floating": the art MeshParts had CanQuery false and sat over plain collider parts, so raycasts passed through the art. Samples on wedge ramps taken right at the edge missed the slope.
+- Hypothesis: blockout volumes outlive the blockout once art covers them; artists turn CanQuery off on detail meshes so only the collider answers queries.
+- Rule: scan for invisible collidable parts (skip parts named `...Collider` that sit inside visible art) and archive them, never delete. Ground props against the union of queryable hits and the bounding boxes of non-queryable art. Sample wedges on a grid inset about 5% from the edges.
+- Evidence: Gameeee session 2026-12-14, tools/world/qa_scan.luau in jackon-jn/gameee (invisible 4 → 0; grounding, clearance and roadside 0 after fixes; place version 113)
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-006 · 2026-12-14 · Before "fixing" a NoPath or moving a landmark, read the design and the code that assumes the layout
+- Trigger: pathfinding from spawn returned NoPath behind the west ridge, and an updraft was added to fix it; the route was a rune puzzle (a door that opens after 7 hidden runes), so the updraft let players skip it and was removed. Separately, moving the forge 340 studs east to its own quarter left the intro hint saying "the anvil ahead", hidden at 250 studs, so new players were sent the wrong way.
+- Hypothesis: map edits are checked against geometry, not against the systems that read the map's layout.
+- Rule: for each NoPath, first check the spec for a gate (doors, seals, puzzles) and test the gate opened. After moving a landmark, grep the code and spec for its old position, distance constants and words like "ahead", "below", "centre", and fix them in the same change.
+- Evidence: Gameeee session 2026-12-14 (RuneDoor tested open at RunesFound 7; forge hint fixed in commit f9218b0)
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-007 · 2026-12-14 · A worker's "skip when unchanged" check compared each tick with the last tick, so slow change never wrote
+- Trigger: a Sonnet worker made the lighting loop skip property writes unless the clock or weather moved more than 0.001 since the last tick; the last value was saved every tick, written or not, so any change slower than 0.001 per tick was never applied. The worker also reported that a running day moves 0.002 per tick, so the skip saved nothing in play.
+- Hypothesis: the optimisation was written from the audit item, not from measured cost.
+- Rule: review every subagent optimisation for (1) the comparison base: compare with the last written value, never the last seen one, and (2) whether it removes work in normal play; revert it when it does not.
+- Evidence: Gameeee session 2026-12-14, the Ambience hunk reverted before commit f9218b0
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
