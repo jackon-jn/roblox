@@ -255,6 +255,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
 
+### L-032 · 2026-12-14 · An imported Blender kit's meshes carry a 180° Y turn; check facing on an asymmetric piece before placing
+- Trigger: the Gameeee kit (five GLB uploads, 229 meshes) placed from the GLB coordinates came out mirrored: Stair_A rises toward -Z in the GLB but toward +Z in the imported MeshPart's own frame.
+- Hypothesis: the Roblox importer bakes a 180° turn about Y into the mesh data, so the part frame and the source file's frame differ by that turn.
+- Rule: map source coordinates to the place with `part.CFrame.Rotation * CFrame.Angles(0, math.pi, 0)`. Prove it on one piece whose front differs from its back (stairs, a door) before placing a whole kit.
+- Evidence: Gameeee session 2026-12-14, `tools/world/assemble_kit.luau` (gameee repo): 75 kit models built with the turn, doors and stairs face the right way in captures.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-033 · 2026-12-14 · Uploaded meshes collide as coarse convex pieces; walkable meshes get invisible box colliders
+- Trigger: on the Bridge_A kit mesh the default collision sloped from the deck up to the parapets, so a character walking the deck rode up the sides. Thin lamp posts had the same kind of oversized hulls.
+- Hypothesis: a MeshPart's collision is a few convex hulls (the default CollisionFidelity), which cannot follow a flat deck between two walls.
+- Rule: set `CanCollide = false` on the mesh and add invisible, anchored box parts for what players stand on or bump into (deck, parapets, piers, a lamp pole). Purely decorative pieces (grass, flowers, reeds, far mountains) need no collision and no queries at all.
+- Evidence: Gameeee playtest 2026-12-14: a character set down at three points on the bridge settled at Y 2.7 with `FloorMaterial` Cobblestone (the DeckCollider), state Running.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-034 · 2026-12-14 · In Team Create only one person's Rojo can sync; "already syncing" means stop, and the place runs their code
+- Trigger: Rojo Connect in the Gameeee place (Team Create) failed; the plugin's `ErrorMessage` TextBox read "Could not sync because user 'omivie' is already syncing". A playtest before that had no `CycleStart` attribute: ServerScriptService held only the other person's scripts (Fireball, TestDummies).
+- Hypothesis: the Rojo plugin allows one live sync per Team Create place, and the scripts saved in the place are whatever the last syncer served.
+- Rule: before a playtest that depends on your code, check that your systems are in the place (for example `ServerScriptService` children). If Rojo says someone else is syncing, click Okay, stop your own Rojo server, and verify what you can without your code (structure reads, captures); say in the report what could not run. Do not disconnect the other person.
+- Evidence: Gameeee session 2026-12-14 (Rojo 7.7.1, Windows): error text read through `PluginGuiService`; `ServerScriptService.Server` = Folder [Fireball, TestDummies].
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
