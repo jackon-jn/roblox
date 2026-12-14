@@ -75,9 +75,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
 - Hypothesis: the tool moves the Humanoid only, the default camera keeps its look vector, and a ProximityPrompt shows only while its part is on screen.
 - Rule: after `character_navigation`, turn the camera once in the Client DM with `cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir)`. The camera script reads its own look vector back every frame, so the turn holds through later walks. Check `WorldToViewportPoint` gives onScreen=true before reporting a prompt or visual bug.
-- Evidence: Lantern Expedition diag-facing playtest 2026-11-28. After the turn: onScreen=true, PromptShown and PromptTriggered fired, and the keypress won the run.
+- Evidence: Lantern Expedition diag-facing playtest 2026-11-28. After the turn: onScreen=true, PromptShown and PromptTriggered fired, and the keypress won the run. Gameee 2026-12-15: `prompt:InputHoldBegin()` from execute_luau did nothing at 5.6 studs (PromptShown never fired, camera left Scriptable elsewhere); with the camera aimed at the stone, shown=true and the panel opened. The same rule holds for a PivotTo setup, not only `character_navigation`.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-11-28
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-15
 
 ### L-010 · 2026-11-28 · The Device Simulator takes the device first: SetOrientationAsync errors until SetDeviceAsync has picked a phone
 - Trigger: a phone-layout playtest called `StudioDeviceSimulatorService:SetOrientationAsync` before choosing a device. It failed with "orientation can only be set on mobile (phone or tablet) devices", so the whole run audited the 850×685 desktop viewport. Roblox's own skill (rbx-device-simulator-lua) says orientation can be pre-set.
@@ -222,6 +222,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: lead session 2026-12-10: an instance_path click on `CharacterCreator.Content.Footer.Confirm` closed the creator (capture UI_ColdJoin_HUD2)
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+
+### L-028 · 2026-12-15 · execute_luau shows one return value: build one string
+- Trigger: Gameee hub build 2026-12-15: reads ending `return a, b` and `return s:gsub(...)` came back with only part of what they returned.
+- Hypothesis: the tool prints the first return value; `gsub` returns the string and a count.
+- Rule: end every read with a single `return table.concat(parts, "\n")` or one `string.format`; wrap a `gsub` call in parentheses to keep only the string.
+- Evidence: Gameee (place 92802777016008) dress and soundscape reads, 2026-12-15
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words

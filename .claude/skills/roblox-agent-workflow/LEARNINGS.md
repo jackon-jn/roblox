@@ -38,6 +38,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: repo:roblox
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-005 · 2026-12-15 · The luau-check hook checks another repo's files against this repo's sourcemap
+- Trigger: Gameee build 2026-12-15: every edit to a `C:\dev\gameee` file got "Unknown require" from the PostToolUse luau-check hook, while luau-lsp run from that repo with its own sourcemap was clean.
+- Hypothesis: the hook is set in this repo's `.claude/settings.json` and uses this repo's `sourcemap.json` for any `.luau` path.
+- Rule: when the edited file lives in another repo, ignore the hook's require errors and run there `rojo sourcemap <project>.json -o sourcemap.json` then `luau-lsp analyze` with that sourcemap; StyLua and Selene results from the hook still count.
+- Evidence: gameee branch jackon-jn/unwritten-hub, commits b23af15 and 36c4991 (luau-lsp clean in gameee)
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-006 · 2026-12-15 · StyLua re-wraps lines, so exact-text patches written before it stop matching
+- Trigger: Gameee build 2026-12-15: a Python find-and-replace patch failed its exactly-once check because the hook's StyLua run had wrapped the target line after the previous edit.
+- Hypothesis: the PostToolUse hook formats the file after each edit, so the text on disk differs from the text written.
+- Rule: build patch targets from a fresh read of the file after the last format, and keep each target to one statement; assert the match count before writing.
+- Evidence: unwritten_dress.luau pass 4, 2026-12-15
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
