@@ -63,13 +63,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
 
-### L-008 · 2026-10-11 · screen_capture is black while Studio is minimised, and leaves SurfaceGuis out
+### L-008 · 2026-10-11 · screen_capture is blank (black or white) while Studio is minimised, and leaves SurfaceGuis out
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
-- Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
+- Update 2026-12-15 (jackon-jn's Windows 11 PC): the blank frame was pure white with only the view cube drawn, and the cube did not move when `camera_position` changed. Studio went minimised twice in one session; `IsIconic` on the RobloxStudioBeta main window was true both times, and `ShowWindow(hwnd, 9)` fixed the next capture.
+- Rule: if captures are blank (black, or white with just the view cube), check whether the Studio window is minimised (`IsIconic`) and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
 - Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers)
 - Scope: global (Windows)
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-15
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
