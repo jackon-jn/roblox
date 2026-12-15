@@ -223,6 +223,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-028 · 2026-12-15 · execute_luau puts the camera type back when its call ends, even when game code changed it
+- Trigger: a Client call that waited for an intro to finish left the camera Scriptable after the intro had handed it back (Custom). The console said "The execute_luau changed camera type. Resetting from Enum.CameraType.Custom back to Enum.CameraType.Scriptable". The camera then stopped following the character, and a photo prompt 3.5 studs away never showed (off screen, see L-009).
+- Hypothesis: the Assistant's execute_luau saves `CameraType` at the start of a call and restores it at the end, whoever changed it in between.
+- Rule: never keep one execute_luau call open across a scripted camera change (intro, cutscene, travel); wait for it with short separate calls. To set the camera type yourself, do it in `task.delay(0.5, ...)` so it runs after the call. If a prompt or view check fails, read `CameraType` and the console for that line first.
+- Evidence: Gameeee playtest 2026-12-15: after `task.delay` set Custom, PromptShown fired and E opened photo mode (caption "Day 1 · Clear skies · The Diver's Leap")
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-029 · 2026-12-15 · A dead prompt can be losing its key to a nearer prompt; InputHoldBegin on it does nothing
+- Trigger: a zipline "Ride" prompt (E, range 8) never showed and `InputHoldBegin` moved the player 0 studs. A photo prompt (also E, OnePerButton) sat 6.2 studs away and was nearer to the character, so it held the key.
+- Hypothesis: with `Exclusivity` OnePerButton only the best prompt per key shows, and `InputHoldBegin` on a prompt that is not shown is ignored.
+- Rule: before calling a prompt broken, list every enabled prompt on the same key whose distance to it is under the sum of both `MaxActivationDistance`s. Fix by moving one so the gap exceeds that sum (or a different key). Test with PromptShown plus a real `user_keyboard_input` keyPress, not `InputHoldBegin`.
+- Evidence: Gameeee 2026-12-15: photo spot moved 20.2 studs away; PromptShown "Ride", one E press rode 80 studs to 5 studs from the landing
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-030 · 2026-12-15 · Rojo 7.7 refuses to connect while another person in the place holds its session lock
+- Trigger: in a Team Create place, Connect did nothing while the other developer (in the place) had synced from their own project.
+- Hypothesis: `ServerStorage.__Rojo_SessionLock` (ObjectValue) names the syncing player; the plugin refuses while `Value` is another player whose `Parent` is set.
+- Rule: only with the user's OK, set that `Value` to nil in the Edit DM, then connect. Serve a project with `"$ignoreUnknownInstances": true` on every script folder so the other person's scripts stay, and tell the user that the other person's next connect from a project without it will offer to delete yours.
+- Evidence: Gameeee 2026-12-15: after clearing the lock, Connect and Accept synced 11 server and 18 client systems next to the other developer's scripts; stopping `rojo serve` set the lock back to nil
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
