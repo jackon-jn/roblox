@@ -67,9 +67,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers)
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-15: a minimised window gave a white capture, fixed by `ShowWindow` then `SetForegroundWindow`
 - Scope: global (Windows)
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-15
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -244,6 +244,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: `ServerStorage.__Rojo_SessionLock` (ObjectValue) names the syncing player; the plugin refuses while `Value` is another player whose `Parent` is set.
 - Rule: only with the user's OK, set that `Value` to nil in the Edit DM, then connect. Serve a project with `"$ignoreUnknownInstances": true` on every script folder so the other person's scripts stay, and tell the user that the other person's next connect from a project without it will offer to delete yours.
 - Evidence: Gameeee 2026-12-15: after clearing the lock, Connect and Accept synced 11 server and 18 client systems next to the other developer's scripts; stopping `rojo serve` set the lock back to nil
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-031 · 2026-12-16 · A model uploaded through Open Cloud and inserted with insert_asset arrives as a package
+- Trigger: every GLB uploaded with `open_cloud_invoke` POST `/assets/v1/assets` (assetType Model) and inserted with `insert_asset` came back with `isPackage: true` and a PackageLink inside.
+- Hypothesis: the Assets API publishes the model as a package asset, so Studio links the copy to it.
+- Rule: right after the insert, destroy every `PackageLink` under the model (execute_luau, Edit DM), then move, split or restyle it. Poll GET `/assets/v1/operations/{id}` until `done` and moderation is Approved before the insert.
+- Evidence: Gameeee 2026-12-16: six GLB imports (trees, props, golem, mounts, stag, trees v2) all returned `isPackage: true`; after the links were removed, assembly split 131 meshes into kit models with no unmatched mesh.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-032 · 2026-12-16 · user_keyboard_input Escape opens the Roblox menu instead of closing game UI
+- Trigger: in Play, a keyPress of Escape to close the game's full-screen map opened the Roblox escape menu, and the map stayed open under it.
+- Hypothesis: the core scripts take Escape before game input sees it.
+- Rule: close game UI with the game's own key or button (here M, the map's toggle); if the escape menu opened, press Escape again to close it before the next step.
+- Evidence: Gameeee 2026-12-15 map test: Escape opened the menu; M closed the map.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
