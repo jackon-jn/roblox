@@ -263,6 +263,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-16
 
+### L-033 · 2026-12-16 · A prompt parented to a tall part sits at its centre, off screen from standing height
+- Trigger: E at the foot of a 31.8-stud portal plane did nothing; its ProximityPrompt (parented to the plane) hung at the plane's centre, 15 studs up, and was off screen with the default camera (L-009). A player would see no prompt at all.
+- Hypothesis: a prompt shows at its parent's position, and a part's position is its centre.
+- Rule: for any part taller than about 8 studs, parent the prompt to an Attachment about 4 studs above the part's foot (`Position = Vector3.new(0, 4 - size.Y / 2, 0)`), and keep the server's range check against the part. Prove it with the default camera, not a camera set by script.
+- Evidence: Gameeee 2026-12-16: attachment at (307.5, 39.7, -38) onScreen=true with the default camera; E opened the portal menu
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-034 · 2026-12-16 · A cast right after a terrain write still hits the old voxels
+- Trigger: a Blockcast in the same `execute_luau` call as a `FillRegion(Air)` reported terrain in the carved shaft; ReadVoxels and a Blockcast in the next call showed it empty.
+- Hypothesis: terrain collision is rebuilt after the write, not within the same frame.
+- Rule: check a terrain edit with `ReadVoxels`, or cast in a later call (or after a `task.wait()`), before deciding the edit failed.
+- Evidence: Gameeee 2026-12-16, forest well shaft: the hit at (-904, -0.4, 892.2) was gone in the next call
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
