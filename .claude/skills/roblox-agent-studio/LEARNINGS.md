@@ -247,6 +247,38 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-031 · 2026-12-15 · execute_luau keeps a ModuleScript's first require result across calls; require a Clone to run the edited code
+- Trigger: Rojo synced an edit to a world-building ModuleScript (`ServerStorage.WorldTools.aev_layout`), but the next execute_luau that required it built the old layout (plateau radius 118 instead of the new 96).
+- Hypothesis: execute_luau's require cache is separate from the running game's, but it persists between execute_luau calls in the same DataModel, so a module is loaded once per Studio session.
+- Rule: for tool modules you edit and re-run, call `require(module:Clone())`, and have that module require its own dependencies through `:Clone()` too. Never conclude an edit "did nothing" before ruling out the cache.
+- Evidence: Gameeee 2026-12-15: with `:Clone()` the rebuild read HUB_FLAT 96 and the plateau shrank as edited
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-032 · 2026-12-15 · Terrain filled to height h is walked on about 2 studs higher; measure the surface before standing parts on it
+- Trigger: buildings placed at the height the terrain script wrote sank into the ground; a raycast read the surface of a fill to y 20 at y 21.8.
+- Hypothesis: a full voxel's drawn surface sits above its nominal top (4-stud voxels, surface smoothing).
+- Rule: after writing terrain, raycast down at a few build spots and compare with the intended height; correct the fill (or the part heights) by the measured offset instead of trusting the number written.
+- Evidence: Gameeee 2026-12-15: `aev_terrain` fills to h - 2 (`LIFT = 2`); in Play a character on the hub read root y 23, so the ground sits at the intended 20
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-033 · 2026-12-15 · CollectionService tags travel with archived instances; GetTagged still returns them from ServerStorage
+- Trigger: the old map moved to `ServerStorage.MapArchive` still carried tags (Waystone 9, NightGlow 214, FrontierSeal 22, TrainingDummy 4, IntroCamera 3); server systems that use GetTagged would have registered the old waystones and seals.
+- Hypothesis: GetTagged covers the whole DataModel the script can see, not only Workspace.
+- Rule: when archiving tagged world content, strip every tag in the archive in the same step (or keep a record of them in an attribute), and count tags under Workspace only when auditing a map.
+- Evidence: Gameeee 2026-12-15: one pass over the archive folders removed the tags; GetTagged counts then matched the new greybox only
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-034 · 2026-12-15 · generate_material makes 4 variants at StudsPerTile 10 and may add ornament; ask for plain surfaces and tune the tile size
+- Trigger: building a 15-material library, 4 of 19 generations came back with busy patterns (a lattice on cloth, swirls on iron, floral relief on gold, an orange dirt), and cobbles at StudsPerTile 10 read as small tiles.
+- Hypothesis: the generator favours decorative detail unless the prompt rules it out; it always writes `MaterialService.AssistantMaterials["Material: <name>"]` with `<name>` plus `<name>1..3`, all at StudsPerTile 10.
+- Rule: put "plain, no pattern, no ornament" in the prompt for base materials; judge each on a sample board with a 5-stud reference block at 10 and 40 studs; set StudsPerTile on all four variants per material (cobbles 18); delete rejected folders; `Part.Color` tints a variant, so keep maps neutral and tint in code.
+- Evidence: Gameeee 2026-12-15: the four plain regenerations passed the board; cobbles read right at 18; a Studio read confirmed every variant the look table names exists with the expected BaseMaterial
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
