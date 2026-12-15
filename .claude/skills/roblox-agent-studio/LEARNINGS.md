@@ -223,6 +223,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
+### L-028 · 2026-12-15 · A terrain surface sits at the top cell's centre plus occupancy times 4, not at the cell top
+- Trigger: a deck laid on a slope stayed buried; WriteVoxels with full cells up to y 40 rendered the ground near 40, and the deck at 36.4 was inside it (Gameeee, 2026-12-15).
+- Hypothesis: the mesher places the surface by the top voxel's occupancy, measured from that voxel's centre, not by the cell boundary.
+- Rule: to put terrain flush under a part at height h, write the cell below full and the cell containing h with occupancy (h - its centre) / 4, Air above; raycast in a separate execute_luau call to confirm (a raycast in the same call as the write does not see it).
+- Evidence: occupancy 0.6 in the cell centred at 34 put the surface at 36.4 under the deck, read back by raycast, 2026-12-15.
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-029 · 2026-12-15 · Two Rojo projects serving one Team Create place overwrite each other's code
+- Trigger: in Play the Intro never finished; the place's Shared, Server and Client folders held another project's Fireball scripts (its project file also lists this place in servePlaceIds), and none of the game's systems.
+- Hypothesis: Rojo replaces the children of every folder it maps; whoever syncs last owns the code, with no warning to the other.
+- Rule: before a code playtest in a Team Create place, read `StarterPlayerScripts.Client` children in Edit and compare with `src/client/Systems`; if they differ, ask the user before re-syncing, and give each project its own place in servePlaceIds.
+- Evidence: Gameeee 2026-12-15, Client held only `Fireball` and `FireballFx`; console clean, so only the missing IntroDone attribute showed it.
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
