@@ -162,10 +162,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-020 · 2026-12-10 · screen_capture in Play: camera_position is ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
 - Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow.
 - Hypothesis: in Play the capture uses the player camera; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
-- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel.
-- Evidence: live session 2026-12-10 (Windows)
+- Trigger (2026-12-15): two client frame samples in the Gameee hub came back as a flat 66.7 ms (p95 68, worst 70) with `Stats.RenderGPUFrameTime` 0.0, while the same scene had measured 18 ms earlier; one play's captures and an Edit capture came back pure white for a few calls, then rendered again.
+- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. A client frame sample with GPU 0.0 and an average pinned at 66.7 ms is this throttle, not the scene: discard it, and report frame time as not measured unless the Studio window is focused. A pure-white capture: stop Play, then capture again.
+- Evidence: live session 2026-12-10 (Windows); Gameee 2026-12-15, the two 66.7 ms samples against the earlier 18.0 ms one (GPU 1.9 ms).
 - Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-15
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
