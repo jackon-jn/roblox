@@ -247,6 +247,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-031 · 2026-12-16 · GetAssetFetchStatus says Failure for meshes that load fine after a string-id PreloadAsync
+- Trigger: a missing-asset check ran `ContentProvider:PreloadAsync` on 961 content id strings; 172 ids were then marked Failure and the console printed "Asset type does not match requested type" for each. All 533 meshes still opened with `AssetService:CreateEditableMeshAsync` and every flagged image with `CreateEditableImageAsync`.
+- Hypothesis: a bare id string carries no asset type, so the preload fetches a mesh as the wrong type and caches that failure; re-preloading fails again in 0.2 s.
+- Rule: never judge missing assets by `PreloadAsync` on id strings or by `GetAssetFetchStatus` after it. Open each unique id with `CreateEditableMeshAsync(Content.fromUri(id), {FixedSize = true})` or `CreateEditableImageAsync`, in batches that stop near 80 s and return the next index (this also gives `#GetFaces()` for triangle budgets).
+- Evidence: Gameeee 2026-12-16: 533 meshes in 5 batches, 0 failed, largest 9,928 triangles; 35 images all opened
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-032 · 2026-12-16 · ChangeHistoryService recording returns nil inside execute_luau
+- Trigger: an edit script wrapped in `TryBeginRecording` / `FinishRecording` ended with "Argument 1 missing or nil"; `TryBeginRecording` had returned nil, but every edit before the error had already applied.
+- Hypothesis: the MCP run already sits inside its own recording, so a nested one is refused.
+- Rule: don't wrap `execute_luau` edits in a recording; after an error, read the state back before re-running so nothing applies twice.
+- Evidence: Gameeee 2026-12-16: chains, shield, photo spots and rune stones read back at their new positions after the error
+- Scope: global
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-16
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
