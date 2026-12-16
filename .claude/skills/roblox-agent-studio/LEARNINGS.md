@@ -67,9 +67,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers)
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-16, blank captures until `ShowWindowAsync(hwnd, 4)` from PowerShell
 - Scope: global (Windows)
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-16
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -246,6 +246,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-15: after clearing the lock, Connect and Accept synced 11 server and 18 client systems next to the other developer's scripts; stopping `rojo serve` set the lock back to nil
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-031 · 2026-12-16 · `rojo serve` exits when a watched file vanishes; restart it and reconnect from the plugin widget
+- Trigger: during a long build, `rojo serve` stopped with "Os NotFound" at `change_processor.rs` line 172 after an agent's temporary file in the served tree was deleted; Studio kept the old scripts and showed the Rojo error panel.
+- Hypothesis: Rojo 7.7 treats a file that disappears between the change event and its read as fatal.
+- Rule: when synced code stops updating, check that the serve task is alive first. Restart it on the same port, then in the Rojo widget click Okay on the error panel and Connect; confirm `ServerStorage.__Rojo_SessionLock` names you and a changed file's `Source` arrived before trusting a test. Keep scratch files out of the served folders.
+- Evidence: Gameeee 2026-12-16: after restart and Connect the widget showed localhost:34890, and an edited builder's new `Source` was readable in Studio within 1 s
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-032 · 2026-12-16 · In Claude Code auto mode, an execute_luau sent in parallel with a Bash call can come back with no verdict
+- Trigger: an execute_luau batched in one message with a Bash call returned a "no verdict" refusal from the auto-mode check instead of running.
+- Hypothesis: the auto-mode reviewer judges the batch together and gave up on the mixed pair.
+- Rule: send a Studio call that changes or reads the place in its own message when the first try returns no verdict; do not rewrite it or route it another way.
+- Evidence: Gameeee 2026-12-16: the same execute_luau, re-sent alone, ran
+- Scope: env:claude-code-auto-mode
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
