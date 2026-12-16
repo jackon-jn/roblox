@@ -250,10 +250,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-031 · 2026-12-16 · `rojo serve` exits when a watched file vanishes; restart it and reconnect from the plugin widget
 - Trigger: during a long build, `rojo serve` stopped with "Os NotFound" at `change_processor.rs` line 172 after an agent's temporary file in the served tree was deleted; Studio kept the old scripts and showed the Rojo error panel.
 - Hypothesis: Rojo 7.7 treats a file that disappears between the change event and its read as fatal.
-- Rule: when synced code stops updating, check that the serve task is alive first. Restart it on the same port, then in the Rojo widget click Okay on the error panel and Connect; confirm `ServerStorage.__Rojo_SessionLock` names you and a changed file's `Source` arrived before trusting a test. Keep scratch files out of the served folders.
-- Evidence: Gameeee 2026-12-16: after restart and Connect the widget showed localhost:34890, and an edited builder's new `Source` was readable in Studio within 1 s
+- Rule: when synced code stops updating, check that the serve task is alive first. Restart it on the same port, then in the Rojo widget click Okay on the error panel and Connect; confirm `ServerStorage.__Rojo_SessionLock` names you and a changed file's `Source` arrived before trusting a test. Keep scratch files out of the served folders, and stop the serve before a `git checkout` or pull that changes the served tree (a branch switch triggers the same crash).
+- Evidence: Gameeee 2026-12-16: after restart and Connect the widget showed localhost:34890, and an edited builder's new `Source` was readable in Studio within 1 s; Gameeee 2026-12-17: `git checkout main` after a merge crashed the serve at `change_processor.rs` line 179, restart + Okay + Connect recovered it
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
 
 ### L-032 · 2026-12-16 · In Claude Code auto mode, an execute_luau sent in parallel with a Bash call can come back with no verdict
 - Trigger: an execute_luau batched in one message with a Bash call returned a "no verdict" refusal from the auto-mode check instead of running.
@@ -279,11 +279,19 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
 
-### L-035 · 2026-12-17 · Synthetic clicks and keys from the MCP do not fire a GuiButton's `Activated`
-- Trigger: `user_mouse_input` clicks by coordinates and by `instance_path`, `ButtonA` with `GuiService.SelectedObject` set, and `Return` with `instance_path` all left a book on page 1; keyboard input bound through InputActions (T, G, B, Z) did work in the same session.
-- Hypothesis: the injected input reaches the 3D/InputAction layer but not the GUI button hit-testing that raises `Activated`.
-- Rule: prove GUI screens by state reads (`Text`, `Visible`, `AbsoluteSize`) and screenshots, and drive them through their InputAction keys; list "button click not driven" under not verified instead of retrying clicks. `Lighting.Technology` is deprecated and RobloxScript-only (gone from the Properties panel too): read and set its replacements `Lighting.LightingStyle` (Realistic = old Future look) and `Lighting.PrioritizeLightingQuality` instead, which execute_luau can do.
-- Evidence: Gameeee 2026-12-17: four click/key attempts on MemoryBook "Next >", page stayed "Page 1 of 3"; Z hold resized the minimap 168 -> 420 -> 168
+### L-035 · 2026-12-17 · An `instance_path` click hits the first child with that name: give the button a unique name first
+- Trigger: `user_mouse_input` with `instance_path` `...Cover.TextButton` left a book on page 1; three sibling buttons (Back, Next, Close) were all named `TextButton`, so the click went to the first (the hidden Back). A coordinate click from `AbsolutePosition` plus the GUI inset also missed. Keyboard input bound through InputActions (T, G, B, Z) worked.
+- Hypothesis: the tool resolves the path like `FindFirstChild`, and its viewport coordinates are not the GUI's AbsolutePosition space.
+- Rule: in the playtest Client, rename the target button to a unique name with execute_luau (the rename is lost when Play stops), then click it by `instance_path`; read the state change (page label, `Visible`) to prove it. `Lighting.Technology` is deprecated and RobloxScript-only (gone from the Properties panel too): read and set its replacements `Lighting.LightingStyle` (Realistic = old Future look) and `Lighting.PrioritizeLightingQuality` instead, which execute_luau can do.
+- Evidence: Gameeee 2026-12-17: after renaming "Next >" to `QaNext`, two `instance_path` clicks moved the MemoryBook from "Page 1 of 3" to "Page 3 of 3"; earlier four click/key attempts on the shared name had left it on page 1
+- Scope: global
+- Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-17
+
+### L-036 · 2026-12-17 · `Humanoid:MoveTo` from the Server does not walk a player's character; call it in the Client
+- Trigger: a walk test (can a character climb the hub dais without jumping) ran `MoveTo` on the server for 12 s and the character never moved.
+- Hypothesis: the player's client owns its character's physics and its control script keeps overriding the move target.
+- Rule: run walk tests in the Client DataModel and repeat `MoveTo` every ~0.3 s inside the loop; count `Humanoid.StateChanged` to `Jumping` to prove no jump happened.
+- Evidence: Gameeee 2026-12-17: server MoveTo stayed at x -45 for 12 s; client MoveTo reached the dais deck (feet 52.00) from three sides in 1.5-2.2 s with 0 jumps
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
