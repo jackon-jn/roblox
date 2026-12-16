@@ -247,6 +247,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-031 · 2026-12-17 · Studio Play has a frame-time floor: compare a performance A/B with a no-map baseline, and remove content only in a throwaway session
+- Trigger: the Gameeee hub view measured 42.4 ms (23.6 FPS) in Play at quality Level21. With the whole map removed on the client it was still 21.6 ms (46 FPS), so Studio could never show 60 FPS there. Moving the map on the client also left the sky black for the rest of that play session.
+- Hypothesis: Studio's editor adds a fixed cost to every frame on this PC. Client-side reparenting of streamed content breaks streaming and lighting state until play restarts.
+- Rule: for a frame-time A/B in Studio, measure RenderStepped over 4-5 s together with `Stats.RenderCPUFrameTime`, `Stats.RenderGPUFrameTime` and the client's BasePart count. First take a no-map baseline in a throwaway play session, restart play, then report every result against that baseline. Never claim 60 FPS from Studio. Try `workspace.StreamingTargetRadius` early: it was the largest single cost.
+- Evidence: Gameeee 2026-12-17, same two views: radius 2500 gave 40.4/45.2 ms with 40,304/47,664 parts streamed; 1024 gave 22.9/22.8 ms with 12,998/15,341 parts, and the screenshots looked nearly the same.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-032 · 2026-12-17 · Under the Device Simulator, size a HUD from a full-screen ScreenGui's AbsoluteSize, not the camera, and pick devices by id
+- Trigger: on the iPad the HUD took its small-phone layout and overlapped the touch jump button: when the layout code ran, `workspace.CurrentCamera.ViewportSize` still held the previous device's size. Device names in the simulator were shown in Korean, so matching by name failed.
+- Hypothesis: the camera's viewport size updates a frame or more after a device switch, and the ScreenGui is laid out first. Device names follow Studio's language; ids do not.
+- Rule: compute screen-size layout branches from a ScreenGui that covers the screen below the top bar (`CoreUISafeInsets`), using `AbsoluteSize`. A `TopbarSafeInsets` gui is only the top bar strip (58 px high), so it cannot measure height. Choose devices with ids from `GetDeviceListAsync` (`iphone_17_pro`, `samsung_galaxy_a06`, `ipad_pro_M5_13in`).
+- Evidence: Gameeee 2026-12-17: switching the check to `screen.AbsoluteSize` put the iPad on the large layout with no overlap; the A06 below-topbar gui read 705x280.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-033 · 2026-12-17 · Movement tests: user_keyboard_input lags about 0.3 s, so test air moves from high up, and steer runs with camera waypoints
+- Trigger: a double jump then glide test from the ground missed its timing every time, because each key reached the game about 0.3 s late and the character had landed. A sprint run through a hub drifted off the route, because the movement is camera-relative and the camera kept turning.
+- Hypothesis: the tool's input is queued through the Studio window; a short jump is shorter than the delay.
+- Rule: test air inputs (double jump, glide, air dash) after teleporting the character about 900 studs up, so there is time for several delayed keys. For a timed run, hold W and set `workspace.CurrentCamera.CFrame` to face each waypoint in turn from `execute_luau`, using short separate calls (see L-028).
+- Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
