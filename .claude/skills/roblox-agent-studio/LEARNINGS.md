@@ -282,7 +282,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-035 · 2026-12-17 · Synthetic clicks and keys from the MCP do not fire a GuiButton's `Activated`
 - Trigger: `user_mouse_input` clicks by coordinates and by `instance_path`, `ButtonA` with `GuiService.SelectedObject` set, and `Return` with `instance_path` all left a book on page 1; keyboard input bound through InputActions (T, G, B, Z) did work in the same session.
 - Hypothesis: the injected input reaches the 3D/InputAction layer but not the GUI button hit-testing that raises `Activated`.
-- Rule: prove GUI screens by state reads (`Text`, `Visible`, `AbsoluteSize`) and screenshots, and drive them through their InputAction keys; list "button click not driven" under not verified instead of retrying clicks. `Lighting.Technology` can be neither read nor set from execute_luau (RobloxScript capability): ask the user to check it by hand.
+- Rule: prove GUI screens by state reads (`Text`, `Visible`, `AbsoluteSize`) and screenshots, and drive them through their InputAction keys; list "button click not driven" under not verified instead of retrying clicks. `Lighting.Technology` is deprecated and RobloxScript-only (gone from the Properties panel too): read and set its replacements `Lighting.LightingStyle` (Realistic = old Future look) and `Lighting.PrioritizeLightingQuality` instead, which execute_luau can do.
 - Evidence: Gameeee 2026-12-17: four click/key attempts on MemoryBook "Next >", page stayed "Page 1 of 3"; Z hold resized the minimap 168 -> 420 -> 168
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
