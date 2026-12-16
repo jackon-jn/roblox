@@ -266,8 +266,16 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-033 · 2026-12-17 · Movement tests: user_keyboard_input lags about 0.3 s, so test air moves from high up, and steer runs with camera waypoints
 - Trigger: a double jump then glide test from the ground missed its timing every time, because each key reached the game about 0.3 s late and the character had landed. A sprint run through a hub drifted off the route, because the movement is camera-relative and the camera kept turning.
 - Hypothesis: the tool's input is queued through the Studio window; a short jump is shorter than the delay.
-- Rule: test air inputs (double jump, glide, air dash) after teleporting the character about 900 studs up, so there is time for several delayed keys. For a timed run, hold W and set `workspace.CurrentCamera.CFrame` to face each waypoint in turn from `execute_luau`, using short separate calls (see L-028).
-- Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s.
+- Rule: test air inputs (double jump, glide, air dash) after teleporting the character about 900 studs up, so there is time for several delayed keys. For a timed run, hold W and set `workspace.CurrentCamera.CFrame` to face each waypoint in turn from `execute_luau`, using short separate calls (see L-028). Send a jump as `keyDown`, a `wait` of about 120 ms, then `keyUp`: a `keyPress` (down and up at once) fired no `JumpRequest` at all.
+- Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s. Later the same day, two `keyPress` Space steps in the air gave 0 JumpRequests, while two 120 ms holds gave exactly 2.
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+
+### L-034 · 2026-12-17 · To test a fresh copy of a running ModuleScript, require it where it sits, never a clone
+- Trigger: `require(mod:Clone())` in `execute_luau` failed with "Requested module experienced an error while loading" (`attempt to index nil` at its first `script.Parent...` require), because a clone has no parent. A rename made before the failure also stayed in the game until it was undone by hand.
+- Hypothesis: `execute_luau` keeps its own `require` cache (see the CLAUDE.md note), so `require(mod)` already returns a separate copy whose state the running game cannot see or change.
+- Rule: call `require(mod)` on the original instance to get a separate copy for hook tests. Put any rename or other change to the running game after the last call that can fail, or undo it in a `pcall` cleanup.
+- Evidence: Gameeee 2026-12-17: `require(mod)` of CombatHud gave a separate copy whose `start()` built a second HUD; `setSlot` before `start`, `setUltCharge(0.9995)` and a cancelled cooldown were all measured on it, and the running HUD was untouched.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
