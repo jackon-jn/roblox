@@ -247,6 +247,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
 
+### L-031 · 2026-12-17 · user_mouse_input by instance_path fails until the GUI exists; wait for it first
+- Trigger: right after `start_stop_play`, a click on `LocalPlayer.PlayerGui.Title.Column.Buttons.Roll` returned "Instance not found"; the title screen had not been built yet.
+- Hypothesis: the tool resolves the path once, at call time; it does not wait for the client to create the GUI.
+- Rule: before clicking a GUI by `instance_path`, run a Client `execute_luau` that does `PlayerGui:WaitForChild("<Gui>", 20)` and returns whether the button exists, then click.
+- Evidence: Gameeee 2026-12-17: the same click succeeded after `WaitForChild("Title")` returned "ready", in two playtests
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+
+### L-032 · 2026-12-17 · With Studio API access off, ProfileStore runs as a mock and DataStore calls only warn
+- Trigger: the console showed `StudioAccessToApisNotAllowed` for SetAsync and GetSortedAsync and "[ProfileStore]: Roblox API services unavailable - data will not be saved", while the game ran normally.
+- Hypothesis: ProfileStore falls back to an in-memory mock when DataStores are refused, so a session works but nothing persists.
+- Rule: in a place with API access off, these lines are expected and are not errors of the change under test; a save or load check needs API access on (Game Settings > Security) in a dev place keyed away from real data.
+- Evidence: Gameeee 2026-12-17 playtests: title roll, intro and grove checks all ran with these three warnings and no errors
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
