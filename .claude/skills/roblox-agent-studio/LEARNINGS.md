@@ -263,6 +263,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: env:claude-code-auto-mode
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
 
+### L-033 · 2026-12-16 · `ContentProvider:PreloadAsync` reports Failure for images that render fine in a Studio playtest
+- Trigger: a world-map image uploaded by the Studio user, used in a group game, came back `Enum.AssetFetchStatus.Failure` from PreloadAsync with a raw "rbxassetid://" string, and so did a public Roblox image; a screenshot showed the map image drawn on screen.
+- Hypothesis: in the Studio play client, PreloadAsync on raw content strings does not reflect what an ImageLabel can load.
+- Rule: do not use PreloadAsync status as proof that an image is broken or fine; open the UI and take a screenshot, then read `ImageLabel.IsLoaded` if you need a number.
+- Evidence: Gameeee 2026-12-16: PreloadAsync Failure on image 117112162176674, while the WorldMap screenshot showed the heightmap with its kingdom tints
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-034 · 2026-12-16 · A test teleport into a landmark's collision drops the character through the terrain
+- Trigger: a server-side PivotTo to a point in the Sylvana kingdom sent the character to y -205 and once to -1990 (respawn); it looked like unstreamed terrain. The point was 66 studs from the World Tree's axis, inside its trunk, whose collision is one convex Hull 150 studs in radius; physics pushed the character down through terrain that is only about 20 studs thick. A point 300 studs away held at once.
+- Hypothesis: a character placed inside an anchored part's collision is ejected along the shortest way out, which can be down through a thin terrain layer.
+- Rule: before calling a fall after a test teleport a world bug, check the target is clear: `workspace:GetPartsInPart` with a small probe part at the target (bounding-box queries like GetPartBoundsInBox are not enough: they use bounding boxes). Pick targets on open ground, and stream first (`RequestStreamAroundAsync`) with the root anchored.
+- Evidence: Gameeee 2026-12-16: (2350, 2050) fell, (2200, 2300) and (600, 600) stood on the ground in the same session
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
