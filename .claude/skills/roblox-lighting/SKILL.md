@@ -79,6 +79,7 @@ end)
 
 ### Common Pitfalls
 - Brightness >3 washes out. Density >0.5 = soup. Max 2-3 post effects.
+- Neon on a big landmark reads as a flat, unshaded blob up close; switch it to Neon only beyond a camera distance (client) so it glows through fog from afar and keeps its material near.
 - Avoid black Ambient. Technology is deprecated; it and its replacements are Studio-only.
 
 ### References
