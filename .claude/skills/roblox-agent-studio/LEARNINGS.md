@@ -162,10 +162,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-020 · 2026-12-10 · screen_capture in Play: camera_position is ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
 - Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow.
 - Hypothesis: in Play the capture uses the player camera; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
-- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel.
+- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. Before any frame-time read, focus Studio: on Windows `(New-Object -ComObject WScript.Shell).AppActivate(<studio pid>)` in PowerShell (2026-12-17: 15 fps unfocused, 42 fps focused in the same view).
 - Evidence: live session 2026-12-10 (Windows)
 - Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
@@ -268,6 +268,20 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: the tool returns the tail of the log up to a size limit, and freshly uploaded assets each log that warning once or twice while Roblox prepares them.
 - Rule: when the console is truncated, run `execute_luau` in both Server and Client that loops `LogService:GetLogHistory()` and returns the count and first lines of `Enum.MessageType.MessageError` entries (and warnings other than the asset one). Report those counts as the console check.
 - Evidence: Gameeee 2026-12-17 matte stone playtest: truncated console; LogService read gave 0 errors on Server and Client and 0 other warnings
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-034 · 2026-12-17 · Measure a visual change's cost with SceneAnalysisService per graphics level, not with frame time
+- Trigger: before and after a visual pass, Studio Play frame time barely moved (it has a floor of about 25 ms and swings with focus), so it could not show whether the change helped.
+- Hypothesis: the Studio playtest is not a good stand-in for a player's GPU. Draw calls and triangles from the renderer show the cost on every device.
+- Rule:
+  - In the Client DM, with a fixed camera, set `settings().Rendering.QualityLevel = Enum.QualityLevel.LevelNN` and wait 3 to 4 s.
+  - Read `game:GetService("SceneAnalysisService"):GetTriangleCompositionAsync()` (Client Play only; it returns `Sizes.Drawcalls`, `Sizes.Triangles` and per-category `Children`, shadows included). Do it at levels 21, 8 and 4, before and after.
+  - To find what a group costs, set `LocalTransparencyModifier = 1` on its parts and read again.
+  - Put `QualityLevel` back to Automatic afterwards.
+- Evidence: Gameeee 2026-12-17 spawn view:
+  - at level 8, 1,367 → 1,227 draw calls and a shadow pass of 289 → 157 after small and ground-cover parts stopped casting shadows;
+  - at level 4, hiding all foliage saved only 13 draw calls, so the opaque buildings are the next target.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
