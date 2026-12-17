@@ -309,6 +309,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
+### L-038 · 2026-12-17 · One CollectionService tag anywhere in a model keeps the whole model out of SLIM
+- Trigger: the 35 hub houses (814 parts, the largest opaque draw-call cost) could not take `LevelOfDetail = SLIM`, because each had one window part tagged `NightGlow` that a client system recolours at night.
+- Hypothesis: SLIM bakes a static stand-in, so a model whose descendants are tagged, changed at runtime, unanchored or scripted is not a safe candidate; a tag is how the code finds the parts it changes.
+- Rule: before setting SLIM, list the tags on every descendant. Move the tagged parts into a sibling model (`<Name>_Glow`), keep their tags, then set SLIM on the rest. Prefer a few large spatial groups to thousands of small SLIM models (the docs warn that thousands hurt performance). `Workspace.EnableSLIMAvatars` errors as "not a valid member" in Studio builds without the beta.
+- Evidence: Gameeee 2026-12-17: 35 window parts moved, 35 houses SLIM, `CollectionService:GetTagged("NightGlow")` still 645 in a playtest with no errors; 225 untagged cluster models also set.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-039 · 2026-12-17 · Worker subagents have no Studio MCP tools; the lead does the Studio part
+- Trigger: a Sonnet worker briefed to measure SFX loudness in Studio returned without measurements; its tool list has no `mcp__Roblox_Studio__*` tools.
+- Hypothesis: the `worker` agent type lists only file, shell and web tools.
+- Rule: brief workers only for file, shell and web work; keep `execute_luau`, playtests and measurements in the main session, or use the `playtester` agent, which has the Studio tools.
+- Evidence: Gameeee 2026-12-17, the measurements were redone in the main session (AudioPlayer, Wire and AudioAnalyzer RMS in Edit).
+- Scope: env:claude-code
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-040 · 2026-12-17 · The luau-check hook misreports requires in another repo; run that repo's own checks
+- Trigger: editing `C:\dev\gameee` files from a session started in `C:\dev\roblox`, the PostToolUse luau-check hook reported "Unknown require: unsupported path" on every sibling `require(script.Parent.X)`.
+- Hypothesis: the hook analyses with the session repo's `sourcemap.json`, which does not contain the other repo's files.
+- Rule: ignore require errors from the hook on files outside the session repo; run that repo's own stylua, selene, `rojo sourcemap` and `luau-lsp analyze` from its folder before calling it clean.
+- Evidence: Gameeee 2026-12-17: the hook flagged Waystones; gameee's own luau-lsp analyze, selene and 38/38 specs were clean.
+- Scope: env:claude-code
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
