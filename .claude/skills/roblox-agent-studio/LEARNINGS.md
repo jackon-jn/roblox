@@ -285,6 +285,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
+### L-035 · 2026-12-17 · AudioEmitter's default curve mutes distant sounds; give one-shots a linear curve
+- Trigger: distant ambient one-shots (ravens, gusts) placed 90 to 220 studs from the camera through a new `AudioEmitter` were silent, though their `AudioPlayer` reported IsReady and IsPlaying.
+- Hypothesis: an `AudioEmitter` with an empty distance curve uses inverse-square falloff, so anything more than a few dozen studs away is near zero.
+- Rule: for a sound meant to carry, call `emitter:SetDistanceAttenuation({ [0] = 1, [range] = 0 })` before parenting it, with `range` past the farthest spawn distance; read it back with `GetDistanceAttenuation()`.
+- Evidence: Gameeee 2026-12-17, the Raven emitter read back `0=1, 330=0` after the fix; one-shots spawn at 90 to 220 studs.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-036 · 2026-12-17 · Level new sounds by measured RMS in Edit mode, not by ear or the store's volume
+- Trigger: twelve new Creator Store sounds ranged from RMS 0.004 (night crickets) to 0.305 (rumble) at the same `Volume`, so one mix value per bus made some inaudible and some harsh.
+- Hypothesis: store audio is not normalised, and an agent cannot listen.
+- Rule: in Edit mode, wire `AudioPlayer` -> `Wire` -> `AudioAnalyzer`, `Play()`, sample `RmsLevel` and `PeakLevel` every frame for about 4 s, then set each cue's base volume so the products land near each other. `AudioPlayer.Volume` accepts values above 1 (5 read back as 5). Keep the measured numbers in a comment next to the volumes.
+- Evidence: Gameeee 2026-12-17, AudioMix cue volumes set from the measured table (QuestChime 2.5, StoneCreak 0.12, Hit 0.35).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-037 · 2026-12-17 · Read the HUD's occupied rectangles before placing a new card
+- Trigger: a new pop-up card placed at the left edge, mid-height, covered the minimap and the quest objective; only the playtest screenshot showed it.
+- Hypothesis: the layout was picked from free space in one guess, not from the HUD that already exists.
+- Rule: before placing a new ScreenGui element, read the `AbsolutePosition`/`AbsoluteSize` of every visible HUD frame in a Client playtest (and the touch controls' area on phone), then place into a gap and recheck with a screenshot.
+- Evidence: Gameeee 2026-12-17, the Moments card moved to bottom centre, 124 px up, clear of the vitals bar, minimap and ability buttons (screenshot after the move).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
