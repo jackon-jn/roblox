@@ -263,6 +263,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
+### L-033 · 2026-12-17 · get_console_output is cut off by asset-loading warnings; count errors from LogService
+- Trigger: in a playtest of a place with many new MaterialVariants and meshes, `get_console_output` came back "[TRUNCATED DUE TO LENGTH LIMIT]" and showed only "Asset content representation is being generated" warnings, so any error was hidden.
+- Hypothesis: the tool returns the tail of the log up to a size limit, and freshly uploaded assets each log that warning once or twice while Roblox prepares them.
+- Rule: when the console is truncated, run `execute_luau` in both Server and Client that loops `LogService:GetLogHistory()` and returns the count and first lines of `Enum.MessageType.MessageError` entries (and warnings other than the asset one). Report those counts as the console check.
+- Evidence: Gameeee 2026-12-17 matte stone playtest: truncated console; LogService read gave 0 errors on Server and Client and 0 other warnings
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
