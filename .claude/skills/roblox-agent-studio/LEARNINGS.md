@@ -162,10 +162,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-020 · 2026-12-10 · screen_capture in Play: camera_position is ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
 - Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow.
 - Hypothesis: in Play the capture uses the player camera; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
-- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel.
+- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. Before any frame-time read, focus Studio: on Windows `(New-Object -ComObject WScript.Shell).AppActivate(<studio pid>)` in PowerShell (2026-12-17: 15 fps unfocused, 42 fps focused in the same view).
 - Evidence: live session 2026-12-10 (Windows)
 - Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
@@ -261,6 +261,76 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: in a place with API access off, these lines are expected and are not errors of the change under test; a save or load check needs API access on (Game Settings > Security) in a dev place keyed away from real data.
 - Evidence: Gameeee 2026-12-17 playtests: title roll, intro and grove checks all ran with these three warnings and no errors
 - Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-033 · 2026-12-17 · get_console_output is cut off by asset-loading warnings; count errors from LogService
+- Trigger: in a playtest of a place with many new MaterialVariants and meshes, `get_console_output` came back "[TRUNCATED DUE TO LENGTH LIMIT]" and showed only "Asset content representation is being generated" warnings, so any error was hidden.
+- Hypothesis: the tool returns the tail of the log up to a size limit, and freshly uploaded assets each log that warning once or twice while Roblox prepares them.
+- Rule: when the console is truncated, run `execute_luau` in both Server and Client that loops `LogService:GetLogHistory()` and returns the count and first lines of `Enum.MessageType.MessageError` entries (and warnings other than the asset one). Report those counts as the console check.
+- Evidence: Gameeee 2026-12-17 matte stone playtest: truncated console; LogService read gave 0 errors on Server and Client and 0 other warnings
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-034 · 2026-12-17 · Measure a visual change's cost with SceneAnalysisService per graphics level, not with frame time
+- Trigger: before and after a visual pass, Studio Play frame time barely moved (it has a floor of about 25 ms and swings with focus), so it could not show whether the change helped.
+- Hypothesis: the Studio playtest is not a good stand-in for a player's GPU. Draw calls and triangles from the renderer show the cost on every device.
+- Rule:
+  - In the Client DM, with a fixed camera, set `settings().Rendering.QualityLevel = Enum.QualityLevel.LevelNN` and wait 3 to 4 s.
+  - Read `game:GetService("SceneAnalysisService"):GetTriangleCompositionAsync()` (Client Play only; it returns `Sizes.Drawcalls`, `Sizes.Triangles` and per-category `Children`, shadows included). Do it at levels 21, 8 and 4, before and after.
+  - To find what a group costs, set `LocalTransparencyModifier = 1` on its parts and read again.
+  - Put `QualityLevel` back to Automatic afterwards.
+- Evidence: Gameeee 2026-12-17 spawn view:
+  - at level 8, 1,367 → 1,227 draw calls and a shadow pass of 289 → 157 after small and ground-cover parts stopped casting shadows;
+  - at level 4, hiding all foliage saved only 13 draw calls, so the opaque buildings are the next target.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-035 · 2026-12-17 · AudioEmitter's default curve mutes distant sounds; give one-shots a linear curve
+- Trigger: distant ambient one-shots (ravens, gusts) placed 90 to 220 studs from the camera through a new `AudioEmitter` were silent, though their `AudioPlayer` reported IsReady and IsPlaying.
+- Hypothesis: an `AudioEmitter` with an empty distance curve uses inverse-square falloff, so anything more than a few dozen studs away is near zero.
+- Rule: for a sound meant to carry, call `emitter:SetDistanceAttenuation({ [0] = 1, [range] = 0 })` before parenting it, with `range` past the farthest spawn distance; read it back with `GetDistanceAttenuation()`.
+- Evidence: Gameeee 2026-12-17, the Raven emitter read back `0=1, 330=0` after the fix; one-shots spawn at 90 to 220 studs.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-036 · 2026-12-17 · Level new sounds by measured RMS in Edit mode, not by ear or the store's volume
+- Trigger: twelve new Creator Store sounds ranged from RMS 0.004 (night crickets) to 0.305 (rumble) at the same `Volume`, so one mix value per bus made some inaudible and some harsh.
+- Hypothesis: store audio is not normalised, and an agent cannot listen.
+- Rule: in Edit mode, wire `AudioPlayer` -> `Wire` -> `AudioAnalyzer`, `Play()`, sample `RmsLevel` and `PeakLevel` every frame for about 4 s, then set each cue's base volume so the products land near each other. `AudioPlayer.Volume` accepts values above 1 (5 read back as 5). Keep the measured numbers in a comment next to the volumes.
+- Evidence: Gameeee 2026-12-17, AudioMix cue volumes set from the measured table (QuestChime 2.5, StoneCreak 0.12, Hit 0.35).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-037 · 2026-12-17 · Read the HUD's occupied rectangles before placing a new card
+- Trigger: a new pop-up card placed at the left edge, mid-height, covered the minimap and the quest objective; only the playtest screenshot showed it.
+- Hypothesis: the layout was picked from free space in one guess, not from the HUD that already exists.
+- Rule: before placing a new ScreenGui element, read the `AbsolutePosition`/`AbsoluteSize` of every visible HUD frame in a Client playtest (and the touch controls' area on phone), then place into a gap and recheck with a screenshot.
+- Evidence: Gameeee 2026-12-17, the Moments card moved to bottom centre, 124 px up, clear of the vitals bar, minimap and ability buttons (screenshot after the move).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-038 · 2026-12-17 · One CollectionService tag anywhere in a model keeps the whole model out of SLIM
+- Trigger: the 35 hub houses (814 parts, the largest opaque draw-call cost) could not take `LevelOfDetail = SLIM`, because each had one window part tagged `NightGlow` that a client system recolours at night.
+- Hypothesis: SLIM bakes a static stand-in, so a model whose descendants are tagged, changed at runtime, unanchored or scripted is not a safe candidate; a tag is how the code finds the parts it changes.
+- Rule: before setting SLIM, list the tags on every descendant. Move the tagged parts into a sibling model (`<Name>_Glow`), keep their tags, then set SLIM on the rest. Prefer a few large spatial groups to thousands of small SLIM models (the docs warn that thousands hurt performance). `Workspace.EnableSLIMAvatars` errors as "not a valid member" in Studio builds without the beta.
+- Evidence: Gameeee 2026-12-17: 35 window parts moved, 35 houses SLIM, `CollectionService:GetTagged("NightGlow")` still 645 in a playtest with no errors; 225 untagged cluster models also set.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-039 · 2026-12-17 · Worker subagents have no Studio MCP tools; the lead does the Studio part
+- Trigger: a Sonnet worker briefed to measure SFX loudness in Studio returned without measurements; its tool list has no `mcp__Roblox_Studio__*` tools.
+- Hypothesis: the `worker` agent type lists only file, shell and web tools.
+- Rule: brief workers only for file, shell and web work; keep `execute_luau`, playtests and measurements in the main session, or use the `playtester` agent, which has the Studio tools.
+- Evidence: Gameeee 2026-12-17, the measurements were redone in the main session (AudioPlayer, Wire and AudioAnalyzer RMS in Edit).
+- Scope: env:claude-code
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-040 · 2026-12-17 · The luau-check hook misreports requires in another repo; run that repo's own checks
+- Trigger: editing `C:\dev\gameee` files from a session started in `C:\dev\roblox`, the PostToolUse luau-check hook reported "Unknown require: unsupported path" on every sibling `require(script.Parent.X)`.
+- Hypothesis: the hook analyses with the session repo's `sourcemap.json`, which does not contain the other repo's files.
+- Rule: ignore require errors from the hook on files outside the session repo; run that repo's own stylua, selene, `rojo sourcemap` and `luau-lsp analyze` from its folder before calling it clean.
+- Evidence: Gameeee 2026-12-17: the hook flagged Waystones; gameee's own luau-lsp analyze, selene and 38/38 specs were clean.
+- Scope: env:claude-code
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
 <!-- Example (delete once you have a real entry):
