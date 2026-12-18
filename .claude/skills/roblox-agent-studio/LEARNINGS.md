@@ -138,8 +138,8 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-017 · 2026-12-10 · The Rojo widget can be clicked without the user: it is a PluginGui, so pass plugin_gui_id to user_mouse_input
 - Trigger: connecting Rojo to a dev place needed the Connect click in the plugin widget (Windows, Studio with the built-in MCP, Rojo 7.7.1). The widget is not in the viewport, so a plain click does not reach it. An old error panel ("Couldn't connect...") sat over it with an Okay button.
 - Hypothesis: the widget is a PluginGui under PluginGuiService named "Rojo 7.7.1", and `user_mouse_input` reaches it only when given that gui's id.
-- Rule: in Edit mode read the AbsolutePosition of the widget's TextButton and TextBox with `execute_luau`, then click with `user_mouse_input` and `plugin_gui_id` `edit_user_RojoManagedPlugin.rbxm_Rojo 7.7.1`. Click Okay on an old error panel first. No Accept prompt appeared for a sync into a matching tree.
-- Evidence: live session 2026-12-10 (Windows, Rojo 7.7.1)
+- Rule: in Edit mode read the AbsolutePosition of the widget's TextButton and TextBox with `execute_luau`, then click with `user_mouse_input` and `plugin_gui_id` `edit_user_RojoManagedPlugin.rbxm_Rojo <plugin version>`: the installed Studio plugin's version, not the CLI's (`Rojo 7.7.1` on 2026-12-10; `Rojo 7.8.0` after `rojo plugin install` with Rojo 7.8.0). Click Okay on an old error panel first. No Accept prompt appeared for a sync into a matching tree.
+- Evidence: live session 2026-12-10 (Windows, Rojo 7.7.1); the plugin names its widget `"Rojo " .. Version.display(Config.version)` (rojo-rbx/rojo `plugin/src/App/init.lua`, v7.7.1 and v7.8.0)
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
