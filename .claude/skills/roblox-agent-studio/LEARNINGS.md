@@ -333,6 +333,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: env:claude-code
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
 
+### L-041 · 2026-12-18 · Fingerprint every script in a shared place before a Rojo sync
+- Trigger: before syncing gameee main into the Team Create place Gameeee, a length-and-hash fingerprint of all 283 scripts against main's 259 files found 10 main files changed in the place and 8 new modules (world map art, fog of war, pins, settings, 4 new save keys) that exist in no branch and on no disk of this PC.
+- Hypothesis: another machine or session synced unpushed work into the same place; Rojo with `$ignoreUnknownInstances` keeps unknown scripts but overwrites known ones, so a sync from main would have reverted those 10 files under that work.
+- Rule: before `rojo serve` into a place another person or machine also syncs into, hash each `LuaSourceContainer` under the project roots in `execute_luau` and compare with the branch; any changed file that is in no branch stops the sync until its owner says.
+- Evidence: Gameeee 2026-12-18: 250 matched, 10 of main missing, 33 extra (omivie's Fireball scripts, old Market/ContinentTerrain/Passes leftovers, and the unpushed map work); sync held, user asked.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
