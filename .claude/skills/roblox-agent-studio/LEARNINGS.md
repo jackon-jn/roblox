@@ -354,8 +354,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-18:
   - Cutting 757 thin or small shadow casters in the hub saved 0.41-0.43M shadow triangles at level 21 in the in-call A/B, and nothing at level 8.
   - RenderFidelity Performance set in Edit cut level-4 triangles by 9-24% but added 26-47 draw calls, so it was reverted.
+- Trigger 2 (2026-12-19, captures): a colour A/B of a glowing tree crown, taken in separate `screen_capture` calls a few minutes apart near dusk, looked different for a reason other than the change: the same amber read gold, then salmon, then blue-grey as the game clock ran from 16:20 to 16:35.
+- Rule 2: for a look A/B with screen_capture, pin the game's clock with `execute_luau` right before each capture (in Gameeee, set the `CycleStart` attribute from `WorldClock.elapsedFor(hour)`), take the A and B captures back to back from the same camera, and compare only those pairs.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-19
 
 ### L-043 · 2026-12-18 · Teleport the player from the Client DM, not the Server DM
 - Trigger: in a Gameeee playtest on 2026-12-18, setting `HumanoidRootPart.CFrame` from the Server DM returned the new position. The Client DM then read the character still at spawn, so the zone mood under test never applied. One later client teleport, made while the join flow was still running, was undone the same way.
@@ -381,6 +383,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-18: the old copy was destroyed. A rescan found no other duplicates, and all 8 synced fingerprints matched the branch.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
+### L-046 · 2026-12-19 · A black shape filling part of a capture can be the camera inside a small part; raycast from the camera before blaming a mesh
+- Trigger: every capture from one camera position near a waystone showed a black quad over the lower half of a distant tree. Hiding the suspect crown mesh, swapping its material and turning off the client code changed nothing. Four captures and a wrong theory ("the crown mesh renders black") were spent first.
+- Hypothesis: `camera_position` was inside a thin rune part of the waystone obelisk. Its back faces cull, but the inner faces facing away from the camera draw as a dark quad.
+- Rule: when part of a capture is solid black or one flat colour that no setting changes, raycast in `execute_luau` from the camera position toward the look-at point (and a few nearby directions). A hit at a distance near 0 means the camera is inside geometry: move it a few studs, away from small parts, and capture again before investigating the scene.
+- Evidence: Gameeee 2026-12-19: the raycast from (1900, 150, 1940) hit `HRune` parts of the RuneObelisk at t ≈ 0; at (1886, 152, 1926) the quad was gone and the tree drew whole.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
