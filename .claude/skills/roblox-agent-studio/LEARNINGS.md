@@ -331,7 +331,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: ignore require errors from the hook on files outside the session repo; run that repo's own stylua, selene, `rojo sourcemap` and `luau-lsp analyze` from its folder before calling it clean.
 - Evidence: Gameeee 2026-12-17: the hook flagged Waystones; gameee's own luau-lsp analyze, selene and 38/38 specs were clean.
 - Scope: env:claude-code
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-18
 
 ### L-041 · 2026-12-18 · Fingerprint every script in a shared place before a Rojo sync
 - Trigger: before syncing gameee main into the Team Create place Gameeee, a length-and-hash fingerprint of all 283 scripts against main's 259 files found 10 main files changed in the place and 8 new modules (world map art, fog of war, pins, settings, 4 new save keys) that exist in no branch and on no disk of this PC.
@@ -354,6 +354,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-18:
   - Cutting 757 thin or small shadow casters in the hub saved 0.41-0.43M shadow triangles at level 21 in the in-call A/B, and nothing at level 8.
   - RenderFidelity Performance set in Edit cut level-4 triangles by 9-24% but added 26-47 draw calls, so it was reverted.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
+### L-043 · 2026-12-18 · Teleport the player from the Client DM, not the Server DM
+- Trigger: in a Gameeee playtest on 2026-12-18, setting `HumanoidRootPart.CFrame` from the Server DM returned the new position. The Client DM then read the character still at spawn, so the zone mood under test never applied. One later client teleport, made while the join flow was still running, was undone the same way.
+- Hypothesis: the client owns its character's physics, so the client's replicated position overwrites a server-side CFrame. The join flow (intro, spawn) can also move the character again after an early teleport.
+- Rule: in a playtest, move the local character in the Client DM, set `HumanoidRootPart.Anchored = true` to hold it, and read the position back after the wait. Stream the area in first from the Server DM with `player:RequestStreamAroundAsync(pos)`.
+- Evidence: Gameeee 2026-12-18: after the server teleport, the client read the character at 60, 48, 60 and the zone stayed DawnMeadow. After a client teleport with anchoring, it read -2880, 130, 330 and the Noctis night values applied (Ambient #4B5082).
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
 
