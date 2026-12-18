@@ -331,13 +331,37 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: ignore require errors from the hook on files outside the session repo; run that repo's own stylua, selene, `rojo sourcemap` and `luau-lsp analyze` from its folder before calling it clean.
 - Evidence: Gameeee 2026-12-17: the hook flagged Waystones; gameee's own luau-lsp analyze, selene and 38/38 specs were clean.
 - Scope: env:claude-code
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-18
 
 ### L-041 · 2026-12-18 · Fingerprint every script in a shared place before a Rojo sync
 - Trigger: before syncing gameee main into the Team Create place Gameeee, a length-and-hash fingerprint of all 283 scripts against main's 259 files found 10 main files changed in the place and 8 new modules (world map art, fog of war, pins, settings, 4 new save keys) that exist in no branch and on no disk of this PC.
 - Hypothesis: another machine or session synced unpushed work into the same place; Rojo with `$ignoreUnknownInstances` keeps unknown scripts but overwrites known ones, so a sync from main would have reverted those 10 files under that work.
 - Rule: before `rojo serve` into a place another person or machine also syncs into, hash each `LuaSourceContainer` under the project roots in `execute_luau` and compare with the branch; any changed file that is in no branch stops the sync until its owner says.
 - Evidence: Gameeee 2026-12-18: 250 matched, 10 of main missing, 33 extra (omivie's Fireball scripts, old Market/ContinentTerrain/Passes leftovers, and the unpushed map work); sync held, user asked.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
+### L-042 · 2026-12-18 · A/B a render change inside one Play call, switching it on and off in turn
+- Trigger: three ways a before/after render measurement in Gameeee was wrong on 2026-12-18:
+  - Shadow-pass numbers from two separate runs differed by up to 0.8M triangles at the same camera, more than the change being measured. The client day cycle moves the sun.
+  - Setting `MeshPart.RenderFidelity` in the Client DM printed `Cannot change SolidModel RenderFidelity during Run-Time` once per part. The "A/B" read noise as a gain.
+  - With Studio in the background, every view and quality level returned the same composition.
+- Hypothesis: the scene keeps changing on its own (sun, streaming, mesh LODs). Some properties can only be set in Edit. A Studio window that is not in front stops giving fresh frames to SceneAnalysisService.
+- Rule:
+  - For a property Play can set (CastShadow, Transparency), switch it on and off in turn, 3 rounds, inside one `execute_luau` call. Hold the camera with a `RenderStepped` connection and average the reads.
+  - For RenderFidelity, CollisionFidelity and other Edit-only properties, set them in Edit, start Play again, and compare at quality level 4. Opaque numbers there repeated within 1% across sessions; shadow numbers did not.
+  - If every read is identical, Studio is not rendering. `WScript.Shell.AppActivate` can return False. Press and release Alt with `keybd_event`, then call `SetForegroundWindow` on Studio's `MainWindowHandle`, and read again.
+- Evidence: Gameeee 2026-12-18:
+  - Cutting 757 thin or small shadow casters in the hub saved 0.41-0.43M shadow triangles at level 21 in the in-call A/B, and nothing at level 8.
+  - RenderFidelity Performance set in Edit cut level-4 triangles by 9-24% but added 26-47 draw calls, so it was reverted.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
+### L-043 · 2026-12-18 · Teleport the player from the Client DM, not the Server DM
+- Trigger: in a Gameeee playtest on 2026-12-18, setting `HumanoidRootPart.CFrame` from the Server DM returned the new position. The Client DM then read the character still at spawn, so the zone mood under test never applied. One later client teleport, made while the join flow was still running, was undone the same way.
+- Hypothesis: the client owns its character's physics, so the client's replicated position overwrites a server-side CFrame. The join flow (intro, spawn) can also move the character again after an early teleport.
+- Rule: in a playtest, move the local character in the Client DM, set `HumanoidRootPart.Anchored = true` to hold it, and read the position back after the wait. Stream the area in first from the Server DM with `player:RequestStreamAroundAsync(pos)`.
+- Evidence: Gameeee 2026-12-18: after the server teleport, the client read the character at 60, 48, 60 and the zone stayed DawnMeadow. After a client teleport with anchoring, it read -2880, 130, 330 and the Noctis night values applied (Ambient #4B5082).
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
 
