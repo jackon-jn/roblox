@@ -341,6 +341,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
 
+### L-042 · 2026-12-18 · A/B a render change inside one Play call, switching it on and off in turn
+- Trigger: three ways a before/after render measurement in Gameeee was wrong on 2026-12-18:
+  - Shadow-pass numbers from two separate runs differed by up to 0.8M triangles at the same camera, more than the change being measured. The client day cycle moves the sun.
+  - Setting `MeshPart.RenderFidelity` in the Client DM printed `Cannot change SolidModel RenderFidelity during Run-Time` once per part. The "A/B" read noise as a gain.
+  - With Studio in the background, every view and quality level returned the same composition.
+- Hypothesis: the scene keeps changing on its own (sun, streaming, mesh LODs). Some properties can only be set in Edit. A Studio window that is not in front stops giving fresh frames to SceneAnalysisService.
+- Rule:
+  - For a property Play can set (CastShadow, Transparency), switch it on and off in turn, 3 rounds, inside one `execute_luau` call. Hold the camera with a `RenderStepped` connection and average the reads.
+  - For RenderFidelity, CollisionFidelity and other Edit-only properties, set them in Edit, start Play again, and compare at quality level 4. Opaque numbers there repeated within 1% across sessions; shadow numbers did not.
+  - If every read is identical, Studio is not rendering. `WScript.Shell.AppActivate` can return False. Press and release Alt with `keybd_event`, then call `SetForegroundWindow` on Studio's `MainWindowHandle`, and read again.
+- Evidence: Gameeee 2026-12-18:
+  - Cutting 757 thin or small shadow casters in the hub saved 0.41-0.43M shadow triangles at level 21 in the in-call A/B, and nothing at level 8.
+  - RenderFidelity Performance set in Edit cut level-4 triangles by 9-24% but added 26-47 draw calls, so it was reverted.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
