@@ -1,8 +1,6 @@
 {
   "name": "game-new",
-  "servePlaceIds": [
-    92802777016008
-  ],
+  "servePlaceIds": [92802777016008],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
@@ -41,16 +39,17 @@
         "$properties": {
           "CanBeDropped": false,
           "ToolTip": "Click to swing.",
-          "Grip": [0, -1.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]
+          "Grip": [0, 1.45, 0, 0, 0, -1, 0, -1, 0, -1, 0, 0]
         },
         "Handle": {
-          "$className": "Part",
+          "$className": "MeshPart",
           "$properties": {
-            "Size": [0.2, 4, 0.5],
+            "MeshId": "rbxassetid://127026322207321",
+            "TextureID": "rbxassetid://103734698260938",
+            "Size": [2, 4.41635799407959, 0.3172394335269928],
+            "InitialSize": [2, 4.41635799407959, 0.3172394335269928],
             "CanCollide": false,
-            "Massless": true,
-            "Material": "Metal",
-            "Color": [0.75, 0.77, 0.8]
+            "Massless": true
           }
         }
       }
