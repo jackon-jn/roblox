@@ -69,7 +69,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: if captures are blank (black or white), check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
 - Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-18: white captures, `ShowWindow(hwnd, 4)` on the minimised Studio window, the next capture showed the scene
 - Scope: global (Windows)
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-18
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-19
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -362,8 +362,17 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: the client owns its character's physics, so the client's replicated position overwrites a server-side CFrame. The join flow (intro, spawn) can also move the character again after an early teleport.
 - Rule: in a playtest, move the local character in the Client DM, set `HumanoidRootPart.Anchored = true` to hold it, and read the position back after the wait. Stream the area in first from the Server DM with `player:RequestStreamAroundAsync(pos)`.
 - Evidence: Gameeee 2026-12-18: after the server teleport, the client read the character at 60, 48, 60 and the zone stayed DawnMeadow. After a client teleport with anchoring, it read -2880, 130, 330 and the Noctis night values applied (Ambient #4B5082).
+- Counter-evidence (2026-12-19, harmful): in Gameeee the client `PivotTo` was undone by the game's own server-side boundary guard (Frontier), which snaps the player back. A Server DM `player.Character:PivotTo(...)` held once the guard's bypass attribute (`FrontierBypass`) was set and `RequestStreamAroundAsync` had run: the server read 1700, 150.6, -1700, and the client's minimap and capture showed that area. So a game guard can undo either side's move. Look for one in the server code first, set its bypass, and always confirm the position in the Client DM.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+- Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-19
+
+### L-045 · 2026-12-19 · Walk the test character with PathfindingService waypoints, not one MoveTo
+- Trigger: in a Gameeee lift test, `Humanoid:MoveTo(platformCentre)` stopped at a railing beside the platform, so the ride started without the player. A single straight MoveTo from spawn to a far station also hit walls.
+- Hypothesis: `MoveTo` walks a straight line and gives up after 8 s when it is blocked. It does not route around railings or through gaps.
+- Rule: when a playtest checks that a player can walk somewhere, compute a path in the Client DM with `PathfindingService:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})`. MoveTo each waypoint in turn, with `MoveToFinished` and a timeout, and jump on the `Jump` waypoint action. Paths across thousands of studs fail with "path request is too long". For those, teleport near the target (see L-043), then pathfind the last stretch.
+- Evidence: Gameeee 2026-12-19: the path from spawn to the Sky Lift station took 26 waypoints in 5.8 s. After pathfinding onto the platform, the player rode with it at a relative offset of (0.4, 3.7, 1.0). All three lifts passed this way.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
 
 ### L-044 · 2026-12-18 · A narrow Rojo sync can add a second script next to the one already in the place; check for duplicate names after each sync
 - Trigger: a narrow sync project (`$ignoreUnknownInstances` at every level) gained a new `$path` for the client Waystones module. After Connect, the place held two `Waystones` ModuleScripts side by side: the old one (14,344 bytes) and the synced one (14,686).
