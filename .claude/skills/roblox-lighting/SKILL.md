@@ -80,7 +80,7 @@ end)
 ### Common Pitfalls
 - Brightness >3 washes out. Density >0.5 = soup. Max 2-3 post effects.
 - Neon on a big landmark reads as a flat, unshaded blob up close; switch it to Neon only beyond a camera distance (client) so it glows through fog from afar and keeps its material near.
-- Avoid black Ambient. Technology is deprecated; it and its replacements are Studio-only.
+- Avoid black Ambient. Technology is deprecated and not script-writable; its replacements `LightingStyle` and `PrioritizeLightingQuality` can be read and set from `execute_luau` in Edit. A brief that asks for "Future" lighting means `LightingStyle = Realistic`; `Soft` is the flat look. Read it back before calling lighting done, since an older place can load as Soft.
 
 ### References
 - Mood presets (Day, Golden Hour, Night, Horror, Underwater, Sci-Fi), zone tweens, full examples: `references/full.md`
