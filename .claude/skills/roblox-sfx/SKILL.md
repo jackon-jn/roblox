@@ -196,6 +196,18 @@ why this skill works by id and never asks anyone to take anything.
 in an open Studio would be unpleasant. `probe.lua` sets `Volume = 0`;
 `audition.lua`, `install.lua` and `tour.lua` set the real volume.
 
+**For a looping ambience role the top score can be the wrong sound.** On a real
+run (2026-12-15) `pick.py` chose "Theater Crowd 1" for a market murmur and a 4.8s
+"Water Fountain" for a fountain loop: both passed the gates. For a loop, set
+`min_len` to 15s or more, and choose by name among the candidates that passed the
+gates; the score only breaks ties between fitting names.
+
+**A loop on an Audio API `AudioEmitter` needs its own range.** The emitter's
+default attenuation runs 4 to 10000 studs, so set a curve
+(`SetDistanceAttenuation({[0]=1, [range*0.3]=1, [range]=0})`), and check that the
+spawn point sits inside at least one emitter's range; the first pass was silent at
+spawn (nearest emitter 95 studs away).
+
 **Roblox's own stock library scores a deliberate bonus.** Creator id 1 assets
 (the `91207…`-shaped ids) are consistent, always permitted and never deleted. If
 a run must be reproducible months later, prefer them.

@@ -63,21 +63,21 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-11
 
-### L-008 · 2026-10-11 · screen_capture is black or all white while Studio is minimised, and leaves SurfaceGuis out
-- Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. On 2026-12-18 the same minimised window gave all-white captures instead. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text.
+### L-008 · 2026-10-11 · screen_capture is black or white while Studio is minimised, Stats freeze, and SurfaceGuis are left out
+- Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text. From 2026-12-14 on the blank frame was often pure white (sometimes with only the view cube drawn, which did not move with `camera_position`), with `IsIconic` true.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
-- Rule: if captures are blank (black or white), check whether the Studio window is minimised and restore it with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (put it back with `SW_SHOWMINNOACTIVE` afterwards); to check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead.
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-18: white captures, `ShowWindow(hwnd, 4)` on the minimised Studio window, the next capture showed the scene
+- Rule: if captures are blank, read `IsIconic` on the Studio window (RobloxStudioBeta main window). If it is minimised, record the current foreground window, restore Studio with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (4; `ShowWindowAsync(hwnd, 4)` from PowerShell also worked), then read the foreground window again: Studio takes focus on restore despite the flag, so hand it straight back (`AttachThreadInput` to the foreground thread, then `SetForegroundWindow` + `BringWindowToTop` on the user's window). A restored window covered by other windows still captures, so leave it restored behind the user's window. The same goes for performance reads: while minimised, `Stats.SceneTriangleCount` and `SceneDrawcallCount` keep the last rendered frame's value, so restore before measuring and re-read after a camera move. To check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead. A pure-white capture with the window not minimised: stop Play, then capture again (L-020).
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change; 2026-12-15 later: `IsIconic` true, `ShowWindow(hwnd, 4)` (with `SetWindowPos HWND_BOTTOM` before and after) left Studio as the foreground window; `AttachThreadInput` + `SetForegroundWindow` (returned false) + `BringWindowToTop` put Windows Terminal back in front, and the next Edit capture behind it was a normal image; 2026-12-15 (B4 perf): Play client Stats read a constant 1,980,959 triangles / 1,163 draw calls at every camera while minimised, then 531,364 / 645 at the spawn view after `ShowWindow(hwnd, 4)`; 2026-12-15 and 2026-12-16: `IsIconic` true twice in one session, `ShowWindow(hwnd, 9)` and `ShowWindowAsync(hwnd, 4)` each fixed the next capture; Gameeee 2026-12-18: white captures again, `ShowWindow(hwnd, 4)` on the minimised Studio window, the next capture showed the scene
 - Scope: global (Windows)
-- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-19
+- Status: active · helpful 8 · harmful 1 · last_confirmed 2026-12-19
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
 - Hypothesis: the tool moves the Humanoid only, the default camera keeps its look vector, and a ProximityPrompt shows only while its part is on screen.
 - Rule: after `character_navigation`, turn the camera once in the Client DM with `cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir)`. The camera script reads its own look vector back every frame, so the turn holds through later walks. Check `WorldToViewportPoint` gives onScreen=true before reporting a prompt or visual bug.
-- Evidence: Lantern Expedition diag-facing playtest 2026-11-28. After the turn: onScreen=true, PromptShown and PromptTriggered fired, and the keypress won the run.
+- Evidence: Lantern Expedition diag-facing playtest 2026-11-28. After the turn: onScreen=true, PromptShown and PromptTriggered fired, and the keypress won the run. Gameee 2026-12-15: `prompt:InputHoldBegin()` from execute_luau did nothing at 5.6 studs (PromptShown never fired, camera left Scriptable elsewhere); with the camera aimed at the stone, shown=true and the panel opened. The same rule holds for a PivotTo setup, not only `character_navigation`.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-11-28
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-15
 
 ### L-010 · 2026-11-28 · The Device Simulator takes the device first: SetOrientationAsync errors until SetDeviceAsync has picked a phone
 - Trigger: a phone-layout playtest called `StudioDeviceSimulatorService:SetOrientationAsync` before choosing a device. It failed with "orientation can only be set on mobile (phone or tablet) devices", so the whole run audited the 850×685 desktop viewport. Roblox's own skill (rbx-device-simulator-lua) says orientation can be pre-set.
@@ -159,13 +159,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: repo:roblox
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
 
-### L-020 · 2026-12-10 · screen_capture in Play: camera_position is ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
-- Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow.
-- Hypothesis: in Play the capture uses the player camera; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused.
-- Rule: set the camera with `execute_luau` in the Client DM instead of passing `camera_position` in Play. Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. Before any frame-time read, focus Studio: on Windows `(New-Object -ComObject WScript.Shell).AppActivate(<studio pid>)` in PowerShell (2026-12-17: 15 fps unfocused, 42 fps focused in the same view).
-- Evidence: live session 2026-12-10 (Windows)
+### L-020 · 2026-12-10 · screen_capture in Play: camera_position may be ignored, a call can time out at 120 s, and Studio runs at about 15 fps unfocused
+- Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow. (4) 2026-12-13/14: in Play, `camera_position` with `look_at_position` set the view correctly in more than 15 captures, so (1) no longer holds every time. (5) 2026-12-14: a capture with `camera_position` showed a hazy second BookTower beside the real one; the game's Skyline copy (a BillboardGui reshaped every RenderStepped for the camera) was still laid out for the previous eye. The same view with the player camera already there showed one tower. (6) 2026-12-15: two client frame samples in the Gameee hub came back as a flat 66.7 ms (p95 68, worst 70) with `Stats.RenderGPUFrameTime` 0.0, while the same scene had measured 18 ms earlier.
+- Hypothesis: older Studio builds used the player camera for Play captures; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused. The capture moves the camera and renders before the game's RenderStepped code runs again, so anything the game lays out per frame for the camera is one jump behind.
+- Rule: in Play, pass `camera_position` and `look_at_position`, then check the capture shows that view; if it shows the player camera, set `CurrentCamera.CFrame` with `execute_luau` in the Client DM instead (mind L-028). Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. Before any frame-time read, focus Studio: on Windows `(New-Object -ComObject WScript.Shell).AppActivate(<studio pid>)` in PowerShell (2026-12-17: 15 fps unfocused, 42 fps focused in the same view). A client frame sample with GPU 0.0 and an average pinned at 66.7 ms is this throttle, not the scene: discard it, and report frame time as not measured unless the Studio window is focused. Before judging something the game redraws per frame for the camera (impostors, billboards, camera-facing UI), first bring the real camera to that eye (anchor the HumanoidRootPart there, hide the character with `LocalTransparencyModifier`, wait 1 s), then capture with the same `camera_position`; a ghost or offset seen only after a camera jump is a capture artifact.
+- Evidence: live session 2026-12-10 (Windows); gameee captures 2026-12-14 (Play_Skyline2_QL1, Play_Skyline2_QL3_Bridge, Play_Skyline3_QL1; HuntersCamp_QL21 ghost vs Play_HuntersCamp_QL21_settled); Gameee 2026-12-15, the two 66.7 ms samples against the earlier 18.0 ms one (GPU 1.9 ms)
 - Scope: env:windows
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 4 · harmful 1 · last_confirmed 2026-12-17
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
@@ -218,7 +218,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-027 · 2026-12-10 · In-game GUI clicks: aim by instance_path, not by screenshot pixels; Lighting.Technology is unreadable
 - Trigger: in a Play session in `Test`, a click at screenshot pixels divided by 1.25 missed the Character Creator's Confirm button (the screen stayed). In the same session, execute_luau failed on `Lighting.Technology` ("lacking capability RobloxScript").
 - Hypothesis: the viewport has a 58 px GUI inset and the screenshot is scaled, so pixel maths drifts; `Technology` is a protected property.
-- Rule: for a game GUI button, find its path with execute_luau (Client) and click with `user_mouse_input` `instance_path: "LocalPlayer.PlayerGui.<Gui>.<...>"`. Leave `Lighting.Technology` out of read scripts. `screen_capture` during Play shows the client view with its GUI, which works as UI evidence.
+- Rule: for a game GUI button, find its path with execute_luau (Client) and click with `user_mouse_input` `instance_path: "LocalPlayer.PlayerGui.<Gui>.<...>"`. Leave `Lighting.Technology` out of read scripts (its replacements `Lighting.LightingStyle` and `Lighting.PrioritizeLightingQuality` can be read and set), and `workspace.StreamingPauseMode` too (not a valid member; read `StreamingEnabled`, `StreamingMinRadius`, `StreamingTargetRadius`, `StreamingIntegrityMode`). If several sibling buttons share a name, see L-074. `screen_capture` during Play shows the client view with its GUI, which works as UI evidence.
 - Evidence: lead session 2026-12-10: an instance_path click on `CharacterCreator.Content.Footer.Confirm` closed the creator (capture UI_ColdJoin_HUD2)
 - Scope: env:windows
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
@@ -328,7 +328,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-040 · 2026-12-17 · The luau-check hook misreports requires in another repo; run that repo's own checks
 - Trigger: editing `C:\dev\gameee` files from a session started in `C:\dev\roblox`, the PostToolUse luau-check hook reported "Unknown require: unsupported path" on every sibling `require(script.Parent.X)`.
 - Hypothesis: the hook analyses with the session repo's `sourcemap.json`, which does not contain the other repo's files.
-- Rule: ignore require errors from the hook on files outside the session repo; run that repo's own stylua, selene, `rojo sourcemap` and `luau-lsp analyze` from its folder before calling it clean.
+- Rule: ignore require errors from the hook on files outside the session repo; run that repo's own stylua, selene, `rojo sourcemap` and `luau-lsp analyze` from its folder before calling it clean. (Since the hook checks a file from its own repo's root, this applies only to a repo without its own sourcemap and config.)
 - Evidence: Gameeee 2026-12-17: the hook flagged Waystones; gameee's own luau-lsp analyze, selene and 38/38 specs were clean.
 - Scope: env:claude-code
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-18
@@ -368,15 +368,287 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-19
 
-### L-045 · 2026-12-19 · Walk the test character with PathfindingService waypoints, not one MoveTo
-- Trigger: in a Gameeee lift test, `Humanoid:MoveTo(platformCentre)` stopped at a railing beside the platform, so the ride started without the player. A single straight MoveTo from spawn to a far station also hit walls.
-- Hypothesis: `MoveTo` walks a straight line and gives up after 8 s when it is blocked. It does not route around railings or through gaps.
-- Rule: when a playtest checks that a player can walk somewhere, compute a path in the Client DM with `PathfindingService:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})`. MoveTo each waypoint in turn, with `MoveToFinished` and a timeout, and jump on the `Jump` waypoint action. Paths across thousands of studs fail with "path request is too long". For those, teleport near the target (see L-043), then pathfind the last stretch.
-- Evidence: Gameeee 2026-12-19: the path from spawn to the Sky Lift station took 26 waypoints in 5.8 s. After pathfinding onto the platform, the player rode with it at a relative offset of (0.4, 3.7, 1.0). All three lifts passed this way.
+### L-044 · 2026-12-13 · A Studio window can get a new id when its place closes; list again before retrying
+- Trigger: on 2026-12-13 a read of Roblox's Studio MCP guide (create.roblox.com/docs/en-us/studio/mcp) found: "A Studio instance can get a new ID when its place closes, so agents call list_roblox_studios again after closing a place." The same page: each Studio instance has only one place open at a time.
+- Hypothesis: a call that fails with a "not found" or stale-target error after a place was closed, reopened or switched used the old id, not a broken connection. Not yet seen to be the cause of a real drop.
+- Rule: after a place closes or reopens, and after any Studio tool error that names the target, call `list_roblox_studios` again and use the new `id` as `studio_id` before retrying. Retrying with the old id does not count as a retry.
+- Evidence: Roblox's Studio MCP guide, read 2026-12-13 (rows for `close_place` and `open_place`, and the Studio instance ID section). Same effect seen live in L-024 (new studio_id after a window closed).
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2026-12-13
 
-### L-044 · 2026-12-18 · A narrow Rojo sync can add a second script next to the one already in the place; check for duplicate names after each sync
+### L-045 · 2026-12-13 · Far landmarks vanish in play captures at Studio's saved QualityLevel 1; Edit captures ignore QualityLevel
+- Trigger: in a play client the castle (~1,500 studs away) and other far landmarks were missing from every spawn-view capture, so haze was blamed and Atmosphere.Offset tuned for nothing. `settings().Rendering.QualityLevel` was Level01; at Level21 the same view showed them. In Edit, captures at Level01 and Level05 were identical to Level21. 2026-12-14: at Level01 far terrain is not drawn either (the castle's mountain was missing, so the horizon showed sea and sky), and the castle was still missing at Level03. Also 2026-12-14: a gate pack called the stacked pale boxes in far captures "the spire's low-quality impostor" and the reviewer failed the gate on it; they were a different landmark (a 981-stud book tower, hazed pale blue).
+- Hypothesis: play clients cull distant parts and terrain by render quality; Edit renders with `EditQualityLevel` (Automatic), not `QualityLevel`. A hazed far silhouette is easy to mistake for the object you expect.
+- Rule: before judging distance or skyline in a play capture, read `settings().Rendering.QualityLevel` (or `UserSettings().GameSettings.SavedQualityLevel`); take evidence at Level21, also check Level01 and Level03 for phones, then restore the user's value, and tell reviewers which look they are seeing. Do not use Edit captures to test quality culling. Before naming a far shape in a capture, find it in the DataModel (bounding boxes and tags of the models near the view ray); never go by its look. To keep a far landmark on low quality, see L-052.
+- Evidence: gameee session 2026-12-13, captures SpawnView_Q21_Offset025 vs SpawnView_AfterIntro_v3, G1v2_SpawnView_Q1/Q5; 2026-12-14 Play_FrameSilhouette_QL1 (before the hill was added); Gate 2 round 1 FAIL item 3, where a DataModel read found Landmarks.BookTower (56 parts, centre (-681,490,-1503)) and the round-2 playtest read QualityLevel1
+- Scope: skill
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-14
+
+### L-046 · 2026-12-13 · Windows PC: `python` is the Store stub, and there is no ffmpeg
+- Trigger: `python` opened the Microsoft Store alias instead of running; frame extraction from the reference mp4s could not use ffmpeg.
+- Hypothesis: the Python install registers only the `py` launcher; ffmpeg was never installed.
+- Rule: run Python as `py` (for example `py -3`) on this PC; do not plan on ffmpeg (ask before installing it).
+- Evidence: gameee session 2026-12-13
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-13
+
+### L-047 · 2026-12-14 · ChangeHistoryService Cancel does not undo terrain writes
+- Trigger: a script painted path terrain with WriteVoxels inside a recording, then errored; `FinishRecording(id, Cancel)` ran, but the paint stayed.
+- Hypothesis: terrain voxel writes are not part of the change-history recording the tool can cancel.
+- Rule: treat every Terrain write (WriteVoxels, Fill*, ReplaceMaterial) as permanent. Test the maths on one small region first, and re-run only the failed part after an error, never the whole script. Take a `CopyRegion` backup before a risky write.
+- Evidence: gameee session 2026-12-14, the path paint persisted after a cancelled "pool" script (raycast spot checks)
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-048 · 2026-12-14 · A flat terrain fill reads about 2 studs above its full cells; the surface sits at the top cell's centre plus occupancy times 4
+- Trigger: Gameeee hub terraces built with `Terrain:FillBlock` came out 2 studs higher than planned; cells full up to Y 0 read 2.0 by raycast, full up to -16 read -14.2. A deck laid on a slope stayed buried: full cells up to y 40 rendered the ground near 40, and the deck at 36.4 was inside it. Buildings placed at the height the terrain script wrote sank into the ground (a fill to y 20 read 21.8).
+- Hypothesis: the smooth-terrain mesher puts a flat surface above the top of the full cells (roughly full top + 2 + 4 x occupancy of the cell above), measured from the top voxel's centre, not the cell boundary.
+- Rule: to get a walkable surface at Y = S on a 4-stud grid, fill full cells to S - 2, or end with a top cell at 0.5 occupancy. To put terrain flush under a part at height h, write the cell below full and the cell containing h with occupancy (h - its centre) / 4, Air above. After writing terrain, raycast down at a few build spots and correct by the measured offset instead of trusting the number written. Check the raycast in a later call (L-049).
+- Evidence: Gameeee 2026-12-14: terraces fixed with 0.5-occupancy top cells; dock floor full to -16 read -14.2 in a later call. 2026-12-15: occupancy 0.6 in the cell centred at 34 put the surface at 36.4 under the deck; `aev_terrain` fills to h - 2 (`LIFT = 2`) and in Play a character on the hub read root y 23, so the ground sat at the intended 20
+- Scope: global
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-15
+
+### L-049 · 2026-12-14 · Raycasts and casts right after a terrain write in the same execute_luau call still see the old voxels
+- Trigger: a tool banked terrain round 15 footings with `Terrain:FillBlock`, then re-measured them in the same call. Every "before" and "now" pair was identical; a separate call showed the fill had worked. A Blockcast in the same call as a `FillRegion(Air)` reported terrain in the carved shaft; `ReadVoxels` and a Blockcast in the next call showed it empty.
+- Hypothesis: terrain edits reach the physics/query side only after the current script yields to the engine, so queries in the same call read the old voxels.
+- Rule: after any `FillBlock`, `FillBall`, `FillRegion` or `WriteVoxels`, measure in a later execute_luau call (or after a `task.wait()`), or check with `ReadVoxels`, before deciding the edit failed. Inside one call, work from the values you sampled before the write (for example the pad height you filled to), never from a re-sample.
+- Evidence: Gameeee 2026-12-14 to 2026-12-16: swap_wilds_rest, the same-call report repeated the before numbers and the next call read all 15 footing exposures at 0.97 stud or less; forest well shaft, the hit at (-904, -0.4, 892.2) was gone in the next call
+- Scope: skill
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-16
+
+### L-050 · 2026-12-14 · Terrain water: measure ground by raycast first, check for a breach, and read Size from the ReadVoxelChannels result table
+- Trigger: water written at a level computed from solid occupancy (`y0 + occ*4`) sat about 2.3 studs below the real ground, and one pool rendered no water. `ReadVoxelChannels(...).SolidMaterial.Size` was nil.
+- Hypothesis: the rendered surface of a partly filled voxel is higher than its linear occupancy height (L-048); liquid in the top voxel of an almost full solid voxel (<= 0.16) does not render.
+- Rule: measure real ground heights by raycast (Include Terrain, IgnoreWater) before writing water or building on terrain. Before writing LiquidOccupancy at level w, check the ring of columns just outside the pool for any surface lower than w + 0.2 (a breach). If the water does not render, lower the floor voxel under it. Read `Size` from the ReadVoxelChannels result table (`ch.Size`); ReadVoxels' `mats.Size` does exist.
+- Evidence: gameee session 2026-12-14: pond at w -3.0 (138 wet columns, 0 breaches) and east arena pool fixed by deepening the floor voxel, both checked by raycast probes
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-051 · 2026-12-14 · Terrain:FillBlock(part.CFrame, part.Size) comes out about 2 studs bigger than the part
+- Trigger: blockout ridges turned into terrain with FillBlock stood 2.0 to 2.8 studs above the part tops and bulged about 2 studs past the faces, so the walkable surface no longer matched the invisible collider kept for flood proofs. A plaza hump cut with FillBlock Air and refilled with a Grass block ending mid-cell twice read higher than before (3.9 instead of 2.0).
+- Hypothesis: voxel smoothing rounds the fill up to the 4-stud grid; `FillBlock` keeps the larger occupancy in a partly covered cell, and an Air fill does not lower a half cell either.
+- Rule: to match a collider, clear the area with FillBlock(Air) first, then fill with `part.Size - Vector3.new(4, 4, 4)`; check with raycasts (terrain vs part top within about +-1.5) and re-run the reachability flood afterwards. To make a patch match the flat ground beside it, `ReadVoxels` one column of that ground (resolution 4), then `WriteVoxels` the same materials and occupancies over the patch's grid-aligned region, with a `CopyRegion` backup first.
+- Evidence: gameee session 2026-12-14: after the refit, WestRidgeN terrain-part -1.4..0.1, WestRidgeS -0.4..1.1; flood from the trail base reached both tops and no cell above 80. Plaza patch: neighbour column Grass 1.0 in cell y -4..0 and Air above; written over x -96..-68, z -84..-72, it read 2.0 at every sample from z -79 to -71
+- Scope: skill
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-14
+
+### L-052 · 2026-12-14 · Far-landmark copy for low QualityLevel: a ViewportFrame in a BillboardGui draws nothing, plain Frames do and get hazed
+- Trigger: a BillboardGui with a ViewportFrame copy of a far castle showed only the frame border at Level01 (parented to a part), only the background in PlayerGui with Adornee set, and nothing as a SurfaceGui; the same ViewportFrame in a ScreenGui rendered. A terrain silhouette failed too: Client `ReadVoxels` at the castle (beyond the 1024 streaming radius) returned only Air while the server had Rock and Slate.
+- Hypothesis: ViewportFrames render only in ScreenGuis; the client holds no terrain beyond its streaming radius.
+- Rule: for a landmark that must show at low QualityLevel, make it Persistent and draw a flat copy from plain Frames in a BillboardGui (LightInfluence 0, MaxDistance huge, AlwaysOnTop false) anchored behind the model: one Frame per part at its projected outline, plus a stepped shape for any terrain it stands on. The engine applies Atmosphere haze to the billboard, and the real model hides it wherever it is drawn. Never plan on client terrain or a ViewportFrame for it.
+- Evidence: gameee `src/client/Systems/Ambience/Skyline.luau`; captures Play_Skyline3_QL1 (copy visible), Play_Skyline2_QL21 and Play_Skyline2_QL3_WestBook_Eye (no double image); a green test Frame at about 1,900 studs looked teal through the haze
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-053 · 2026-12-14 · screen_capture leaves out Fire and ParticleEmitters
+- Trigger: forge fire and spark emitters that were Enabled and visible in the running client were missing from every MCP capture of the same view.
+- Hypothesis: the capture renders a frame without particle systems.
+- Rule: do not judge particles from a capture. Read their properties (Enabled, Rate, parent visible) with `execute_luau`, and ask the user to look when the look matters.
+- Evidence: gameee session 2026-12-13/14, forge and brazier captures
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-054 · 2026-12-14 · A WedgePart (and Terrain:FillWedge) rises toward its own +Z
+- Trigger: stair parapets and ramp wedges in the Gameeee greybox needed their orientation checked before they matched the steps.
+- Hypothesis: the wedge's tall vertical face is its +Z face and the slope runs down toward -Z, for both the part and `FillWedge`.
+- Rule: point the wedge's +Z (rotate the CFrame) at the high end of the stair or ramp; with an unrotated CFrame the top is at the larger Z.
+- Evidence: Gameeee session 2026-12-14: grand-stair and east-stair parapets placed with unrotated wedges rising toward +Z matched the steps in screenshots
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-055 · 2026-12-14 · An imported Blender kit's meshes carry a 180 degree Y turn; check facing on an asymmetric piece before placing
+- Trigger: the Gameeee kit (five GLB uploads, 229 meshes) placed from the GLB coordinates came out mirrored: Stair_A rises toward -Z in the GLB but toward +Z in the imported MeshPart's own frame.
+- Hypothesis: the Roblox importer bakes a 180 degree turn about Y into the mesh data, so the part frame and the source file's frame differ by that turn.
+- Rule: map source coordinates to the place with `part.CFrame.Rotation * CFrame.Angles(0, math.pi, 0)`. Prove it on one piece whose front differs from its back (stairs, a door) before placing a whole kit.
+- Evidence: Gameeee session 2026-12-14, `tools/world/assemble_kit.luau` (gameee repo): 75 kit models built with the turn, doors and stairs face the right way in captures.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-056 · 2026-12-14 · Uploaded meshes collide as coarse convex pieces; walkable meshes get invisible box colliders
+- Trigger: on the Bridge_A kit mesh the default collision sloped from the deck up to the parapets, so a character walking the deck rode up the sides. Thin lamp posts had the same kind of oversized hulls.
+- Hypothesis: a MeshPart's collision is a few convex hulls (the default CollisionFidelity), which cannot follow a flat deck between two walls.
+- Rule: set `CanCollide = false` on the mesh and add invisible, anchored box parts for what players stand on or bump into (deck, parapets, piers, a lamp pole); or, for a few walkable pieces, rebuild the mesh with precise collision (L-060). Purely decorative pieces (grass, flowers, reeds, far mountains) need no collision and no queries at all.
+- Evidence: Gameeee playtest 2026-12-14: a character set down at three points on the bridge settled at Y 2.7 with `FloorMaterial` Cobblestone (the DeckCollider), state Running.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-057 · 2026-12-14 · Test a ProximityPrompt from execute_luau with InputHoldBegin once it is shown; separate execute_luau calls run one after another
+- Trigger: a waystone trip test needed the prompt fired and the server watched at once. A server watcher sent in the same message as the client trigger ran first, timed out after 20 s, and only then did the trigger run. Triggering the prompt itself worked from the client.
+- Hypothesis: the MCP server runs execute_luau calls in order, even when they are sent in parallel; a client execute_luau may call `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` like the player's own input, but only for a prompt that is shown (L-029) and on screen (L-009).
+- Rule: to press a prompt in a test, move the character next to it (server `PivotTo`), aim the camera at it, then in a Client call run `prompt:InputHoldBegin(); task.wait(prompt.HoldDuration + 0.2); prompt:InputHoldEnd()`. Never rely on two execute_luau calls overlapping: fire the action first, then read the result in the next call (poll inside it with `task.wait`).
+- Evidence: Gameeee session 2026-12-14: InputHoldBegin on the bridgehead waystone opened the travel panel (ok=true); the parallel watcher returned `sawTravel=false` before the trigger call ran
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-058 · 2026-12-14 · Play runs on a copy of the place taken at start; Edit changes made meanwhile are not in it
+- Trigger: world fixes made in the Edit DataModel while a Play session ran did not show in that session's Server or Client reads, and edits made in Play were gone after Stop.
+- Hypothesis: Studio copies the Edit DataModel into the Play DataModels when Play starts, and throws them away at Stop.
+- Rule: stop Play, edit in Edit, start Play again to test; never edit the world inside Play and expect it to stay (except throwaway test state such as attributes, which you reset before Stop anyway).
+- Evidence: Gameeee session 2026-12-14 (RuneDoor and invisible-wall fixes re-tested after a Play restart)
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-059 · 2026-12-15 · Hold a Play camera for captures with a render-step binding, not one CFrame write
+- Trigger: in Gameeee Play captures, a camera set once by Client execute_luau was back on the character in the next capture; the console said the Assistant reset CameraType from Scriptable to Custom after the call.
+- Hypothesis: the tool restores the CameraType it saw when the call began (L-028), so anything set once is undone.
+- Rule: bind `RunService:BindToRenderStep("ShotCam", Enum.RenderPriority.Last.Value, fn)` where fn sets `CameraType = Scriptable`, `FieldOfView` and `CFrame` every frame, then call `screen_capture` with no camera arguments; unbind when done. A narrow FieldOfView (about 28) zooms in on a far detail without moving the eye.
+- Evidence: Gameeee session 2026-12-15, captures C1_Q1_peaks_try5 and C1_Q1_zoom_left held the bound view at (0, 52, 190) across several calls
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-060 · 2026-12-14 · A script cannot change a MeshPart's CollisionFidelity in Studio; build a new MeshPart and ApplyMesh it
+- Trigger: setting `CollisionFidelity` on the uploaded kit MeshParts from execute_luau left them at Default, so walkable pieces (bridges, stairs, altar) kept coarse hulls.
+- Hypothesis: CollisionFidelity is fixed when the MeshPart's physics data is built; the property is not script-writable on an existing part.
+- Rule: `local mp = AssetService:CreateMeshPartAsync(part.MeshId, { CollisionFidelity = Enum.CollisionFidelity.PreciseConvexDecomposition, RenderFidelity = Enum.RenderFidelity.Automatic })`, then `part:ApplyMesh(mp)`; read the property back. Use it only on walkable pieces; everything else keeps Default or Box.
+- Evidence: Gameeee session 2026-12-14: before `coll=Default`; after ApplyMesh `PreciseConvexDecomposition/Precise`, size 32 x 8.7 x 32 unchanged
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
+
+### L-061 · 2026-12-15 · Each execute_luau call in Edit is one undo step; ChangeHistoryService:Undo() takes back a bad world edit
+- Trigger: an Edit script built a wrong CFrame and moved 10 decor parts about 2000 studs, mirrored to about (-1062, 106). It still reported "clear". Separately (2026-12-16) a script wrapped in `TryBeginRecording` / `FinishRecording` ended with "Argument 1 missing or nil": `TryBeginRecording` returned nil, yet every edit before the error had applied.
+- Hypothesis: the MCP wraps each execute_luau call in its own change-history recording ("Assistant NNNN"), so the whole call undoes as one step, and a nested recording is refused.
+- Rule: if an Edit write goes wrong, run `game:GetService("ChangeHistoryService"):Undo()` as the next call, before any other write. Read positions back to prove the undo, then redo the fix. Do not wrap `execute_luau` edits in your own recording, and do not trust a script's own "ok" line: after an error, read the state back before re-running so nothing applies twice. Terrain writes are not undone (L-047).
+- Evidence: Gameeee session 2026-12-15: after Undo the cyber cubes were back near (1060, -110) and the SE crystals beside their pylons. 2026-12-16: chains, shield, photo spots and rune stones read back at their new positions after the nil-recording error
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-16
+
+### L-062 · 2026-12-15 · Edit-mode captures show Edit's lighting, not what a client sees
+- Trigger: Gameee hub visual QA 2026-12-15: a fresh reviewer judged the hub "cool blue, no golden morning" from Edit captures. Edit's Lighting.ClockTime was 16.8; in play the WorldClock starts at 7:30 and a client palette sets brightness, ambient and Atmosphere.
+- Hypothesis: `screen_capture` in Edit renders the saved Lighting; runtime clock and palette code runs only in a playtest.
+- Rule: when the game sets lighting at runtime, take review captures in play (wait for the intro to end, then a Scriptable camera in the Client DM) or first set Edit's Lighting to the runtime key; tell the reviewer which it is.
+- Evidence: Gameee place 92802777016008: Edit ClockTime 16.80 vs client ClockTime 7.63, Atmosphere haze 1.00 vs 1.56; the play capture showed the warm haze and motes.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-063 · 2026-12-15 · A darker Neon colour still renders as a full-bright band
+- Trigger: Gameee spawn rune rings in Neon (255,200,50) read as UI selection rings; changing the colour to (230,165,60) looked the same on screen in play.
+- Hypothesis: Neon renders its colour as emission that clips under Future lighting and bloom, so moderate colour changes barely show.
+- Rule: for an inlay or trim that must read as material rather than a glow, use a non-Neon material (Metal or Foil with a gold colour); keep Neon for things meant to glow or guide.
+- Evidence: Gameee commit 97a2f0c; the play capture after the change shows a gold metal inlay.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-064 · 2026-12-15 · execute_luau keeps a ModuleScript's first require result across calls; a clone needs a parent to load
+- Trigger: Rojo synced an edit to a world-building ModuleScript (`ServerStorage.WorldTools.aev_layout`), but the next execute_luau that required it built the old layout (plateau radius 118 instead of the new 96). Later (2026-12-17) `require(mod:Clone())` of a running HUD module failed with "Requested module experienced an error while loading" at its first `script.Parent...` require, because the clone had no parent; a rename made before the failure stayed in the game until undone by hand.
+- Hypothesis: execute_luau's require cache is separate from the running game's (so `require(mod)` already gives a copy whose state the game cannot see or change), but it persists between execute_luau calls in the same DataModel, so a module is loaded once per Studio session. A clone carries no parent, so relative requires fail.
+- Rule: for tool modules you edit and re-run, call `require(module:Clone())` and have that module require its own dependencies through `:Clone()` too. For a module with `script.Parent` requires, `require(mod)` on the original gives the separate copy for hook tests; if it is stale after an edit, parent the clone next to the original before requiring it (not yet tried) and destroy it afterwards. Never conclude an edit "did nothing" before ruling out the cache. Put any rename or other change to the running game after the last call that can fail, or undo it in a `pcall` cleanup.
+- Evidence: Gameeee 2026-12-15: with `:Clone()` the rebuild read HUB_FLAT 96 and the plateau shrank as edited. 2026-12-17: `require(mod)` of CombatHud gave a separate copy whose `start()` built a second HUD; `setSlot` before `start`, `setUltCharge(0.9995)` and a cancelled cooldown were measured on it and the running HUD was untouched
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+
+### L-065 · 2026-12-15 · CollectionService tags travel with archived instances; GetTagged still returns them from ServerStorage
+- Trigger: the old map moved to `ServerStorage.MapArchive` still carried tags (Waystone 9, NightGlow 214, FrontierSeal 22, TrainingDummy 4, IntroCamera 3); server systems that use GetTagged would have registered the old waystones and seals.
+- Hypothesis: GetTagged covers the whole DataModel the script can see, not only Workspace.
+- Rule: when archiving tagged world content, strip every tag in the archive in the same step (or keep a record of them in an attribute), and count tags under Workspace only when auditing a map.
+- Evidence: Gameeee 2026-12-15: one pass over the archive folders removed the tags; GetTagged counts then matched the new greybox only
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-066 · 2026-12-15 · generate_material makes 4 variants at StudsPerTile 10 and may add ornament; ask for plain surfaces and tune the tile size
+- Trigger: building a 15-material library, 4 of 19 generations came back with busy patterns (a lattice on cloth, swirls on iron, floral relief on gold, an orange dirt), and cobbles at StudsPerTile 10 read as small tiles.
+- Hypothesis: the generator favours decorative detail unless the prompt rules it out; it always writes `MaterialService.AssistantMaterials["Material: <name>"]` with `<name>` plus `<name>1..3`, all at StudsPerTile 10.
+- Rule: put "plain, no pattern, no ornament" in the prompt for base materials; judge each on a sample board with a 5-stud reference block at 10 and 40 studs; set StudsPerTile on all four variants per material (cobbles 18); delete rejected folders; `Part.Color` tints a variant, so keep maps neutral and tint in code.
+- Evidence: Gameeee 2026-12-15: the four plain regenerations passed the board; cobbles read right at 18; a Studio read confirmed every variant the look table names exists with the expected BaseMaterial
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-067 · 2026-12-16 · A model uploaded through Open Cloud and inserted with insert_asset arrives as a package
+- Trigger: every GLB uploaded with `open_cloud_invoke` POST `/assets/v1/assets` (assetType Model) and inserted with `insert_asset` came back with `isPackage: true` and a PackageLink inside.
+- Hypothesis: the Assets API publishes the model as a package asset, so Studio links the copy to it.
+- Rule: right after the insert, destroy every `PackageLink` under the model (execute_luau, Edit DM), then move, split or restyle it. Poll GET `/assets/v1/operations/{id}` until `done` and moderation is Approved before the insert.
+- Evidence: Gameeee 2026-12-16: six GLB imports (trees, props, golem, mounts, stag, trees v2) all returned `isPackage: true`; after the links were removed, assembly split 131 meshes into kit models with no unmatched mesh.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-068 · 2026-12-16 · user_keyboard_input Escape opens the Roblox menu instead of closing game UI
+- Trigger: in Play, a keyPress of Escape to close the game's full-screen map opened the Roblox escape menu, and the map stayed open under it.
+- Hypothesis: the core scripts take Escape before game input sees it.
+- Rule: close game UI with the game's own key or button (here M, the map's toggle); if the escape menu opened, press Escape again to close it before the next step.
+- Evidence: Gameeee 2026-12-15 map test: Escape opened the menu; M closed the map.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+
+### L-069 · 2026-12-16 · Missing-asset checks: PreloadAsync and GetAssetFetchStatus report Failure for meshes and images that load fine
+- Trigger: a missing-asset check ran `ContentProvider:PreloadAsync` on 961 content id strings; 172 ids were then marked Failure and the console printed "Asset type does not match requested type" for each. All 533 meshes still opened with `AssetService:CreateEditableMeshAsync` and every flagged image with `CreateEditableImageAsync`. Likewise a world-map image came back `Failure` from PreloadAsync with a raw "rbxassetid://" string (as did a public Roblox image) while a screenshot showed it drawn on screen.
+- Hypothesis: a bare id string carries no asset type, so the preload fetches a mesh as the wrong type and caches that failure; re-preloading fails again in 0.2 s. In the Studio play client PreloadAsync on raw content strings does not reflect what an ImageLabel can load.
+- Rule: never judge missing assets by `PreloadAsync` on id strings or by `GetAssetFetchStatus` after it. Open each unique id with `CreateEditableMeshAsync(Content.fromUri(id), {FixedSize = true})` or `CreateEditableImageAsync`, in batches that stop near 80 s and return the next index (this also gives `#GetFaces()` for triangle budgets). For a UI image, open the UI, take a screenshot, and read `ImageLabel.IsLoaded` if you need a number.
+- Evidence: Gameeee 2026-12-16: 533 meshes in 5 batches, 0 failed, largest 9,928 triangles; 35 images all opened. PreloadAsync Failure on image 117112162176674 while the WorldMap screenshot showed the heightmap with its kingdom tints
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-16
+
+### L-070 · 2026-12-16 · A prompt parented to a tall part sits at its centre, off screen from standing height
+- Trigger: E at the foot of a 31.8-stud portal plane did nothing; its ProximityPrompt (parented to the plane) hung at the plane's centre, 15 studs up, and was off screen with the default camera (L-009). A player would see no prompt at all.
+- Hypothesis: a prompt shows at its parent's position, and a part's position is its centre.
+- Rule: for any part taller than about 8 studs, parent the prompt to an Attachment about 4 studs above the part's foot (`Position = Vector3.new(0, 4 - size.Y / 2, 0)`), and keep the server's range check against the part. Prove it with the default camera, not a camera set by script.
+- Evidence: Gameeee 2026-12-16: attachment at (307.5, 39.7, -38) onScreen=true with the default camera; E opened the portal menu
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-071 · 2026-12-16 · `rojo serve` exits when a watched file vanishes; restart it and reconnect from the plugin widget
+- Trigger: during a long build, `rojo serve` stopped with "Os NotFound" at `change_processor.rs` line 172 after an agent's temporary file in the served tree was deleted; Studio kept the old scripts and showed the Rojo error panel.
+- Hypothesis: Rojo 7.7 treats a file that disappears between the change event and its read as fatal.
+- Rule: when synced code stops updating, check that the serve task is alive first. Restart it on the same port, then in the Rojo widget click Okay on the error panel and Connect; confirm `ServerStorage.__Rojo_SessionLock` names you and a changed file's `Source` arrived before trusting a test. Keep scratch files out of the served folders, and stop the serve before a `git checkout` or pull that changes the served tree (a branch switch triggers the same crash).
+- Evidence: Gameeee 2026-12-16: after restart and Connect the widget showed localhost:34890, and an edited builder's new `Source` was readable in Studio within 1 s; Gameeee 2026-12-17: `git checkout main` after a merge crashed the serve at `change_processor.rs` line 179, restart + Okay + Connect recovered it
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+
+### L-072 · 2026-12-16 · In Claude Code auto mode, an execute_luau sent in parallel with a Bash call can come back with no verdict
+- Trigger: an execute_luau batched in one message with a Bash call returned a "no verdict" refusal from the auto-mode check instead of running.
+- Hypothesis: the auto-mode reviewer judges the batch together and gave up on the mixed pair.
+- Rule: send a Studio call that changes or reads the place in its own message when the first try returns no verdict; do not rewrite it or route it another way.
+- Evidence: Gameeee 2026-12-16: the same execute_luau, re-sent alone, ran
+- Scope: env:claude-code-auto-mode
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-073 · 2026-12-16 · A test teleport into a landmark's collision drops the character through the terrain
+- Trigger: a server-side PivotTo to a point in the Sylvana kingdom sent the character to y -205 and once to -1990 (respawn); it looked like unstreamed terrain. The point was 66 studs from the World Tree's axis, inside its trunk, whose collision is one convex Hull 150 studs in radius; physics pushed the character down through terrain that is only about 20 studs thick. A point 300 studs away held at once.
+- Hypothesis: a character placed inside an anchored part's collision is ejected along the shortest way out, which can be down through a thin terrain layer.
+- Rule: before calling a fall after a test teleport a world bug, check the target is clear: `workspace:GetPartsInPart` with a small probe part at the target (bounding-box queries like GetPartBoundsInBox are not enough: they use bounding boxes). Pick targets on open ground, and stream first (`RequestStreamAroundAsync`) with the root anchored. Teleport from the Client DM (L-043).
+- Evidence: Gameeee 2026-12-16: (2350, 2050) fell, (2200, 2300) and (600, 600) stood on the ground in the same session
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
+
+### L-074 · 2026-12-17 · An `instance_path` click hits the first child with that name: give the button a unique name first
+- Trigger: `user_mouse_input` with `instance_path` `...Cover.TextButton` left a book on page 1; three sibling buttons (Back, Next, Close) were all named `TextButton`, so the click went to the first (the hidden Back). A coordinate click from `AbsolutePosition` plus the GUI inset also missed. Keyboard input bound through InputActions (T, G, B, Z) worked.
+- Hypothesis: the tool resolves the path like `FindFirstChild`, and its viewport coordinates are not the GUI's AbsolutePosition space.
+- Rule: in the playtest Client, rename the target button to a unique name with execute_luau (the rename is lost when Play stops), then click it by `instance_path`; read the state change (page label, `Visible`) to prove it.
+- Evidence: Gameeee 2026-12-17: after renaming "Next >" to `QaNext`, two `instance_path` clicks moved the MemoryBook from "Page 1 of 3" to "Page 3 of 3"; earlier four click/key attempts on the shared name had left it on page 1
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-075 · 2026-12-17 · `Humanoid:MoveTo` from the Server does not walk a player's character; call it in the Client
+- Trigger: a walk test (can a character climb the hub dais without jumping) ran `MoveTo` on the server for 12 s and the character never moved.
+- Hypothesis: the player's client owns its character's physics and its control script keeps overriding the move target.
+- Rule: run walk tests in the Client DataModel and repeat `MoveTo` every ~0.3 s inside the loop; count `Humanoid.StateChanged` to `Jumping` to prove no jump happened.
+- Evidence: Gameeee 2026-12-17: server MoveTo stayed at x -45 for 12 s; client MoveTo reached the dais deck (feet 52.00) from three sides in 1.5-2.2 s with 0 jumps
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-076 · 2026-12-17 · Studio Play has a frame-time floor: compare a performance A/B with a no-map baseline, and remove content only in a throwaway session
+- Trigger: the Gameeee hub view measured 42.4 ms (23.6 FPS) in Play at quality Level21. With the whole map removed on the client it was still 21.6 ms (46 FPS), so Studio could never show 60 FPS there. Moving the map on the client also left the sky black for the rest of that play session.
+- Hypothesis: Studio's editor adds a fixed cost to every frame on this PC. Client-side reparenting of streamed content breaks streaming and lighting state until play restarts.
+- Rule: for a frame-time A/B in Studio, measure RenderStepped over 4-5 s together with `Stats.RenderCPUFrameTime`, `Stats.RenderGPUFrameTime` and the client's BasePart count. First take a no-map baseline in a throwaway play session, restart play, then report every result against that baseline. Never claim 60 FPS from Studio. Try `workspace.StreamingTargetRadius` early: it was the largest single cost. See also L-034 and L-042 for render-cost measures that do not depend on frame time.
+- Evidence: Gameeee 2026-12-17, same two views: radius 2500 gave 40.4/45.2 ms with 40,304/47,664 parts streamed; 1024 gave 22.9/22.8 ms with 12,998/15,341 parts, and the screenshots looked nearly the same.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-077 · 2026-12-17 · Under the Device Simulator, size a HUD from a full-screen ScreenGui's AbsoluteSize, not the camera, and pick devices by id
+- Trigger: on the iPad the HUD took its small-phone layout and overlapped the touch jump button: when the layout code ran, `workspace.CurrentCamera.ViewportSize` still held the previous device's size. Device names in the simulator were shown in Korean, so matching by name failed.
+- Hypothesis: the camera's viewport size updates a frame or more after a device switch, and the ScreenGui is laid out first. Device names follow Studio's language; ids do not.
+- Rule: compute screen-size layout branches from a ScreenGui that covers the screen below the top bar (`CoreUISafeInsets`), using `AbsoluteSize`. A `TopbarSafeInsets` gui is only the top bar strip (58 px high), so it cannot measure height. Choose devices with ids from `GetDeviceListAsync` (`iphone_17_pro`, `samsung_galaxy_a06`, `ipad_pro_M5_13in`).
+- Evidence: Gameeee 2026-12-17: switching the check to `screen.AbsoluteSize` put the iPad on the large layout with no overlap; the A06 below-topbar gui read 705x280.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+
+### L-078 · 2026-12-17 · Movement tests: user_keyboard_input lags about 0.3 s, so test air moves from high up, and steer runs with camera waypoints
+- Trigger: a double jump then glide test from the ground missed its timing every time, because each key reached the game about 0.3 s late and the character had landed. A sprint run through a hub drifted off the route, because the movement is camera-relative and the camera kept turning.
+- Hypothesis: the tool's input is queued through the Studio window; a short jump is shorter than the delay.
+- Rule: test air inputs (double jump, glide, air dash) after teleporting the character about 900 studs up, so there is time for several delayed keys. For a timed run, hold W and set `workspace.CurrentCamera.CFrame` to face each waypoint in turn from `execute_luau`, using short separate calls (see L-057). Send a jump as `keyDown`, a `wait` of about 120 ms, then `keyUp`: a `keyPress` (down and up at once) fired no `JumpRequest` at all.
+- Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s. Later the same day, two `keyPress` Space steps in the air gave 0 JumpRequests, while two 120 ms holds gave exactly 2.
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+
+### L-079 · 2026-12-18 · A narrow Rojo sync can add a second script next to the one already in the place; check for duplicate names after each sync
 - Trigger: a narrow sync project (`$ignoreUnknownInstances` at every level) gained a new `$path` for the client Waystones module. After Connect, the place held two `Waystones` ModuleScripts side by side: the old one (14,344 bytes) and the synced one (14,686).
 - Hypothesis: Rojo adopts an existing instance only when it is already in its tree. With `$ignoreUnknownInstances`, a same-named script it did not create stays "unknown", so Rojo adds its own copy beside it. `require` then picks either one.
 - Rule: after every narrow or partial sync, list children with the same Name and ClassName under each synced parent in `execute_luau`. Destroy the copy whose fingerprint does not match the branch (see L-041), then check again before playtesting.
@@ -384,7 +656,15 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
 
-### L-046 · 2026-12-19 · A black shape filling part of a capture can be the camera inside a small part; raycast from the camera before blaming a mesh
+### L-080 · 2026-12-19 · Walk the test character with PathfindingService waypoints, not one MoveTo
+- Trigger: in a Gameeee lift test, `Humanoid:MoveTo(platformCentre)` stopped at a railing beside the platform, so the ride started without the player. A single straight MoveTo from spawn to a far station also hit walls.
+- Hypothesis: `MoveTo` walks a straight line and gives up after 8 s when it is blocked. It does not route around railings or through gaps.
+- Rule: when a playtest checks that a player can walk somewhere, compute a path in the Client DM with `PathfindingService:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})`. MoveTo each waypoint in turn, with `MoveToFinished` and a timeout, and jump on the `Jump` waypoint action. Paths across thousands of studs fail with "path request is too long". For those, teleport near the target (see L-043), then pathfind the last stretch.
+- Evidence: Gameeee 2026-12-19: the path from spawn to the Sky Lift station took 26 waypoints in 5.8 s. After pathfinding onto the platform, the player rode with it at a relative offset of (0.4, 3.7, 1.0). All three lifts passed this way.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
+### L-081 · 2026-12-19 · A black shape filling part of a capture can be the camera inside a small part; raycast from the camera before blaming a mesh
 - Trigger: every capture from one camera position near a waystone showed a black quad over the lower half of a distant tree. Hiding the suspect crown mesh, swapping its material and turning off the client code changed nothing. Four captures and a wrong theory ("the crown mesh renders black") were spent first.
 - Hypothesis: `camera_position` was inside a thin rune part of the waystone obelisk. Its back faces cull, but the inner faces facing away from the camera draw as a dark quad.
 - Rule: when part of a capture is solid black or one flat colour that no setting changes, raycast in `execute_luau` from the camera position toward the look-at point (and a few nearby directions). A hit at a distance near 0 means the camera is inside geometry: move it a few studs, away from small parts, and capture again before investigating the scene.
@@ -392,15 +672,15 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
 
-### L-047 · 2026-12-19 · `Humanoid:Move` from the Client DM does nothing in a playtest; use `MoveTo`
+### L-082 · 2026-12-19 · `Humanoid:Move` from the Client DM does nothing in a playtest; use `MoveTo`
 - Trigger: in a Gameeee shaft test, six scripted walks called `Humanoid:Move(direction)` every frame for 4 s. Every character ended exactly where it started, so the first round looked like six passes.
 - Hypothesis: the default PlayerModule ControlModule calls `Humanoid:Move` with the player's (empty) input every frame and overwrites the script's call. `MoveTo` sets a walk target, and the empty input does not overwrite it.
-- Rule: walk the test character with `MoveTo`, or with pathfinding waypoints (see L-045), never with `Move`. Always log how far it actually moved: a walk that never moved must count as a failed test, not as "blocked".
+- Rule: walk the test character with `MoveTo`, or with pathfinding waypoints (see L-080), never with `Move`. Always log how far it actually moved: a walk that never moved must count as a failed test, not as "blocked".
 - Evidence: Gameeee 2026-12-19: with `Move`, the end distances equalled the start distances (16.0, 17.7, 15.0, 25.0). With `MoveTo`, the same six runs walked up to the rails and stopped at 11.5-11.9 from the centre.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
 
-### L-048 · 2026-12-19 · Blockcast and Shapecast stop at 1,024 studs; chunk longer casts
+### L-083 · 2026-12-19 · Blockcast and Shapecast stop at 1,024 studs; chunk longer casts
 - Trigger: a hole scan called `workspace:Blockcast(cf, size, Vector3.new(0, -2000, 0), params)` and errored. The scan then had to be rerun.
 - Hypothesis: the shape casts (`Blockcast`, `Spherecast`, `Shapecast`) refuse a direction longer than 1,024 studs.
 - Rule: keep a shape-cast direction at most 1,000 studs long. For a deeper drop, cast again from the end of the last cast, or use `Raycast`, which still worked with the 1,500-stud downward rays in the same session.
