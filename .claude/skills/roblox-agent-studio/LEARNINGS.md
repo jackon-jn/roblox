@@ -652,9 +652,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: a narrow sync project (`$ignoreUnknownInstances` at every level) gained a new `$path` for the client Waystones module. After Connect, the place held two `Waystones` ModuleScripts side by side: the old one (14,344 bytes) and the synced one (14,686).
 - Hypothesis: Rojo adopts an existing instance only when it is already in its tree. With `$ignoreUnknownInstances`, a same-named script it did not create stays "unknown", so Rojo adds its own copy beside it. `require` then picks either one.
 - Rule: after every narrow or partial sync, list children with the same Name and ClassName under each synced parent in `execute_luau`. Destroy the copy whose fingerprint does not match the branch (see L-041), then check again before playtesting.
-- Evidence: Gameeee 2026-12-18: the old copy was destroyed. A rescan found no other duplicates, and all 8 synced fingerprints matched the branch.
+- Evidence: Gameeee 2026-12-18: the old copy was destroyed. A rescan found no other duplicates, and all 8 synced fingerprints matched the branch. 2026-12-20: it happened again when the shared and client `Ecosystem` modules were added to a running narrow project: both old copies stayed beside the synced ones. They were destroyed by fingerprint, and a rescan found none.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-20
 
 ### L-080 · 2026-12-19 · Walk the test character with PathfindingService waypoints, not one MoveTo
 - Trigger: in a Gameeee lift test, `Humanoid:MoveTo(platformCentre)` stopped at a railing beside the platform, so the ride started without the player. A single straight MoveTo from spawn to a far station also hit walls.
@@ -687,6 +687,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-19: the cast at 2,000 errored. The same cast at 1,000 and at 300 ran.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
+### L-084 · 2026-12-20 · A glowing sky object drawn as a BillboardGui goes dark at night; raise its Brightness
+- Trigger: a Blood Moon drawn as a BillboardGui disc (`LightInfluence` 0) read as a dim maroon smudge in the night sky, though its colours were bright red.
+- Hypothesis: the night colour grade and exposure darken world GUIs too, even with `LightInfluence` 0. `BillboardGui.Brightness` multiplies the GUI past that.
+- Rule: give a BillboardGui that must glow at night `Brightness` above 1 (4 worked), and check it in a Play capture at night (an Edit capture shows Edit's lighting, L-062), not in a daytime one.
+- Evidence: Gameeee 2026-12-20: at `Brightness` 1 the moon was a smudge; at 4 it read as a red moon in the Noctis night capture.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
