@@ -67,9 +67,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: every capture came back as a blank dark viewport after the user minimised Studio; restoring the window (without focus) fixed it. A sign's SurfaceGui text was missing from every capture although `GetChildren` listed the guis and a plain screenshot of the Studio window showed the text. From 2026-12-14 on the blank frame was often pure white (sometimes with only the view cube drawn, which did not move with `camera_position`), with `IsIconic` true.
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, read `IsIconic` on the Studio window (RobloxStudioBeta main window). If it is minimised, record the current foreground window, restore Studio with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (4; `ShowWindowAsync(hwnd, 4)` from PowerShell also worked), then read the foreground window again: Studio takes focus on restore despite the flag, so hand it straight back (`AttachThreadInput` to the foreground thread, then `SetForegroundWindow` + `BringWindowToTop` on the user's window). A restored window covered by other windows still captures, so leave it restored behind the user's window. The same goes for performance reads: while minimised, `Stats.SceneTriangleCount` and `SceneDrawcallCount` keep the last rendered frame's value, so restore before measuring and re-read after a camera move. To check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead. A pure-white capture with the window not minimised: stop Play, then capture again (L-020).
-- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change; 2026-12-15 later: `IsIconic` true, `ShowWindow(hwnd, 4)` (with `SetWindowPos HWND_BOTTOM` before and after) left Studio as the foreground window; `AttachThreadInput` + `SetForegroundWindow` (returned false) + `BringWindowToTop` put Windows Terminal back in front, and the next Edit capture behind it was a normal image; 2026-12-15 (B4 perf): Play client Stats read a constant 1,980,959 triangles / 1,163 draw calls at every camera while minimised, then 531,364 / 645 at the spawn view after `ShowWindow(hwnd, 4)`; 2026-12-15 and 2026-12-16: `IsIconic` true twice in one session, `ShowWindow(hwnd, 9)` and `ShowWindowAsync(hwnd, 4)` each fixed the next capture
+- Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change; 2026-12-15 later: `IsIconic` true, `ShowWindow(hwnd, 4)` (with `SetWindowPos HWND_BOTTOM` before and after) left Studio as the foreground window; `AttachThreadInput` + `SetForegroundWindow` (returned false) + `BringWindowToTop` put Windows Terminal back in front, and the next Edit capture behind it was a normal image; 2026-12-15 (B4 perf): Play client Stats read a constant 1,980,959 triangles / 1,163 draw calls at every camera while minimised, then 531,364 / 645 at the spawn view after `ShowWindow(hwnd, 4)`; 2026-12-15 and 2026-12-16: `IsIconic` true twice in one session, `ShowWindow(hwnd, 9)` and `ShowWindowAsync(hwnd, 4)` each fixed the next capture; Gameeee 2026-12-18: white captures again, `ShowWindow(hwnd, 4)` on the minimised Studio window, the next capture showed the scene
 - Scope: global (Windows)
-- Status: active · helpful 7 · harmful 1 · last_confirmed 2026-12-16
+- Status: active · helpful 8 · harmful 1 · last_confirmed 2026-12-19
 
 ### L-009 · 2026-11-28 · character_navigation never turns the camera, so prompts never show and visual checks look the wrong way
 - Trigger: 110 E presses at a door did nothing. Its ProximityPrompt (enabled, range 8) never fired PromptShown at 3.9 to 7.6 studs, while side prompts in view did. The camera had kept the spawn's look direction through the walk, so the door was behind it.
@@ -354,16 +354,19 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-18:
   - Cutting 757 thin or small shadow casters in the hub saved 0.41-0.43M shadow triangles at level 21 in the in-call A/B, and nothing at level 8.
   - RenderFidelity Performance set in Edit cut level-4 triangles by 9-24% but added 26-47 draw calls, so it was reverted.
+- Trigger 2 (2026-12-19, captures): a colour A/B of a glowing tree crown, taken in separate `screen_capture` calls a few minutes apart near dusk, looked different for a reason other than the change: the same amber read gold, then salmon, then blue-grey as the game clock ran from 16:20 to 16:35.
+- Rule 2: for a look A/B with screen_capture, pin the game's clock with `execute_luau` right before each capture (in Gameeee, set the `CycleStart` attribute from `WorldClock.elapsedFor(hour)`), take the A and B captures back to back from the same camera, and compare only those pairs.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-19
 
 ### L-043 · 2026-12-18 · Teleport the player from the Client DM, not the Server DM
 - Trigger: in a Gameeee playtest on 2026-12-18, setting `HumanoidRootPart.CFrame` from the Server DM returned the new position. The Client DM then read the character still at spawn, so the zone mood under test never applied. One later client teleport, made while the join flow was still running, was undone the same way.
 - Hypothesis: the client owns its character's physics, so the client's replicated position overwrites a server-side CFrame. The join flow (intro, spawn) can also move the character again after an early teleport.
 - Rule: in a playtest, move the local character in the Client DM, set `HumanoidRootPart.Anchored = true` to hold it, and read the position back after the wait. Stream the area in first from the Server DM with `player:RequestStreamAroundAsync(pos)`.
 - Evidence: Gameeee 2026-12-18: after the server teleport, the client read the character at 60, 48, 60 and the zone stayed DawnMeadow. After a client teleport with anchoring, it read -2880, 130, 330 and the Noctis night values applied (Ambient #4B5082).
+- Counter-evidence (2026-12-19, harmful): in Gameeee the client `PivotTo` was undone by the game's own server-side boundary guard (Frontier), which snaps the player back. A Server DM `player.Character:PivotTo(...)` held once the guard's bypass attribute (`FrontierBypass`) was set and `RequestStreamAroundAsync` had run: the server read 1700, 150.6, -1700, and the client's minimap and capture showed that area. So a game guard can undo either side's move. Look for one in the server code first, set its bypass, and always confirm the position in the Client DM.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+- Status: active · helpful 1 · harmful 1 · last_confirmed 2026-12-19
 
 ### L-044 · 2026-12-13 · A Studio window can get a new id when its place closes; list again before retrying
 - Trigger: on 2026-12-13 a read of Roblox's Studio MCP guide (create.roblox.com/docs/en-us/studio/mcp) found: "A Studio instance can get a new ID when its place closes, so agents call list_roblox_studios again after closing a place." The same page: each Studio instance has only one place open at a time.
@@ -644,6 +647,46 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s. Later the same day, two `keyPress` Space steps in the air gave 0 JumpRequests, while two 120 ms holds gave exactly 2.
 - Scope: global
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+
+### L-079 · 2026-12-18 · A narrow Rojo sync can add a second script next to the one already in the place; check for duplicate names after each sync
+- Trigger: a narrow sync project (`$ignoreUnknownInstances` at every level) gained a new `$path` for the client Waystones module. After Connect, the place held two `Waystones` ModuleScripts side by side: the old one (14,344 bytes) and the synced one (14,686).
+- Hypothesis: Rojo adopts an existing instance only when it is already in its tree. With `$ignoreUnknownInstances`, a same-named script it did not create stays "unknown", so Rojo adds its own copy beside it. `require` then picks either one.
+- Rule: after every narrow or partial sync, list children with the same Name and ClassName under each synced parent in `execute_luau`. Destroy the copy whose fingerprint does not match the branch (see L-041), then check again before playtesting.
+- Evidence: Gameeee 2026-12-18: the old copy was destroyed. A rescan found no other duplicates, and all 8 synced fingerprints matched the branch.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-18
+
+### L-080 · 2026-12-19 · Walk the test character with PathfindingService waypoints, not one MoveTo
+- Trigger: in a Gameeee lift test, `Humanoid:MoveTo(platformCentre)` stopped at a railing beside the platform, so the ride started without the player. A single straight MoveTo from spawn to a far station also hit walls.
+- Hypothesis: `MoveTo` walks a straight line and gives up after 8 s when it is blocked. It does not route around railings or through gaps.
+- Rule: when a playtest checks that a player can walk somewhere, compute a path in the Client DM with `PathfindingService:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})`. MoveTo each waypoint in turn, with `MoveToFinished` and a timeout, and jump on the `Jump` waypoint action. Paths across thousands of studs fail with "path request is too long". For those, teleport near the target (see L-043), then pathfind the last stretch.
+- Evidence: Gameeee 2026-12-19: the path from spawn to the Sky Lift station took 26 waypoints in 5.8 s. After pathfinding onto the platform, the player rode with it at a relative offset of (0.4, 3.7, 1.0). All three lifts passed this way.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
+### L-081 · 2026-12-19 · A black shape filling part of a capture can be the camera inside a small part; raycast from the camera before blaming a mesh
+- Trigger: every capture from one camera position near a waystone showed a black quad over the lower half of a distant tree. Hiding the suspect crown mesh, swapping its material and turning off the client code changed nothing. Four captures and a wrong theory ("the crown mesh renders black") were spent first.
+- Hypothesis: `camera_position` was inside a thin rune part of the waystone obelisk. Its back faces cull, but the inner faces facing away from the camera draw as a dark quad.
+- Rule: when part of a capture is solid black or one flat colour that no setting changes, raycast in `execute_luau` from the camera position toward the look-at point (and a few nearby directions). A hit at a distance near 0 means the camera is inside geometry: move it a few studs, away from small parts, and capture again before investigating the scene.
+- Evidence: Gameeee 2026-12-19: the raycast from (1900, 150, 1940) hit `HRune` parts of the RuneObelisk at t ≈ 0; at (1886, 152, 1926) the quad was gone and the tree drew whole.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
+### L-082 · 2026-12-19 · `Humanoid:Move` from the Client DM does nothing in a playtest; use `MoveTo`
+- Trigger: in a Gameeee shaft test, six scripted walks called `Humanoid:Move(direction)` every frame for 4 s. Every character ended exactly where it started, so the first round looked like six passes.
+- Hypothesis: the default PlayerModule ControlModule calls `Humanoid:Move` with the player's (empty) input every frame and overwrites the script's call. `MoveTo` sets a walk target, and the empty input does not overwrite it.
+- Rule: walk the test character with `MoveTo`, or with pathfinding waypoints (see L-080), never with `Move`. Always log how far it actually moved: a walk that never moved must count as a failed test, not as "blocked".
+- Evidence: Gameeee 2026-12-19: with `Move`, the end distances equalled the start distances (16.0, 17.7, 15.0, 25.0). With `MoveTo`, the same six runs walked up to the rails and stopped at 11.5-11.9 from the centre.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
+### L-083 · 2026-12-19 · Blockcast and Shapecast stop at 1,024 studs; chunk longer casts
+- Trigger: a hole scan called `workspace:Blockcast(cf, size, Vector3.new(0, -2000, 0), params)` and errored. The scan then had to be rerun.
+- Hypothesis: the shape casts (`Blockcast`, `Spherecast`, `Shapecast`) refuse a direction longer than 1,024 studs.
+- Rule: keep a shape-cast direction at most 1,000 studs long. For a deeper drop, cast again from the end of the last cast, or use `Raycast`, which still worked with the 1,500-stud downward rays in the same session.
+- Evidence: Gameeee 2026-12-19: the cast at 2,000 errored. The same cast at 1,000 and at 300 ran.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
