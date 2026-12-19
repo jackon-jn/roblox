@@ -392,6 +392,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
 
+### L-047 · 2026-12-19 · `Humanoid:Move` from the Client DM does nothing in a playtest; use `MoveTo`
+- Trigger: in a Gameeee shaft test, six scripted walks called `Humanoid:Move(direction)` every frame for 4 s. Every character ended exactly where it started, so the first round looked like six passes.
+- Hypothesis: the default PlayerModule ControlModule calls `Humanoid:Move` with the player's (empty) input every frame and overwrites the script's call. `MoveTo` sets a walk target, and the empty input does not overwrite it.
+- Rule: walk the test character with `MoveTo`, or with pathfinding waypoints (see L-045), never with `Move`. Always log how far it actually moved: a walk that never moved must count as a failed test, not as "blocked".
+- Evidence: Gameeee 2026-12-19: with `Move`, the end distances equalled the start distances (16.0, 17.7, 15.0, 25.0). With `MoveTo`, the same six runs walked up to the rails and stopped at 11.5-11.9 from the centre.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
+### L-048 · 2026-12-19 · Blockcast and Shapecast stop at 1,024 studs; chunk longer casts
+- Trigger: a hole scan called `workspace:Blockcast(cf, size, Vector3.new(0, -2000, 0), params)` and errored. The scan then had to be rerun.
+- Hypothesis: the shape casts (`Blockcast`, `Spherecast`, `Shapecast`) refuse a direction longer than 1,024 studs.
+- Rule: keep a shape-cast direction at most 1,000 studs long. For a deeper drop, cast again from the end of the last cast, or use `Raycast`, which still worked with the 1,500-stud downward rays in the same session.
+- Evidence: Gameeee 2026-12-19: the cast at 2,000 errored. The same cast at 1,000 and at 300 ran.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-19
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
