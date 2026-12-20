@@ -169,6 +169,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-16
 
+### L-018 · 2026-12-21 · Run a repo's checks from that repo's root, never from the session folder
+- Trigger: `stylua --check C:/dev/gameee/src` run from C:\dev\roblox reported a diff and `selene` 8 warnings, all in the vendored `src/server/Packages/ProfileStore.luau`. From C:\dev\gameee the same tools passed clean.
+- Hypothesis: `.styluaignore`, `selene.toml` excludes and Rokit's version pins are read from the current folder, not from the path being checked.
+- Rule: `cd` into the target repo (or its worktree) before stylua, selene, luau-lsp, rojo or lune; a session that starts in one repo and works in another must do this for every check.
+- Evidence: setup audit 2026-12-21, StyLua 2.7.0 / selene 0.33.0 on gameee src
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
