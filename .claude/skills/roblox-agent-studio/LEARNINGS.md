@@ -356,8 +356,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
   - RenderFidelity Performance set in Edit cut level-4 triangles by 9-24% but added 26-47 draw calls, so it was reverted.
 - Trigger 2 (2026-12-19, captures): a colour A/B of a glowing tree crown, taken in separate `screen_capture` calls a few minutes apart near dusk, looked different for a reason other than the change: the same amber read gold, then salmon, then blue-grey as the game clock ran from 16:20 to 16:35.
 - Rule 2: for a look A/B with screen_capture, pin the game's clock with `execute_luau` right before each capture (in Gameeee, set the `CycleStart` attribute from `WorldClock.elapsedFor(hour)`), take the A and B captures back to back from the same camera, and compare only those pairs.
+- Trigger 3 (2026-12-21, frame time): the first trail on/off frame-time A/B of the WayGuide motes looked like "no cost", but a count of visible motes taken in the same call was 0 in both halves: the trail was not showing in that state. Redone with the trail on (5 motes visible), the "on" half averaged 22.3 ms and the "off" half 24.8 ms.
+- Rule 3: in every A/B call, read back a count that proves the feature is really on in the "on" half (visible parts, active emitters) and off in the "off" half, and return it with the timings. If the "on" count is 0, the A/B is invalid: set up the state that shows the feature first, then measure again.
 - Scope: global
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-19
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-21
 
 ### L-043 · 2026-12-18 · Teleport the player from the Client DM, not the Server DM
 - Trigger: in a Gameeee playtest on 2026-12-18, setting `HumanoidRootPart.CFrame` from the Server DM returned the new position. The Client DM then read the character still at spawn, so the zone mood under test never applied. One later client teleport, made while the join flow was still running, was undone the same way.
@@ -636,9 +638,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: on the iPad the HUD took its small-phone layout and overlapped the touch jump button: when the layout code ran, `workspace.CurrentCamera.ViewportSize` still held the previous device's size. Device names in the simulator were shown in Korean, so matching by name failed.
 - Hypothesis: the camera's viewport size updates a frame or more after a device switch, and the ScreenGui is laid out first. Device names follow Studio's language; ids do not.
 - Rule: compute screen-size layout branches from a ScreenGui that covers the screen below the top bar (`CoreUISafeInsets`), using `AbsoluteSize`. A `TopbarSafeInsets` gui is only the top bar strip (58 px high), so it cannot measure height. Choose devices with ids from `GetDeviceListAsync` (`iphone_17_pro`, `samsung_galaxy_a06`, `ipad_pro_M5_13in`).
-- Evidence: Gameeee 2026-12-17: switching the check to `screen.AbsoluteSize` put the iPad on the large layout with no overlap; the A06 below-topbar gui read 705x280.
+- Evidence: Gameeee 2026-12-17: switching the check to `screen.AbsoluteSize` put the iPad on the large layout with no overlap; the A06 below-topbar gui read 705x280. 2026-12-21: `SetDeviceAsync("iPhone 17 Pro")` failed again (the list holds "iPhone 17 프로"); the A06 Return-button check ran by its listed name.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-21
 
 ### L-078 · 2026-12-17 · Movement tests: user_keyboard_input lags about 0.3 s, so test air moves from high up, and steer runs with camera waypoints
 - Trigger: a double jump then glide test from the ground missed its timing every time, because each key reached the game about 0.3 s late and the character had landed. A sprint run through a hub drifted off the route, because the movement is camera-relative and the camera kept turning.
