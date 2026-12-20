@@ -712,6 +712,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
+### L-087 · 2026-12-21 · A Rokit `rojo` runs only inside a folder with `rokit.toml`; copy it before serving a scratch tree
+- Trigger: to put a dev place back to main after a narrow branch test, main's files were laid out in a scratchpad folder (`git archive origin/main <paths> | tar -x`) with the narrow project file, and `rojo serve` there exited at once: "Failed to find tool 'rojo' in any project manifest file".
+- Hypothesis: the Rokit shim looks up `rokit.toml` from the current folder upward to pick the pinned version; a scratch folder outside the repo has none.
+- Rule: when serving a tree outside the repo (a restore copy, an old commit), copy the repo's `rokit.toml` into its root first, then start the serve and reconnect (L-071), and fingerprint the synced scripts against the tree (L-079).
+- Evidence: Gameeee 2026-12-21: the first serve failed with that line; after copying `rokit.toml` the serve started on 34890, the plugin connected, and all 11 synced scripts matched origin/main by fingerprint.
+- Scope: env:windows-pc
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
