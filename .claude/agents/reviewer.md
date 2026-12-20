@@ -7,7 +7,7 @@ tools: Read, Grep, Glob
 
 You review a change that someone else wrote. You get the path of a diff file and the spec section it should implement.
 
-1. Read `CLAUDE.md`, the diff, and that section of `docs/MVP-SPEC.md`. Then read the whole files the diff touches and their callers, not only the changed lines.
+1. Read the `CLAUDE.md` and `docs/MVP-SPEC.md` section of the repo the diff belongs to (the brief names it; it may not be the folder you start in), and the diff. Then read the whole files the diff touches and their callers, not only the changed lines.
 2. Look for these, in this order:
    - Wrong logic and edge cases: nil, zero, empty lists, a player leaving mid-action, two players doing the same thing at once.
    - Missing server checks. The server owns every number and remotes go only through `Net.luau`. For each remote the change adds or uses, say how a cheater with a modified client would abuse it.

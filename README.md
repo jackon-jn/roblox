@@ -39,7 +39,7 @@ Steps marked **(by hand)** need a browser or your Roblox account.
 3. Install `jq`, then [Rokit](https://github.com/rojo-rbx/rokit), then run `rokit install` in the repo. It installs the pinned Rojo, StyLua, Selene, luau-lsp and Lune.
 4. Install the Rojo plugin into Studio: `rojo plugin install`.
 5. Download the Roblox type definitions (gitignored):
-   `curl -sSfL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/main/scripts/globalTypes.d.luau -o globalTypes.d.luau`
+   `curl -sSfL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.d.luau -o globalTypes.d.luau`
 6. Connect Claude Code to Studio (the `roblox-agent-studio` skill explains how, for macOS and Windows).
 7. **(by hand) Roblox access.** Both people complete Roblox's age check (ID or face estimate) and are Roblox friends. The owner opens `Test` in Studio → **Collaborate** → finds the friend → **Edit** → **Save**. Then open the game from the [Creator Dashboard](https://create.roblox.com/dashboard/creations) → **Places**: `Test` to build, your dev place to code.
 
