@@ -532,17 +532,17 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: Rojo synced an edit to a world-building ModuleScript (`ServerStorage.WorldTools.aev_layout`), but the next execute_luau that required it built the old layout (plateau radius 118 instead of the new 96). Later (2026-12-17) `require(mod:Clone())` of a running HUD module failed with "Requested module experienced an error while loading" at its first `script.Parent...` require, because the clone had no parent; a rename made before the failure stayed in the game until undone by hand.
 - Hypothesis: execute_luau's require cache is separate from the running game's (so `require(mod)` already gives a copy whose state the game cannot see or change), but it persists between execute_luau calls in the same DataModel, so a module is loaded once per Studio session. A clone carries no parent, so relative requires fail.
 - Rule: for tool modules you edit and re-run, call `require(module:Clone())` and have that module require its own dependencies through `:Clone()` too. For a module with `script.Parent` requires, `require(mod)` on the original gives the separate copy for hook tests; if it is stale after an edit, parent the clone next to the original before requiring it (not yet tried) and destroy it afterwards. Never conclude an edit "did nothing" before ruling out the cache. Put any rename or other change to the running game after the last call that can fail, or undo it in a `pcall` cleanup.
-- Evidence: Gameeee 2026-12-15: with `:Clone()` the rebuild read HUB_FLAT 96 and the plateau shrank as edited. 2026-12-17: `require(mod)` of CombatHud gave a separate copy whose `start()` built a second HUD; `setSlot` before `start`, `setUltCharge(0.9995)` and a cancelled cooldown were measured on it and the running HUD was untouched
+- Evidence: Gameeee 2026-12-15: with `:Clone()` the rebuild read HUB_FLAT 96 and the plateau shrank as edited. 2026-12-17: `require(mod)` of CombatHud gave a separate copy whose `start()` built a second HUD; `setSlot` before `start`, `setUltCharge(0.9995)` and a cancelled cooldown were measured on it and the running HUD was untouched Again 2026-12-20: `require(Shared.Chapters:Clone())` on the client failed at its first sibling require ("attempt to index nil with 'StoryQuest'"); `require(Shared.Chapters)` gave the separate copy.
 - Scope: global
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-20
 
 ### L-065 · 2026-12-15 · CollectionService tags travel with archived instances; GetTagged still returns them from ServerStorage
 - Trigger: the old map moved to `ServerStorage.MapArchive` still carried tags (Waystone 9, NightGlow 214, FrontierSeal 22, TrainingDummy 4, IntroCamera 3); server systems that use GetTagged would have registered the old waystones and seals.
 - Hypothesis: GetTagged covers the whole DataModel the script can see, not only Workspace.
 - Rule: when archiving tagged world content, strip every tag in the archive in the same step (or keep a record of them in an attribute), and count tags under Workspace only when auditing a map.
-- Evidence: Gameeee 2026-12-15: one pass over the archive folders removed the tags; GetTagged counts then matched the new greybox only
+- Evidence: Gameeee 2026-12-15: one pass over the archive folders removed the tags; GetTagged counts then matched the new greybox only Again 2026-12-20: a seal check counted 49 `FrontierSeal` parts where the map had 5; the other 44 were a test's stash copies in ServerStorage. Filter with `IsDescendantOf(workspace)` when counting the live map.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-20
 
 ### L-066 · 2026-12-15 · generate_material makes 4 variants at StudsPerTile 10 and may add ornament; ask for plain surfaces and tune the tile size
 - Trigger: building a 15-material library, 4 of 19 generations came back with busy patterns (a lattice on cloth, swirls on iron, floral relief on gold, an orange dirt), and cobbles at StudsPerTile 10 read as small tiles.
@@ -701,6 +701,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: serve reads the project file once at start and watches only the paths it found then.
 - Rule: after any change to the served `*.project.json` (a new or removed path, a new `$ignoreUnknownInstances`), stop the serve task, start it again on the same port and reconnect from the Rojo widget (L-071); then fingerprint one script from the new path before trusting a test.
 - Evidence: Gameeee 2026-12-20: before the restart the place copy of `landmark_dress` matched main; after the restart and Connect it matched the branch (length 30174, same hash as the file).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
+
+### L-086 · 2026-12-20 · A Rojo `$path` cannot point at an `init.luau`; map its folder instead
+- Trigger: a narrow project file listed single systems as `"$path": "src/client/Systems/Objective/init.luau"` so only that system would sync. `rojo build` of the project failed, and the serve could not have started.
+- Hypothesis: Rojo treats `init.luau` as the folder's own script, so a path straight at it is not a valid source.
+- Rule: to sync one system, map its folder, `"Objective": {"$path": "src/client/Systems/Objective", "$ignoreUnknownInstances": true}`, which brings its private helpers too. Run `rojo build -o <scratch>.rbxlx <project>` before `rojo serve` on any new narrow project; it fails fast on a bad path.
+- Evidence: Gameeee 2026-12-20: the `init.luau` paths failed `rojo build`; the folder form built, served, and the synced `Objective` and `Ambience` sources matched the branch by fingerprint with no duplicates (L-079).
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
