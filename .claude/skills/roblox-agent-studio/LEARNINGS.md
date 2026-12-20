@@ -692,7 +692,15 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: a Blood Moon drawn as a BillboardGui disc (`LightInfluence` 0) read as a dim maroon smudge in the night sky, though its colours were bright red.
 - Hypothesis: the night colour grade and exposure darken world GUIs too, even with `LightInfluence` 0. `BillboardGui.Brightness` multiplies the GUI past that.
 - Rule: give a BillboardGui that must glow at night `Brightness` above 1 (4 worked), and check it in a Play capture at night (an Edit capture shows Edit's lighting, L-062), not in a daytime one.
-- Evidence: Gameeee 2026-12-20: at `Brightness` 1 the moon was a smudge; at 4 it read as a red moon in the Noctis night capture.
+- Evidence: Gameeee 2026-12-20: at `Brightness` 1 the moon was a smudge; at 4 it read as a red moon in the Noctis night capture. Same day, by day: a far landmark copy (gold Frames, 1,000+ studs out) under a denser Atmosphere (Density 0.26 to 0.28, Haze 2 to 2.25) read plain grey at `Brightness` 1.5 and grey-tan at 3; at 4 it kept a warm crown at noon and in the golden hour. Under the old thin haze 5 was a bright yellow blob, so the right value depends on the haze: tune it last, under the final Atmosphere, in a Play capture.
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-20
+
+### L-085 · 2026-12-20 · `rojo serve` does not reload its project file; restart it after adding a path
+- Trigger: a narrow project file got a new `$path` entry (a world tool in ServerStorage) while `rojo serve` ran on it. Edits to files already in the project kept syncing, but the new script stayed at main's version in Studio, by fingerprint.
+- Hypothesis: serve reads the project file once at start and watches only the paths it found then.
+- Rule: after any change to the served `*.project.json` (a new or removed path, a new `$ignoreUnknownInstances`), stop the serve task, start it again on the same port and reconnect from the Rojo widget (L-071); then fingerprint one script from the new path before trusting a test.
+- Evidence: Gameeee 2026-12-20: before the restart the place copy of `landmark_dress` matched main; after the restart and Connect it matched the branch (length 30174, same hash as the file).
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
