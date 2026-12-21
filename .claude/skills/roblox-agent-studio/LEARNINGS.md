@@ -712,6 +712,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
 
+### L-096 · 2026-12-22 · When MCP `start_stop_play` is stuck on "Start play hasn't finished yet", start Play with StudioTestService
+- Trigger: in Gameeee, `start_stop_play` failed for both start and stop with "Start play hasn't finished yet", while `get_studio_state` said Edit and Studio's log showed no Play attempt.
+- Hypothesis: the MCP tool keeps an old unfinished start in its own state; Studio itself is not blocked.
+- Rule: check `get_studio_state` says Edit, then from the Edit DM run `task.spawn(function() game:GetService("StudioTestService"):ExecutePlayModeAsync({}) end)` (it yields until the test ends, so never call it inline). Stop from the Server DM with `task.delay(0.5, function() game:GetService("StudioTestService"):EndTest("done") end)`, then check for Edit again before `save_place`. `ExecuteMultiplayerTestAsync(2, {})` gives a server and two clients, and `EndTest` ends it too.
+- Evidence: Gameeee 2026-12-22, two Play runs started and ended this way, then saved as v643; a two-client run in a local test place (gameee PR #76).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
