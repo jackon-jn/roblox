@@ -704,6 +704,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
+### L-086 · 2026-12-22 · Legacy ReadVoxels/WriteVoxels drops the water from cells that hold solid and water
+- Trigger: a material-only repaint (Ground to Grass) read 136-stud chunks with `ReadVoxels` and wrote them back with `WriteVoxels`. A review flagged the pair; a test then showed the loss.
+- Hypothesis: the legacy pair carries one material and one occupancy per cell, so a cell's `LiquidOccupancy` is not read and is written back as 0, even in cells whose material was not changed.
+- Rule: to change terrain materials, use `ReadVoxelChannels(region, 4, {"SolidMaterial"})` and `WriteVoxelChannels(region, 4, {SolidMaterial = mats})`: writing only that channel leaves occupancy and water as they are. Use the legacy pair (and L-051's patch copy) only where the region holds no water. Count cells with both `SolidOccupancy` and `LiquidOccupancy` above 0 before any wide write.
+- Evidence: Gameeee 2026-12-22, in a playtest server: one cell at solid 0.5 and water 0.5; `ReadVoxels` gave Ground 0.5; after `WriteVoxels` both the changed and the unchanged cell read water 0.00. The repaint was then moved to the channel API (gameee PR #74).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
