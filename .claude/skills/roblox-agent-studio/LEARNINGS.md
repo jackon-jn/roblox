@@ -720,6 +720,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
 
+### L-097 · 2026-12-23 · Rendered smooth terrain can sit above its raycast surface; a flat circle set just over the hit point is hidden
+- Trigger: in Gameeee a gold rune circle (five flat MeshParts, 0.3 to 0.8 thick) at an updraft's foot sat 0.15 to 0.6 studs over the terrain raycast hit (Y 68.0, Limestone, on a hill), outside every other part, LevelOfDetail off, and still did not render, even from straight above. Raised 1.5 studs, it showed.
+- Hypothesis: the smooth-terrain mesh that is drawn does not match the collision surface a raycast hits; on a slope or curved hill it can sit over a stud above it (L-048 covers planned height versus raycast, not raycast versus render).
+- Rule: set a flat ground decal (rune circle, rug, plate) about 1.6 studs over the raycast hit, or give it a skirt that goes down into the ground, and check it with a capture from above. A read-back that says it is above the ground does not prove it is seen.
+- Evidence: Gameeee v719, 2026-12-23, gameee #85 (WyvernRoost and LanternCaps updraft feet), captures before and after the 1.5-stud lift from the same camera.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-098 · 2026-12-23 · A MaterialService base-material override restyles Parts as well as Terrain
+- Trigger: in Gameeee, every Part with Material Rock and no MaterialVariant (kit boulders, a tall crag) rendered near-black. The same shape in Sandstone rendered right.
+- Hypothesis: the place sets MaterialService base overrides (Rock to a variant named Terrain_Rock, and Sandstone, Limestone, Slate and Basalt the same way) for its terrain look, and an override applies to every Part of that material with an empty MaterialVariant, not only to Terrain.
+- Rule: before using a base material on Parts, read `MaterialService:GetBaseMaterialOverride(material)`. If it is set, pick another material, set the Part's own MaterialVariant, or tint the colour, and check with a capture. Do not change a shared place's overrides without telling its owners.
+- Evidence: Gameeee 2026-12-23, gameee #85: the roost crag rebuilt in Sandstone, and kit rock tinted (196, 188, 176), both compared in captures from one camera.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
