@@ -720,11 +720,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
 
-### L-097 · 2026-12-23 · Rendered smooth terrain can sit above its raycast surface; a flat circle set just over the hit point is hidden
-- Trigger: in Gameeee a gold rune circle (five flat MeshParts, 0.3 to 0.8 thick) at an updraft's foot sat 0.15 to 0.6 studs over the terrain raycast hit (Y 68.0, Limestone, on a hill), outside every other part, LevelOfDetail off, and still did not render, even from straight above. Raised 1.5 studs, it showed.
-- Hypothesis: the smooth-terrain mesh that is drawn does not match the collision surface a raycast hits; on a slope or curved hill it can sit over a stud above it (L-048 covers planned height versus raycast, not raycast versus render).
-- Rule: set a flat ground decal (rune circle, rug, plate) about 1.6 studs over the raycast hit, or give it a skirt that goes down into the ground, and check it with a capture from above. A read-back that says it is above the ground does not prove it is seen.
-- Evidence: Gameeee v719, 2026-12-23, gameee #85 (WyvernRoost and LanternCaps updraft feet), captures before and after the 1.5-stud lift from the same camera.
+### L-097 · 2026-12-23 · In Edit, `screen_capture` draws terrain at the detail of `Camera.Focus`, not of the capture camera: set the focus on the subject first
+- Trigger: in Gameeee, Edit captures showed a gold rune circle 0.1 studs over the terrain raycast hit as hidden, even from straight above, and showed a waystone base buried under a terrain slab with the camera beneath it. The Edit camera's Focus was about 4,700 studs away. With `workspace.CurrentCamera.Focus` set on the subject, the same circle at +0.1 and the same waystone rendered right, from the same camera.
+- Hypothesis: smooth-terrain level of detail in Edit follows Camera.Focus. `screen_capture`'s `camera_position` moves the view but not the focus, so terrain far from the focus is drawn as a coarse mesh that can sit several studs off the surface a raycast hits.
+- Rule: before an Edit `screen_capture` of anything near the ground, run `workspace.CurrentCamera.Focus = CFrame.new(<subject>)` in `execute_luau` and wait about 3 s. A capture that shows a gap or a burial while the focus is elsewhere proves nothing about the build; never raise or re-seat parts to fix it.
+- Evidence: Gameeee 2026-12-23, gameee #85: the WyvernRoost updraft circle at +0.1 and the SunkenNave waystone, captured with the focus 4,700 studs away and then on the subject.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
