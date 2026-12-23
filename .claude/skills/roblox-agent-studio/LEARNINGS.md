@@ -844,6 +844,38 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
+### L-107 · 2026-12-23 · A two-client test can start with one client hung; add a player instead of restarting
+- Trigger: `StudioTestService:ExecuteMultiplayerTestAsync(2, {})` started, but the second client never finished joining, so the server saw one player.
+- Hypothesis: on a 16 GB Mac with several Studio windows open, one of the client processes stalls while it loads.
+- Rule: start the test from the Edit DM inside `task.spawn` + `pcall` (the call yields until the test ends). If a client hangs, run `StudioTestService:AddPlayers(1)` in the Server DM. End with `StudioTestService:EndTest("done")` from the Server DM inside a `task.delay`, or the call that ends the test never returns.
+- Evidence: Gameeee 2026-12-23, gameee PR #115: the added player joined, and the owner-only sack and the other player's lantern were checked with it.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-108 · 2026-12-23 · `GuiObject.InputBegan` also fires when a finger slides onto the object
+- Trigger: a touch drag from a Bag cell across other cells ran the `InputBegan` handlers of the cells it crossed.
+- Hypothesis: for a touch that enters from outside, Roblox raises `InputBegan` with `UserInputState` `Change`, not `Begin`.
+- Rule: in a press or drag handler, return unless `input.UserInputState == Enum.UserInputState.Begin`. Test with a slide across the control, not only a tap.
+- Evidence: Gameeee 2026-12-23, `Bag/InventoryDrag` (gameee PR #115), Galaxy A06 in the Device Simulator.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-109 · 2026-12-23 · Find out which Studio process holds which place from the log file it has open
+- Trigger: several sessions had Studio windows open. `ps` shows only the file a window was started with, and `list_roblox_studios` gives no process id, so a window I had started looked free while another session had opened its own place in it.
+- Hypothesis: the command line is fixed at launch, while the window's log goes on naming each place it opens.
+- Rule: on macOS, `lsof -p <pid>` lists the open `~/Library/Logs/Roblox/*Studio*.log`; the last `.rbxl` name or place id in that log is the place open now. Check it before you open, close or reuse a window, even one you started yourself.
+- Evidence: 2026-12-23: process 32642, started empty, had `gear2.rbxl` as the last place in its log, and `list_roblox_studios` showed that file open.
+- Scope: env:mac
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-110 · 2026-12-23 · Before you blame a light for an over-bright floor, list the Neon parts near the player
+- Trigger: a flat yellow floor at night was reported as the lantern being too strong. It was the 22-stud Neon ring of the map beacon, dropped at the player's feet by an earlier key test.
+- Hypothesis: a large flat Neon part looks like light on the ground in a capture, and the test itself had made it.
+- Rule: run `workspace:GetPartBoundsInRadius` around the character and print Name, Material and Size, then remove what the test left behind and capture again before changing a light.
+- Evidence: Gameeee 2026-12-23 (place v736): with the beacon gone, the same lantern lit the ground warm orange with its texture visible; no code change was needed.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
