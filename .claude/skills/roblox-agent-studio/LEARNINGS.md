@@ -720,6 +720,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
 
+### L-097 · 2026-12-23 · In Edit, `screen_capture` draws terrain at the detail of `Camera.Focus`, not of the capture camera: set the focus on the subject first
+- Trigger: in Gameeee, Edit captures showed a gold rune circle 0.1 studs over the terrain raycast hit as hidden, even from straight above, and showed a waystone base buried under a terrain slab with the camera beneath it. The Edit camera's Focus was about 4,700 studs away. With `workspace.CurrentCamera.Focus` set on the subject, the same circle at +0.1 and the same waystone rendered right, from the same camera.
+- Hypothesis: smooth-terrain level of detail in Edit follows Camera.Focus. `screen_capture`'s `camera_position` moves the view but not the focus, so terrain far from the focus is drawn as a coarse mesh that can sit several studs off the surface a raycast hits.
+- Rule: before an Edit `screen_capture` of anything near the ground, run `workspace.CurrentCamera.Focus = CFrame.new(<subject>)` in `execute_luau` and wait about 3 s. A capture that shows a gap or a burial while the focus is elsewhere proves nothing about the build; never raise or re-seat parts to fix it.
+- Evidence: Gameeee 2026-12-23, gameee #85: the WyvernRoost updraft circle at +0.1 and the SunkenNave waystone, captured with the focus 4,700 studs away and then on the subject.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-098 · 2026-12-23 · A MaterialService base-material override restyles Parts as well as Terrain
+- Trigger: in Gameeee, every Part with Material Rock and no MaterialVariant (kit boulders, a tall crag) rendered near-black. The same shape in Sandstone rendered right.
+- Hypothesis: the place sets MaterialService base overrides (Rock to a variant named Terrain_Rock, and Sandstone, Limestone, Slate and Basalt the same way) for its terrain look, and an override applies to every Part of that material with an empty MaterialVariant, not only to Terrain.
+- Rule: before using a base material on Parts, read `MaterialService:GetBaseMaterialOverride(material)`. If it is set, pick another material, set the Part's own MaterialVariant, or tint the colour, and check with a capture. Do not change a shared place's overrides without telling its owners.
+- Evidence: Gameeee 2026-12-23, gameee #85: the roost crag rebuilt in Sandstone, and kit rock tinted (196, 188, 176), both compared in captures from one camera.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
