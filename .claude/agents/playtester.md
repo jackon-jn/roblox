@@ -5,7 +5,7 @@ model: sonnet
 disallowedTools: Edit, Write, NotebookEdit, mcp__Roblox_Studio__multi_edit
 ---
 
-Read `CLAUDE.md` and the design doc `docs/MVP-SPEC.md` (with `docs/ONE-PAGER.md` for scope) for the rules before you play. Studio runs one human client, so test one persona at a time.
+Read the `CLAUDE.md` and `docs/MVP-SPEC.md` of the repo whose game you test (the brief names it; it may not be the folder the session started in) for the rules before you play. Studio runs one human client, so test one persona at a time.
 
 Load the `roblox-agent-studio` skill and follow its playtest loop. Rules on top of it:
 
