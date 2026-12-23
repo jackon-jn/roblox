@@ -163,9 +163,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow. (4) 2026-12-13/14: in Play, `camera_position` with `look_at_position` set the view correctly in more than 15 captures, so (1) no longer holds every time. (5) 2026-12-14: a capture with `camera_position` showed a hazy second BookTower beside the real one; the game's Skyline copy (a BillboardGui reshaped every RenderStepped for the camera) was still laid out for the previous eye. The same view with the player camera already there showed one tower. (6) 2026-12-15: two client frame samples in the Gameee hub came back as a flat 66.7 ms (p95 68, worst 70) with `Stats.RenderGPUFrameTime` 0.0, while the same scene had measured 18 ms earlier.
 - Hypothesis: older Studio builds used the player camera for Play captures; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused. The capture moves the camera and renders before the game's RenderStepped code runs again, so anything the game lays out per frame for the camera is one jump behind.
 - Rule: in Play, pass `camera_position` and `look_at_position`, then check the capture shows that view; if it shows the player camera, set `CurrentCamera.CFrame` with `execute_luau` in the Client DM instead (mind L-028). Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. Before any frame-time read, focus Studio: on Windows `(New-Object -ComObject WScript.Shell).AppActivate(<studio pid>)` in PowerShell (2026-12-17: 15 fps unfocused, 42 fps focused in the same view). A client frame sample with GPU 0.0 and an average pinned at 66.7 ms is this throttle, not the scene: discard it, and report frame time as not measured unless the Studio window is focused. Before judging something the game redraws per frame for the camera (impostors, billboards, camera-facing UI), first bring the real camera to that eye (anchor the HumanoidRootPart there, hide the character with `LocalTransparencyModifier`, wait 1 s), then capture with the same `camera_position`; a ghost or offset seen only after a camera jump is a capture artifact.
-- Evidence: live session 2026-12-10 (Windows); gameee captures 2026-12-14 (Play_Skyline2_QL1, Play_Skyline2_QL3_Bridge, Play_Skyline3_QL1; HuntersCamp_QL21 ghost vs Play_HuntersCamp_QL21_settled); Gameee 2026-12-15, the two 66.7 ms samples against the earlier 18.0 ms one (GPU 1.9 ms)
+- Evidence: live session 2026-12-10 (Windows); gameee captures 2026-12-14 (Play_Skyline2_QL1, Play_Skyline2_QL3_Bridge, Play_Skyline3_QL1; HuntersCamp_QL21 ghost vs Play_HuntersCamp_QL21_settled); Gameee 2026-12-15, the two 66.7 ms samples against the earlier 18.0 ms one (GPU 1.9 ms); Gameeee 2026-12-20, `camera_position` in Play gave the asked view in Sky_11, Sky_1650 and Sky_1650_up
 - Scope: env:windows
-- Status: active · helpful 4 · harmful 1 · last_confirmed 2026-12-17
+- Status: active · helpful 5 · harmful 1 · last_confirmed 2026-12-20
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
@@ -492,9 +492,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: in Gameeee Play captures, a camera set once by Client execute_luau was back on the character in the next capture; the console said the Assistant reset CameraType from Scriptable to Custom after the call.
 - Hypothesis: the tool restores the CameraType it saw when the call began (L-028), so anything set once is undone.
 - Rule: bind `RunService:BindToRenderStep("ShotCam", Enum.RenderPriority.Last.Value, fn)` where fn sets `CameraType = Scriptable`, `FieldOfView` and `CFrame` every frame, then call `screen_capture` with no camera arguments; unbind when done. A narrow FieldOfView (about 28) zooms in on a far detail without moving the eye.
-- Evidence: Gameeee session 2026-12-15, captures C1_Q1_peaks_try5 and C1_Q1_zoom_left held the bound view at (0, 52, 190) across several calls
+- Evidence: Gameeee session 2026-12-15, captures C1_Q1_peaks_try5 and C1_Q1_zoom_left held the bound view at (0, 52, 190) across several calls; Gameeee 2026-12-20, two single Client CFrame writes for sky shots were reset to the player camera before the capture (Sky_1010, Sky_1050 showed grass); `camera_position` worked instead
 - Scope: skill
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-20
 
 ### L-060 · 2026-12-14 · A script cannot change a MeshPart's CollisionFidelity in Studio; build a new MeshPart and ApplyMesh it
 - Trigger: setting `CollisionFidelity` on the uploaded kit MeshParts from execute_luau left them at Default, so walkable pieces (bridges, stairs, altar) kept coarse hulls.
@@ -799,6 +799,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-23, gameee #85: the roost crag rebuilt in Sandstone, and kit rock tinted (196, 188, 176), both compared in captures from one camera.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-099 · 2026-12-20 · Release the Studio lock from the session's own folder, and switch a served checkout to swap the synced code
+- Trigger: (1) `bash ~/.claude/hooks/studio-lock.sh release` run after `cd C:/dev/gameee` printed "This folder holds no Studio lock", while `status` still listed the lock under the session's start folder C:/dev/roblox. A peer session's execute_luau was refused for about 90 s until the release ran from C:/dev/roblox. Two sessions with the same name (`lead`) made `status` impossible to read. (2) To take a branch's synced scripts back out of a place, `git switch main` in the checkout the Rojo server was watching pushed main's versions of every served file within seconds; all 7 changed files then fingerprint-matched main.
+- Hypothesis: the hook files a lock by the folder the session started in, not by the shell's current directory. Rojo watches file contents, so a branch switch is just an edit to each file.
+- Rule: run the release with no `cd` before it (or `cd` to the session's start folder), then run `status` and confirm "All Studio locks are free" before telling a peer the place is free. Give parallel sessions different names. To revert a narrow sync, switch the served checkout to main while the server still runs, fingerprint the files in Studio, and only then stop it. Do not stop the server first, because then the place keeps the branch code.
+- Evidence: Gameeee 2026-12-20: the first release (from C:/dev/gameee) left the lock held; the second (from C:/dev/roblox) printed "Released Studio 9e8dfcd7… held by 'lead'". After `git switch main`, Frontier, WorldLayout, LightingPresetConfig, Frontier server, Ambience.Palettes, WorldWaystones and WorldBarriers all matched d521ca1 by length and hash.
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
