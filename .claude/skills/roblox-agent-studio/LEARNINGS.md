@@ -836,6 +836,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
+### L-103 · 2026-12-23 · An underground area turns blue under an `Atmosphere`; take it out and use classic fog there
+- Trigger: a red cavern under the map rendered with a blue haze by day, whatever `Atmosphere.Color` was set to.
+- Hypothesis: the Atmosphere scatters the daytime sky even below ground, and while one is in Lighting, `FogStart`, `FogEnd` and `FogColor` do nothing.
+- Rule: on the client, parent the Atmosphere to nil while the player is underground, drive `FogColor`/`FogStart`/`FogEnd`, and parent it back on the way out. Read the surface values back after leaving.
+- Evidence: Gameeee 2026-12-23, gameee #98: captures before and after, and Lighting values read after the exit.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-104 · 2026-12-23 · A Ball part used as a danger mark is invisible from inside it
+- Trigger: a boss bite was marked by a transparent sphere; bystanders saw it, the player it was aimed at saw nothing.
+- Hypothesis: the faces of a part are drawn from outside only, and the target always stands inside.
+- Rule: give a sphere mark a flat disc through its centre (or a ground ring), and capture the mark from inside as well as outside.
+- Evidence: Gameeee 2026-12-23, gameee #97: captures from both sides.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-105 · 2026-12-23 · Walk a playtest character with real key input; `Humanoid:Move` from `execute_luau` does nothing
+- Trigger: `Humanoid:Move` called on the Client left the character standing.
+- Hypothesis: the default control script calls Move every frame and overwrites it.
+- Rule: send `user_keyboard_input` with keyDown W, a wait, keyUp W (700 ms is about 12 studs at walk speed), and read the position back. A ProximityPrompt also needs its part on screen and in range before `InputHoldBegin` works.
+- Evidence: Gameeee 2026-12-23: walked stairs, a bridge and a door this way.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
