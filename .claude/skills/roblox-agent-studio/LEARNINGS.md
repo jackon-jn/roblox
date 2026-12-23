@@ -704,6 +704,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
+### L-086 · 2026-12-22 · Legacy ReadVoxels/WriteVoxels drops the water from cells that hold solid and water
+- Trigger: a material-only repaint (Ground to Grass) read 136-stud chunks with `ReadVoxels` and wrote them back with `WriteVoxels`. A review flagged the pair; a test then showed the loss.
+- Hypothesis: the legacy pair carries one material and one occupancy per cell, so a cell's `LiquidOccupancy` is not read and is written back as 0, even in cells whose material was not changed.
+- Rule: to change terrain materials, use `ReadVoxelChannels(region, 4, {"SolidMaterial"})` and `WriteVoxelChannels(region, 4, {SolidMaterial = mats})`: writing only that channel leaves occupancy and water as they are. Use the legacy pair (and L-051's patch copy) only where the region holds no water. Count cells with both `SolidOccupancy` and `LiquidOccupancy` above 0 before any wide write.
+- Evidence: Gameeee 2026-12-22, in a playtest server: one cell at solid 0.5 and water 0.5; `ReadVoxels` gave Ground 0.5; after `WriteVoxels` both the changed and the unchanged cell read water 0.00. The repaint was then moved to the channel API (gameee PR #74).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
 ### L-088 · 2026-12-21 · Mapping a system folder for a narrow sync rewrites its unchanged siblings too; fingerprint every file in it first
 - Trigger: a narrow project file for a Gameeee sync mapped `src/client/Systems/Ambience/init.luau` by `$path` with its changed sibling as a child node; `rojo build` failed ("could not be turned into a Roblox Instance"). The Rojo widget was also closed (`Enabled` false, absent from `list_plugin_guis`).
 - Hypothesis: Rojo treats `init.*` only as the body of its folder, never as a file of its own.
@@ -767,6 +775,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee #53 gate run (computed 858/2048 open columns on the north shore before the slope-aware depth, 0 after).
 - Scope: repo:gameee
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-096 · 2026-12-22 · When MCP `start_stop_play` is stuck on "Start play hasn't finished yet", start Play with StudioTestService
+- Trigger: in Gameeee, `start_stop_play` failed for both start and stop with "Start play hasn't finished yet", while `get_studio_state` said Edit and Studio's log showed no Play attempt.
+- Hypothesis: the MCP tool keeps an old unfinished start in its own state; Studio itself is not blocked.
+- Rule: check `get_studio_state` says Edit, then from the Edit DM run `task.spawn(function() game:GetService("StudioTestService"):ExecutePlayModeAsync({}) end)` (it yields until the test ends, so never call it inline). Stop from the Server DM with `task.delay(0.5, function() game:GetService("StudioTestService"):EndTest("done") end)`, then check for Edit again before `save_place`. `ExecuteMultiplayerTestAsync(2, {})` gives a server and two clients, and `EndTest` ends it too.
+- Evidence: Gameeee 2026-12-22, two Play runs started and ended this way, then saved as v643; a two-client run in a local test place (gameee PR #76).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-097 · 2026-12-23 · In Edit, `screen_capture` draws terrain at the detail of `Camera.Focus`, not of the capture camera: set the focus on the subject first
+- Trigger: in Gameeee, Edit captures showed a gold rune circle 0.1 studs over the terrain raycast hit as hidden, even from straight above, and showed a waystone base buried under a terrain slab with the camera beneath it. The Edit camera's Focus was about 4,700 studs away. With `workspace.CurrentCamera.Focus` set on the subject, the same circle at +0.1 and the same waystone rendered right, from the same camera.
+- Hypothesis: smooth-terrain level of detail in Edit follows Camera.Focus. `screen_capture`'s `camera_position` moves the view but not the focus, so terrain far from the focus is drawn as a coarse mesh that can sit several studs off the surface a raycast hits.
+- Rule: before an Edit `screen_capture` of anything near the ground, run `workspace.CurrentCamera.Focus = CFrame.new(<subject>)` in `execute_luau` and wait about 3 s. A capture that shows a gap or a burial while the focus is elsewhere proves nothing about the build; never raise or re-seat parts to fix it.
+- Evidence: Gameeee 2026-12-23, gameee #85: the WyvernRoost updraft circle at +0.1 and the SunkenNave waystone, captured with the focus 4,700 studs away and then on the subject.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-098 · 2026-12-23 · A MaterialService base-material override restyles Parts as well as Terrain
+- Trigger: in Gameeee, every Part with Material Rock and no MaterialVariant (kit boulders, a tall crag) rendered near-black. The same shape in Sandstone rendered right.
+- Hypothesis: the place sets MaterialService base overrides (Rock to a variant named Terrain_Rock, and Sandstone, Limestone, Slate and Basalt the same way) for its terrain look, and an override applies to every Part of that material with an empty MaterialVariant, not only to Terrain.
+- Rule: before using a base material on Parts, read `MaterialService:GetBaseMaterialOverride(material)`. If it is set, pick another material, set the Part's own MaterialVariant, or tint the colour, and check with a capture. Do not change a shared place's overrides without telling its owners.
+- Evidence: Gameeee 2026-12-23, gameee #85: the roost crag rebuilt in Sandstone, and kit rock tinted (196, 188, 176), both compared in captures from one camera.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
