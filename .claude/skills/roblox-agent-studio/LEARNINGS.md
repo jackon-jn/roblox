@@ -836,6 +836,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
+### L-103 · 2026-12-23 · A menu that writes the camera every frame blocks Play captures; point CurrentCamera at a new Camera
+- Trigger: in Gameeee, a fresh Play opens the tome main menu, whose RenderStepped connection sets the captured camera's CFrame every frame, so `screen_capture` and a `BindToRenderStep` at Last+50 both still showed the menu's study room.
+- Hypothesis: the menu holds the Camera object it read at start and writes it after the bound render steps; it never reads `workspace.CurrentCamera` again.
+- Rule: in the Client DM, make a `Camera` (Scriptable), parent it to workspace, set `workspace.CurrentCamera` to it, and pin its CFrame from `BindToRenderStep`. Disable the menu's ScreenGuis, then capture with no camera arguments. Code that reads `workspace.CurrentCamera` each frame (Gameeee's Ambience) follows the new camera; the menu keeps writing to the old one. Unbind and stop Play afterwards.
+- Evidence: Gameeee 2026-12-23, gameee PR #42 skyline check after the merge (place v734): the band pose and the east horizon captured from the spawn pad in Play.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
