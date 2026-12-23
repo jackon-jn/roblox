@@ -163,9 +163,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: (1) `screen_capture` ignored `camera_position` while in Play. (2) One call hit the 120 s request timeout, moved to a background MCP task and then failed. (3) With the Studio window unfocused it dropped to about 15 fps, so timings felt in Play were slow. (4) 2026-12-13/14: in Play, `camera_position` with `look_at_position` set the view correctly in more than 15 captures, so (1) no longer holds every time. (5) 2026-12-14: a capture with `camera_position` showed a hazy second BookTower beside the real one; the game's Skyline copy (a BillboardGui reshaped every RenderStepped for the camera) was still laid out for the previous eye. The same view with the player camera already there showed one tower. (6) 2026-12-15: two client frame samples in the Gameee hub came back as a flat 66.7 ms (p95 68, worst 70) with `Stats.RenderGPUFrameTime` 0.0, while the same scene had measured 18 ms earlier.
 - Hypothesis: older Studio builds used the player camera for Play captures; the tool has a fixed request timeout; Studio throttles its frame rate when unfocused. The capture moves the camera and renders before the game's RenderStepped code runs again, so anything the game lays out per frame for the camera is one jump behind.
 - Rule: in Play, pass `camera_position` and `look_at_position`, then check the capture shows that view; if it shows the player camera, set `CurrentCamera.CFrame` with `execute_luau` in the Client DM instead (mind L-028). Do not wait on a timed-out capture: move on, or retry once after stopping Play. Measure timings with `os.clock` on the server, not by feel. Before any frame-time read, focus Studio: on Windows `(New-Object -ComObject WScript.Shell).AppActivate(<studio pid>)` in PowerShell (2026-12-17: 15 fps unfocused, 42 fps focused in the same view). A client frame sample with GPU 0.0 and an average pinned at 66.7 ms is this throttle, not the scene: discard it, and report frame time as not measured unless the Studio window is focused. Before judging something the game redraws per frame for the camera (impostors, billboards, camera-facing UI), first bring the real camera to that eye (anchor the HumanoidRootPart there, hide the character with `LocalTransparencyModifier`, wait 1 s), then capture with the same `camera_position`; a ghost or offset seen only after a camera jump is a capture artifact.
-- Evidence: live session 2026-12-10 (Windows); gameee captures 2026-12-14 (Play_Skyline2_QL1, Play_Skyline2_QL3_Bridge, Play_Skyline3_QL1; HuntersCamp_QL21 ghost vs Play_HuntersCamp_QL21_settled); Gameee 2026-12-15, the two 66.7 ms samples against the earlier 18.0 ms one (GPU 1.9 ms)
+- Evidence: live session 2026-12-10 (Windows); gameee captures 2026-12-14 (Play_Skyline2_QL1, Play_Skyline2_QL3_Bridge, Play_Skyline3_QL1; HuntersCamp_QL21 ghost vs Play_HuntersCamp_QL21_settled); Gameee 2026-12-15, the two 66.7 ms samples against the earlier 18.0 ms one (GPU 1.9 ms); Gameeee 2026-12-20, `camera_position` in Play gave the asked view in Sky_11, Sky_1650 and Sky_1650_up
 - Scope: env:windows
-- Status: active · helpful 4 · harmful 1 · last_confirmed 2026-12-17
+- Status: active · helpful 5 · harmful 1 · last_confirmed 2026-12-20
 
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
@@ -211,9 +211,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: in a fresh Studio window, a click on the Rojo Port box plus `user_keyboard_input` textInput left `Port.Text` empty, so Connect used the default port and failed. After Connect, the "Sync changes" dialog (`Rojo_DiffSync`) did not accept input under that name.
 - Hypothesis: keyboard focus did not reach the plugin TextBox; the dialog's plugin_gui_id is `edit_user_RojoManagedPlugin.rbxm_<uuid>`, not its Name.
 - Rule: set the port with execute_luau (`PluginGuiService` → Rojo GUI → TextBox `Port`.Text = "<port>"), then click Connect; for Accept, take the dialog's id from `list_plugin_guis` (the UUID entry) and click the `Accept` label's centre.
-- Evidence: live session 2026-12-10 in `jackson dev 2`: Rojo synced (Server 27, Client 41, Shared 44 descendants)
-- Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Evidence: live session 2026-12-10 in `jackson dev 2`: Rojo synced (Server 27, Client 41, Shared 44 descendants); again on macOS 2026-12-21 in Gameeee (Rojo 7.7.1): `Rojo_DiffSync` by name failed, the UUID id from `list_plugin_guis` took the Accept click, and the main widget showed only an empty `ConfirmingPage` meanwhile
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-21
 
 ### L-027 · 2026-12-10 · In-game GUI clicks: aim by instance_path, not by screenshot pixels; Lighting.Technology is unreadable
 - Trigger: in a Play session in `Test`, a click at screenshot pixels divided by 1.25 missed the Character Creator's Confirm button (the screen stayed). In the same session, execute_luau failed on `Lighting.Technology` ("lacking capability RobloxScript").
@@ -492,9 +492,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: in Gameeee Play captures, a camera set once by Client execute_luau was back on the character in the next capture; the console said the Assistant reset CameraType from Scriptable to Custom after the call.
 - Hypothesis: the tool restores the CameraType it saw when the call began (L-028), so anything set once is undone.
 - Rule: bind `RunService:BindToRenderStep("ShotCam", Enum.RenderPriority.Last.Value, fn)` where fn sets `CameraType = Scriptable`, `FieldOfView` and `CFrame` every frame, then call `screen_capture` with no camera arguments; unbind when done. A narrow FieldOfView (about 28) zooms in on a far detail without moving the eye.
-- Evidence: Gameeee session 2026-12-15, captures C1_Q1_peaks_try5 and C1_Q1_zoom_left held the bound view at (0, 52, 190) across several calls
+- Evidence: Gameeee session 2026-12-15, captures C1_Q1_peaks_try5 and C1_Q1_zoom_left held the bound view at (0, 52, 190) across several calls; Gameeee 2026-12-20, two single Client CFrame writes for sky shots were reset to the player camera before the capture (Sky_1010, Sky_1050 showed grass); `camera_position` worked instead
 - Scope: skill
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-20
 
 ### L-060 · 2026-12-14 · A script cannot change a MeshPart's CollisionFidelity in Studio; build a new MeshPart and ApplyMesh it
 - Trigger: setting `CollisionFidelity` on the uploaded kit MeshParts from execute_luau left them at Default, so walkable pieces (bridges, stairs, altar) kept coarse hulls.
@@ -704,7 +704,111 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
-### L-086 · 2026-12-20 · A Rojo `$path` cannot point at an `init.luau`; map its folder instead
+### L-086 · 2026-12-22 · Legacy ReadVoxels/WriteVoxels drops the water from cells that hold solid and water
+- Trigger: a material-only repaint (Ground to Grass) read 136-stud chunks with `ReadVoxels` and wrote them back with `WriteVoxels`. A review flagged the pair; a test then showed the loss.
+- Hypothesis: the legacy pair carries one material and one occupancy per cell, so a cell's `LiquidOccupancy` is not read and is written back as 0, even in cells whose material was not changed.
+- Rule: to change terrain materials, use `ReadVoxelChannels(region, 4, {"SolidMaterial"})` and `WriteVoxelChannels(region, 4, {SolidMaterial = mats})`: writing only that channel leaves occupancy and water as they are. Use the legacy pair (and L-051's patch copy) only where the region holds no water. Count cells with both `SolidOccupancy` and `LiquidOccupancy` above 0 before any wide write.
+- Evidence: Gameeee 2026-12-22, in a playtest server: one cell at solid 0.5 and water 0.5; `ReadVoxels` gave Ground 0.5; after `WriteVoxels` both the changed and the unchanged cell read water 0.00. The repaint was then moved to the channel API (gameee PR #74).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-088 · 2026-12-21 · Mapping a system folder for a narrow sync rewrites its unchanged siblings too; fingerprint every file in it first
+- Trigger: a narrow project file for a Gameeee sync mapped `src/client/Systems/Ambience/init.luau` by `$path` with its changed sibling as a child node; `rojo build` failed ("could not be turned into a Roblox Instance"). The Rojo widget was also closed (`Enabled` false, absent from `list_plugin_guis`).
+- Hypothesis: Rojo treats `init.*` only as the body of its folder, never as a file of its own.
+- Rule: the folder form (PR #216: a `$path` straight at `init.luau` fails) also rewrites the folder's other files, so first fingerprint every file in that folder in the place, not only the changed ones. Test the project with `rojo build -o <scratch>.rbxlx` before serving. A closed widget opens from execute_luau (Edit): `PluginGuiService["Rojo <version>"].Enabled = true`, then click Connect (L-017).
+- Evidence: Gameeee 2026-12-21, place version 551: Ambience (init, Moods, Palettes, Skyline) and Seascape (init, Wake) fingerprinted against main, synced, and read back with the branch's lengths and hashes; systems count unchanged (47)
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-089 · 2026-12-21 · Terrain water hides a part that is wholly under its surface; a "swimming under water" shape has to break the surface
+- Trigger: dark fish and whale shapes 0.8 to 16 studs under a terrain sea never showed in Play captures, at any transparency. A depth ladder of test parts showed only the ones that broke the surface, even 0.3 studs down was hidden. A 0.3-thick disc lying across the surface showed, but wave crests (Terrain.WaterWaveSize 0.15) cut a 37-stud disc into blobs; 0.6 thick read as one shape.
+- Hypothesis: terrain water draws over submerged parts rather than blending them.
+- Rule: for shapes "under" terrain water, use thin discs centred on the water level, thicker than twice WaterWaveSize, with transparency 0.5 to 0.6 and a dark colour; never place them below the surface. Pin the capture camera with `BindToRenderStep(name, Enum.RenderPriority.Last.Value, fn)`, since the game camera resets a Scriptable camera each frame.
+- Evidence: Gameeee 2026-12-21, place versions 560 to 572; SeaLife captures before and after.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-090 · 2026-12-21 · A thin dark line across a far sea horizon can be the far terrain drawing a shallow floor; deepen it, don't move the parts
+- Trigger: a 1 to 3 px dark line ran across the horizon where a terrain sea met client ocean tiles 2,400 studs away. Tile height (flush, above, below), thickness and colour, and 128 studs more water past the seam, all left it; poles at known z put it on the edge reef, 4 studs under the surface. Only at distance (none in a close-up), and only once the far terrain had loaded (it streams in over about 20 s).
+- Hypothesis: the far terrain is drawn coarse, and a floor a few studs under the water reads there as a darker band.
+- Rule: keep a terrain sea floor at least about 24 studs under the surface wherever it can be seen from far away; measure a horizon line by pixel contrast (darkest row against the median in a column), and wait for far terrain to load (20 s or more) before capturing. Place marker poles at known coordinates to locate a line before changing anything.
+- Evidence: Gameeee 2026-12-21: contrast 125/133/79 with the reef 4 under, 36/42/30 at 16 under, 23/26/13 at 24 under.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-091 · 2026-12-21 · The Rojo widget's Host box is easy to fill by mistake; check Host and Port before Connect
+- Trigger: a port number typed into the Host TextBox made Connect fail after a serve restart.
+- Rule: after a serve restart, click Okay on the error page, read the `Host` and `Port` TextBoxes under `PluginGuiService["Rojo <version>"]` from execute_luau, set Host to "" and Port to the serve port, then click Connect (L-071) and read one synced script back.
+- Evidence: Gameeee 2026-12-21, two serve restarts on port 34900.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-092 · 2026-12-21 · On a phone, Roblox's own tool hotbar takes taps meant for game buttons under it; find it with `CoreGui:GetGuiObjectsAtPosition`
+- Trigger: in the Device Simulator (iPhone 17 Pro, Play), a tap at the centre of a touch-row button reached UserInputService with gameProcessed true, but the button got no InputBegan. The same button moved higher worked, and a button at the right end of the same row worked. The player held three Tools, so `CoreGui.RobloxGui.Backpack.Hotbar` (3 slots, about 200 px, bottom centre) lay over the left half of the row. `PlayerGui:GetGuiObjectsAtPosition` listed only the game's button on top, because it does not see CoreGui.
+- Hypothesis: CoreGui takes input before PlayerGui, and the built-in Backpack hotbar slots are active.
+- Rule: when a phone tap misses a button, log `InputBegan` (position and gameProcessed) and the button's own `InputBegan`. Then list `game:GetService("CoreGui"):GetGuiObjectsAtPosition(x, y)` (from the Client DM) at a failing point and a working point, and compare. Keep touch buttons out of the bottom-centre hotbar band whenever the Backpack core GUI is on and players carry Tools. Keyboard input during a phone test switches `PreferredInput` to KeyboardAndMouse and hides touch-only buttons, so drive phone tests by taps only. On this device the tap offset was a constant (-62, -20) (L-010): send target + (62, 20), and confirm the landing point in an InputBegan log. `instance_path` targeting missed too.
+- Evidence: Gameeee 2026-12-21, place version 573: Map (x 617) got the tap; Dash (x 361) and Surf (x 297, 315) did not; Surf moved to (364-420, 144-200) started a ride.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-093 · 2026-12-21 · Rewriting terrain with WriteVoxels leaves old ground inside cells it turns to water; write the voxel channels instead
+- Trigger: a WorldTerrain rebuild over existing coast (Gameeee, #53) turned old reef cells into water through `WriteVoxels`. A strip of sand 36 studs wide stayed floating on the water along the whole west edge: `ReadVoxels` showed Sand 0.89 at y -12 over a water column from -36 to -16, although the new floor was at -37. Cells written as Air were cleared as expected.
+- Hypothesis: with Shorelines terrain a cell holds solid and liquid apart; a Water write sets the liquid and keeps the old solid.
+- Rule: a terrain rebuild that can put water where ground was writes `WriteVoxelChannels` with `SolidMaterial`, `SolidOccupancy` and `LiquidOccupancy` (water cells: Air, 0, the water fill). After a rebuild, raycast with `IgnoreWater = true` along the shore and compare with the height function, looking for a straight band at the water line. A build from cleared terrain never shows this.
+- Evidence: Gameeee v585; the band was gone after the channel write (ground -30 at (-3980, 0)).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-094 · 2026-12-21 · A title screen that tweens the camera overrides screen_capture's camera and a BindToRenderStep camera; go through the normal flow first
+- Trigger: in Gameeee Play, the title screen sways the camera with a looping `TweenService` tween on `Camera.CFrame` (Intro/init.luau). `screen_capture` with `camera_position`, and a `BindToRenderStep` at `RenderPriority.Last + 10` that set `CFrame`, both still captured the title view. After pressing the title's Begin button (`user_mouse_input` at its `AbsolutePosition` + half its size, with no top inset added on desktop) and waiting for `CameraType` Custom, the same binding worked. The Assistant resets `CameraType` to Custom after each execute_luau that changed it, so the binding sets `Scriptable` every frame.
+- Rule: for capture shots in Play, first get past any title or intro to the normal camera, then hide the ScreenGuis and pin the camera with a RenderStep binding. Check the camera height against the ground at that point before capturing: a camera below the ground makes a picture that looks like a terrain bug.
+- Evidence: captures 2026-12-21, Gameeee v585.
+- Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-095 · 2026-12-21 · After a terrain height change, derive the chunks to rebuild from an old-vs-new height diff, and check steep faces for gaps under the surface
+- Trigger: Gameeee #53 rebuilt the edge terrain from a hand-picked chunk list, and every check sampled surface heights (raycasts vs the height function). Fable Gate 2 then found two misses by running the height module under lune:
+  - One chunk row whose ground had dropped 41 studs was never rebuilt, leaving a straight scarp along the chunk edge.
+  - On cliffs, 42% of north-shore columns had open slits: each column kept a fixed 20 studs of rock, so where neighbouring 4-stud columns differ by more, the slabs did not meet.
+- Hypothesis: surface probes and a hand-made list check only what the author expected to change. Gaps under a cliff surface leave its top intact, so a surface probe never sees them.
+- Rule: when a height function changes, run the old and new versions side by side offline (lune, with `git show <base>:<file>` as the old one) and rebuild every chunk where they differ. For a shell-fill terrain writer, make each column's fill reach below its neighbour (depth at least slope × cell size + margin), and count open layers between neighbouring columns before and after.
+- Evidence: Gameeee #53 gate run (computed 858/2048 open columns on the north shore before the slope-aware depth, 0 after).
+- Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-096 · 2026-12-22 · When MCP `start_stop_play` is stuck on "Start play hasn't finished yet", start Play with StudioTestService
+- Trigger: in Gameeee, `start_stop_play` failed for both start and stop with "Start play hasn't finished yet", while `get_studio_state` said Edit and Studio's log showed no Play attempt.
+- Hypothesis: the MCP tool keeps an old unfinished start in its own state; Studio itself is not blocked.
+- Rule: check `get_studio_state` says Edit, then from the Edit DM run `task.spawn(function() game:GetService("StudioTestService"):ExecutePlayModeAsync({}) end)` (it yields until the test ends, so never call it inline). Stop from the Server DM with `task.delay(0.5, function() game:GetService("StudioTestService"):EndTest("done") end)`, then check for Edit again before `save_place`. `ExecuteMultiplayerTestAsync(2, {})` gives a server and two clients, and `EndTest` ends it too.
+- Evidence: Gameeee 2026-12-22, two Play runs started and ended this way, then saved as v643; a two-client run in a local test place (gameee PR #76).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-097 · 2026-12-23 · In Edit, `screen_capture` draws terrain at the detail of `Camera.Focus`, not of the capture camera: set the focus on the subject first
+- Trigger: in Gameeee, Edit captures showed a gold rune circle 0.1 studs over the terrain raycast hit as hidden, even from straight above, and showed a waystone base buried under a terrain slab with the camera beneath it. The Edit camera's Focus was about 4,700 studs away. With `workspace.CurrentCamera.Focus` set on the subject, the same circle at +0.1 and the same waystone rendered right, from the same camera.
+- Hypothesis: smooth-terrain level of detail in Edit follows Camera.Focus. `screen_capture`'s `camera_position` moves the view but not the focus, so terrain far from the focus is drawn as a coarse mesh that can sit several studs off the surface a raycast hits.
+- Rule: before an Edit `screen_capture` of anything near the ground, run `workspace.CurrentCamera.Focus = CFrame.new(<subject>)` in `execute_luau` and wait about 3 s. A capture that shows a gap or a burial while the focus is elsewhere proves nothing about the build; never raise or re-seat parts to fix it.
+- Evidence: Gameeee 2026-12-23, gameee #85: the WyvernRoost updraft circle at +0.1 and the SunkenNave waystone, captured with the focus 4,700 studs away and then on the subject.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-098 · 2026-12-23 · A MaterialService base-material override restyles Parts as well as Terrain
+- Trigger: in Gameeee, every Part with Material Rock and no MaterialVariant (kit boulders, a tall crag) rendered near-black. The same shape in Sandstone rendered right.
+- Hypothesis: the place sets MaterialService base overrides (Rock to a variant named Terrain_Rock, and Sandstone, Limestone, Slate and Basalt the same way) for its terrain look, and an override applies to every Part of that material with an empty MaterialVariant, not only to Terrain.
+- Rule: before using a base material on Parts, read `MaterialService:GetBaseMaterialOverride(material)`. If it is set, pick another material, set the Part's own MaterialVariant, or tint the colour, and check with a capture. Do not change a shared place's overrides without telling its owners.
+- Evidence: Gameeee 2026-12-23, gameee #85: the roost crag rebuilt in Sandstone, and kit rock tinted (196, 188, 176), both compared in captures from one camera.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-099 · 2026-12-20 · Release the Studio lock from the session's own folder, and switch a served checkout to swap the synced code
+- Trigger: (1) `bash ~/.claude/hooks/studio-lock.sh release` run after `cd C:/dev/gameee` printed "This folder holds no Studio lock", while `status` still listed the lock under the session's start folder C:/dev/roblox. A peer session's execute_luau was refused for about 90 s until the release ran from C:/dev/roblox. Two sessions with the same name (`lead`) made `status` impossible to read. (2) To take a branch's synced scripts back out of a place, `git switch main` in the checkout the Rojo server was watching pushed main's versions of every served file within seconds; all 7 changed files then fingerprint-matched main.
+- Hypothesis: the hook files a lock by the folder the session started in, not by the shell's current directory. Rojo watches file contents, so a branch switch is just an edit to each file.
+- Rule: run the release with no `cd` before it (or `cd` to the session's start folder), then run `status` and confirm "All Studio locks are free" before telling a peer the place is free. Give parallel sessions different names. To revert a narrow sync, switch the served checkout to main while the server still runs, fingerprint the files in Studio, and only then stop it. Do not stop the server first, because then the place keeps the branch code.
+- Evidence: Gameeee 2026-12-20: the first release (from C:/dev/gameee) left the lock held; the second (from C:/dev/roblox) printed "Released Studio 9e8dfcd7… held by 'lead'". After `git switch main`, Frontier, WorldLayout, LightingPresetConfig, Frontier server, Ambience.Palettes, WorldWaystones and WorldBarriers all matched d521ca1 by length and hash.
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
+
+### L-100 · 2026-12-20 · A Rojo `$path` cannot point at an `init.luau`; map its folder instead
 - Trigger: a narrow project file listed single systems as `"$path": "src/client/Systems/Objective/init.luau"` so only that system would sync. `rojo build` of the project failed, and the serve could not have started.
 - Hypothesis: Rojo treats `init.luau` as the folder's own script, so a path straight at it is not a valid source.
 - Rule: to sync one system, map its folder, `"Objective": {"$path": "src/client/Systems/Objective", "$ignoreUnknownInstances": true}`, which brings its private helpers too. Run `rojo build -o <scratch>.rbxlx <project>` before `rojo serve` on any new narrow project; it fails fast on a bad path.
@@ -712,7 +816,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
 
-### L-087 · 2026-12-21 · A Rokit `rojo` runs only inside a folder with `rokit.toml`; copy it before serving a scratch tree
+### L-101 · 2026-12-21 · A Rokit `rojo` runs only inside a folder with `rokit.toml`; copy it before serving a scratch tree
 - Trigger: to put a dev place back to main after a narrow branch test, main's files were laid out in a scratchpad folder (`git archive origin/main <paths> | tar -x`) with the narrow project file, and `rojo serve` there exited at once: "Failed to find tool 'rojo' in any project manifest file".
 - Hypothesis: the Rokit shim looks up `rokit.toml` from the current folder upward to pick the pinned version; a scratch folder outside the repo has none.
 - Rule: when serving a tree outside the repo (a restore copy, an old commit), copy the repo's `rokit.toml` into its root first, then start the serve and reconnect (L-071), and fingerprint the synced scripts against the tree (L-079).
