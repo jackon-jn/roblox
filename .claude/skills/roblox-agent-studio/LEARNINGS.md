@@ -800,6 +800,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
+### L-099 · 2026-12-20 · Release the Studio lock from the session's own folder, and switch a served checkout to swap the synced code
+- Trigger: (1) `bash ~/.claude/hooks/studio-lock.sh release` run after `cd C:/dev/gameee` printed "This folder holds no Studio lock", while `status` still listed the lock under the session's start folder C:/dev/roblox. A peer session's execute_luau was refused for about 90 s until the release ran from C:/dev/roblox. Two sessions with the same name (`lead`) made `status` impossible to read. (2) To take a branch's synced scripts back out of a place, `git switch main` in the checkout the Rojo server was watching pushed main's versions of every served file within seconds; all 7 changed files then fingerprint-matched main.
+- Hypothesis: the hook files a lock by the folder the session started in, not by the shell's current directory. Rojo watches file contents, so a branch switch is just an edit to each file.
+- Rule: run the release with no `cd` before it (or `cd` to the session's start folder), then run `status` and confirm "All Studio locks are free" before telling a peer the place is free. Give parallel sessions different names. To revert a narrow sync, switch the served checkout to main while the server still runs, fingerprint the files in Studio, and only then stop it. Do not stop the server first, because then the place keeps the branch code.
+- Evidence: Gameeee 2026-12-20: the first release (from C:/dev/gameee) left the lock held; the second (from C:/dev/roblox) printed "Released Studio 9e8dfcd7… held by 'lead'". After `git switch main`, Frontier, WorldLayout, LightingPresetConfig, Frontier server, Ambience.Palettes, WorldWaystones and WorldBarriers all matched d521ca1 by length and hash.
+- Scope: env:windows
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
@@ -809,11 +817,3 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: skill | repo:<slug> | env:<name> | global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-10-10
 -->
-
-### L-086 · 2026-12-20 · Release the Studio lock from the session's own folder, and switch a served checkout to swap the synced code
-- Trigger: (1) `bash ~/.claude/hooks/studio-lock.sh release` run after `cd C:/dev/gameee` printed "This folder holds no Studio lock", while `status` still listed the lock under the session's start folder C:/dev/roblox. A peer session's execute_luau was refused for about 90 s until the release ran from C:/dev/roblox. Two sessions with the same name (`lead`) made `status` impossible to read. (2) To take a branch's synced scripts back out of a place, `git switch main` in the checkout the Rojo server was watching pushed main's versions of every served file within seconds; all 7 changed files then fingerprint-matched main.
-- Hypothesis: the hook files a lock by the folder the session started in, not by the shell's current directory. Rojo watches file contents, so a branch switch is just an edit to each file.
-- Rule: run the release with no `cd` before it (or `cd` to the session's start folder), then run `status` and confirm "All Studio locks are free" before telling a peer the place is free. Give parallel sessions different names. To revert a narrow sync, switch the served checkout to main while the server still runs, fingerprint the files in Studio, and only then stop it. Do not stop the server first, because then the place keeps the branch code.
-- Evidence: Gameeee 2026-12-20: the first release (from C:/dev/gameee) left the lock held; the second (from C:/dev/roblox) printed "Released Studio 9e8dfcd7… held by 'lead'". After `git switch main`, Frontier, WorldLayout, LightingPresetConfig, Frontier server, Ambience.Palettes, WorldWaystones and WorldBarriers all matched d521ca1 by length and hash.
-- Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-20
