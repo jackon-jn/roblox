@@ -836,7 +836,15 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
-### L-103 · 2026-12-23 · An underground area turns blue under an `Atmosphere`; take it out and use classic fog there
+### L-103 · 2026-12-23 · A menu that writes the camera every frame blocks Play captures; point CurrentCamera at a new Camera
+- Trigger: in Gameeee, a fresh Play opens the tome main menu, whose RenderStepped connection sets the captured camera's CFrame every frame, so `screen_capture` and a `BindToRenderStep` at Last+50 both still showed the menu's study room.
+- Hypothesis: the menu holds the Camera object it read at start and writes it after the bound render steps; it never reads `workspace.CurrentCamera` again.
+- Rule: in the Client DM, make a `Camera` (Scriptable), parent it to workspace, set `workspace.CurrentCamera` to it, and pin its CFrame from `BindToRenderStep`. Disable the menu's ScreenGuis, then capture with no camera arguments. Code that reads `workspace.CurrentCamera` each frame (Gameeee's Ambience) follows the new camera; the menu keeps writing to the old one. Unbind and stop Play afterwards.
+- Evidence: Gameeee 2026-12-23, gameee PR #42 skyline check after the merge (place v734): the band pose and the east horizon captured from the spawn pad in Play.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-104 · 2026-12-23 · An underground area turns blue under an `Atmosphere`; take it out and use classic fog there
 - Trigger: a red cavern under the map rendered with a blue haze by day, whatever `Atmosphere.Color` was set to.
 - Hypothesis: the Atmosphere scatters the daytime sky even below ground, and while one is in Lighting, `FogStart`, `FogEnd` and `FogColor` do nothing.
 - Rule: on the client, parent the Atmosphere to nil while the player is underground, drive `FogColor`/`FogStart`/`FogEnd`, and parent it back on the way out. Read the surface values back after leaving.
@@ -844,7 +852,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
-### L-104 · 2026-12-23 · A Ball part used as a danger mark is invisible from inside it
+### L-105 · 2026-12-23 · A Ball part used as a danger mark is invisible from inside it
 - Trigger: a boss bite was marked by a transparent sphere; bystanders saw it, the player it was aimed at saw nothing.
 - Hypothesis: the faces of a part are drawn from outside only, and the target always stands inside.
 - Rule: give a sphere mark a flat disc through its centre (or a ground ring), and capture the mark from inside as well as outside.
@@ -852,7 +860,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
-### L-105 · 2026-12-23 · Walk a playtest character with real key input; `Humanoid:Move` from `execute_luau` does nothing
+### L-106 · 2026-12-23 · Walk a playtest character with real key input; `Humanoid:Move` from `execute_luau` does nothing
 - Trigger: `Humanoid:Move` called on the Client left the character standing.
 - Hypothesis: the default control script calls Move every frame and overwrites it.
 - Rule: send `user_keyboard_input` with keyDown W, a wait, keyUp W (700 ms is about 12 studs at walk speed), and read the position back. A ProximityPrompt also needs its part on screen and in range before `InputHoldBegin` works.
