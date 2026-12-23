@@ -647,10 +647,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-078 · 2026-12-17 · Movement tests: user_keyboard_input lags about 0.3 s, so test air moves from high up, and steer runs with camera waypoints
 - Trigger: a double jump then glide test from the ground missed its timing every time, because each key reached the game about 0.3 s late and the character had landed. A sprint run through a hub drifted off the route, because the movement is camera-relative and the camera kept turning.
 - Hypothesis: the tool's input is queued through the Studio window; a short jump is shorter than the delay.
-- Rule: test air inputs (double jump, glide, air dash) after teleporting the character about 900 studs up, so there is time for several delayed keys. For a timed run, hold W and set `workspace.CurrentCamera.CFrame` to face each waypoint in turn from `execute_luau`, using short separate calls (see L-057). Send a jump as `keyDown`, a `wait` of about 120 ms, then `keyUp`: a `keyPress` (down and up at once) fired no `JumpRequest` at all.
-- Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s. Later the same day, two `keyPress` Space steps in the air gave 0 JumpRequests, while two 120 ms holds gave exactly 2.
+- Rule: test air inputs (double jump, glide, air dash) after teleporting the character about 900 studs up, so there is time for several delayed keys. For a timed run, hold W and set `workspace.CurrentCamera.CFrame` to face each waypoint in turn from `execute_luau`, using short separate calls (see L-057). Send a jump as `keyDown`, a `wait` of about 120 ms, then `keyUp`: a `keyPress` (down and up at once) fired no `JumpRequest` at all. The gap between two tool calls is not bounded (about 4.7 s was seen), while waits inside one keyboard call keep their spacing: when a test needs a set moment, have `execute_luau` connect a one-shot `JumpRequest` or `InputBegan` handler that does the setup (teleport, velocity, Freefall) when the first key arrives.
+- Evidence: Gameeee 2026-12-17: from +900 studs, jump, double jump and glide all registered; the steered sprint run reached the first waystone in 21.6 s. Later the same day, two `keyPress` Space steps in the air gave 0 JumpRequests, while two 120 ms holds gave exactly 2. 2026-12-22: a vine let-go, double jump and glide test landed before its first key; with the one-shot handler, every key came at a known offset.
 - Scope: global
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-22
 
 ### L-079 · 2026-12-18 · A narrow Rojo sync can add a second script next to the one already in the place; check for duplicate names after each sync
 - Trigger: a narrow sync project (`$ignoreUnknownInstances` at every level) gained a new `$path` for the client Waystones module. After Connect, the place held two `Waystones` ModuleScripts side by side: the old one (14,344 bytes) and the synced one (14,686).
@@ -781,10 +781,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
 ### L-096 · 2026-12-22 · When MCP `start_stop_play` is stuck on "Start play hasn't finished yet", start Play with StudioTestService
-- Trigger: in Gameeee, `start_stop_play` failed for both start and stop with "Start play hasn't finished yet", while `get_studio_state` said Edit and Studio's log showed no Play attempt.
+- Trigger: in Gameeee, `start_stop_play` failed for both start and stop with "Start play hasn't finished yet", while `get_studio_state` said Edit and Studio's log showed no Play attempt. The same block followed a start that hung on a small "Initializing plugins..." window.
 - Hypothesis: the MCP tool keeps an old unfinished start in its own state; Studio itself is not blocked.
-- Rule: check `get_studio_state` says Edit, then from the Edit DM run `task.spawn(function() game:GetService("StudioTestService"):ExecutePlayModeAsync({}) end)` (it yields until the test ends, so never call it inline). Stop from the Server DM with `task.delay(0.5, function() game:GetService("StudioTestService"):EndTest("done") end)`, then check for Edit again before `save_place`. `ExecuteMultiplayerTestAsync(2, {})` gives a server and two clients, and `EndTest` ends it too.
-- Evidence: Gameeee 2026-12-22, two Play runs started and ended this way, then saved as v643; a two-client run in a local test place (gameee PR #76).
+- Rule: if a start has not finished in about 60 s, stop calling `start_stop_play` and look for an open Assistant Settings or other dialog. Check `get_studio_state` says Edit, then from the Edit DM run `task.spawn(function() game:GetService("StudioTestService"):ExecutePlayModeAsync({}) end)` (it yields until the test ends, so never call it inline). Stop from the Server DM with `task.delay(0.5, function() game:GetService("StudioTestService"):EndTest("done") end)`, then check for Edit again before `save_place`. `ExecuteMultiplayerTestAsync(2, {})` gives a server and two clients, and `EndTest` ends it too, but use it in a small or local place only: in the large shared place the windows may never become reachable. Poll `list_roblox_studios` for at most 3 minutes, then close only the test's own processes (match `-editpid` in `ps`) and use a local copy.
+- Evidence: Gameeee 2026-12-22, two Play runs started and ended this way, then saved as v643; a two-client run in a local test place (gameee PR #76). The same day in Gameeee (about 1.5 GB of server memory), three multiplayer test windows stayed `responsive: false` for 7 minutes and had to be closed by pid.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
 
@@ -897,6 +897,46 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: a large flat Neon part looks like light on the ground in a capture, and the test itself had made it.
 - Rule: run `workspace:GetPartBoundsInRadius` around the character and print Name, Material and Size, then remove what the test left behind and capture again before changing a light.
 - Evidence: Gameeee 2026-12-23 (place v736): with the beacon gone, the same lantern lit the ground warm orange with its texture visible; no code change was needed.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-111 · 2026-12-22 · Before a task that uploads, check that every approved upload folder still exists on disk
+- Trigger: a mesh upload failed although `get_permissions` showed `asset:write` granted and one approved folder. The project had moved, so that folder was gone.
+- Hypothesis: the grant belongs to the original folder, not to its path; making a folder at the old path again did not bring it back.
+- Rule: before planning an upload, call `get_permissions` and check each upload folder with `ls`. If one is missing, ask the user at the start to share the current folder (Assistant Settings → MCP Permissions → Local file access). Do not copy files around to get past it.
+- Evidence: 2026-12-22, a Gameeee mesh swap stopped at the upload step, after the rest of the work was done.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-112 · 2026-12-22 · "Game Stopped" but the state stays Play: look for a Team Test client window
+- Trigger: `start_stop_play(false)` answered "Game Stopped" twice while `get_studio_state` said Play for minutes, the Server DataModel was unreachable and Rojo could not connect.
+- Hypothesis: the window had joined a Team Test, which the MCP stop does not end.
+- Rule: look for a "Join Team Test Server" dialog, and end the session with the leave button in Studio's toolbar if it is your own. Confirm Edit with `get_studio_state`, and check the play-mode menu before the next start.
+- Evidence: 2026-12-22 in Gameeee: the leave button ended it at once, and the menu then read "New Team Test".
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-113 · 2026-12-22 · Before a playtest in a shared place, fingerprint the scripts your feature depends on, not only the ones you write
+- Trigger: a vine test reported "no glide", "mixed arm pose" and "a fall kills". All three came from other people's unmerged Movement, animation and fall damage scripts in the shared place.
+- Hypothesis: the sync rule covers the files you overwrite, so foreign versions of the systems around them go unseen.
+- Rule: hash the systems the feature uses at run time against `origin/main` too, and name each foreign version in the test evidence. In Luau, write the FNV-1a step as `(bit32.lshift(h, 24) + h * 403) % 2^32`: `h * 16777619` passes 2^53 and loses digits, so every hash is wrong while the lengths match.
+- Evidence: Gameeee 2026-12-22: found only by hashing Movement after the glide failed.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-114 · 2026-12-22 · A place script that holds several open branches: rebuild it with `git merge-file`, prove it by hash, then merge your change on top
+- Trigger: a data module in the shared place held two open PRs at once, and another script held code that was in no commit. Writing the whole file from one branch would have deleted the others' work.
+- Hypothesis: "never overwrite" does not say how to add a change to such a file.
+- Rule: hash the place copy line by line against the candidate branches to see where each line comes from. Rebuild it with `git merge-file` over the merge base until the hash is equal, then run `git merge-file <place copy> <main> <mine>` and sync that text. If any line is in no branch, leave the file alone and put your code in your own system's folder. In zsh write `"${B}:src/x"`; `"$B:src/x"` is read as a history modifier.
+- Evidence: Gameeee 2026-12-22: the rebuilt module matched the place copy byte for byte, and the merged text kept both PRs' zones.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-115 · 2026-12-23 · A promise to touch only your own folder also covers every pass you run: check its reach first
+- Trigger: a finishing pass run for a few new props also restyled 141 parts that another live session had built, after the peers were told only one folder would change.
+- Hypothesis: the pass covers every area the user owns, and it is safe to repeat, so its reach was not looked at.
+- Rule: before running a shared builder or finishing pass, read which areas it walks. If it reaches past your folder, limit it to your area, or tell the other sessions and wait for their answer.
+- Evidence: Gameeee 2026-12-23, `tools/world/visual_pass.luau`; nothing was lost.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
