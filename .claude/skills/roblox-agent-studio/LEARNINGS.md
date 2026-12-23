@@ -173,9 +173,9 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
 - Hypothesis: the screenshot includes area or scaling the input viewport does not (compare L-013, the Device Simulator offset).
 - Rule: convert screenshot coordinates by the ratio of viewport to screenshot size, or better read the target's AbsolutePosition and click that.
-- Evidence: live session 2026-12-10 (Windows)
-- Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Evidence: live session 2026-12-10 (Windows); macOS 2026-12-21 in Gameeee: viewport 1134x653, screenshot 1875x1080 (1.65x) plus the 58 px top bar; clicks sent at a button's `AbsolutePosition + AbsoluteSize/2` landed exactly (an `InputBegan` log read the same point), while screenshot maths and adding `GetGuiInset()` both missed
+- Scope: global
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-21
 
 ### L-022 · 2026-12-10 · The local studio-lock hook matches the text "rojo serve" anywhere in a shell command
 - Trigger: the PreToolUse hook `studio-lock.sh` blocked unrelated shell commands (grep, echo, a heredoc) that only contained the words "rojo serve".
@@ -826,6 +826,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: when serving a tree outside the repo (a restore copy, an old commit), copy the repo's `rokit.toml` into its root first, then start the serve and reconnect (L-071), and fingerprint the synced scripts against the tree (L-079).
 - Evidence: Gameeee 2026-12-21: the first serve failed with that line; after copying `rokit.toml` the serve started on 34890, the plugin connected, and all 11 synced scripts matched origin/main by fingerprint.
 - Scope: env:windows-pc
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-102 · 2026-12-21 · A key press in the Device Simulator switches PreferredInput back to KeyboardAndMouse; open touch screens with a tap
+- Trigger: a phone layout check opened the journal with `user_keyboard_input` T while simulating a Galaxy A16. The screen came up in its desktop layout, and the Client DM read `PreferredInput` KeyboardAndMouse right after it had read Touch.
+- Hypothesis: the simulator keeps the device's viewport, but the last real input device decides PreferredInput, and a sent key counts as a keyboard.
+- Rule: under the simulator, drive every step with taps (`user_mouse_input`, with the per-device offset of L-013) and re-read `PreferredInput` right before the capture. Code that picks a phone layout should also switch on screen height alone (a short desktop window gets the same overflow).
+- Evidence: Gameeee 2026-12-21: after T, the ribbons were 46x100 and rotated 90 (desktop) and Collections/Stats fell off a 338 px screen; after a tap on the Book button (sent at x+47, which landed on the button) `PreferredInput` stayed Touch and the tabs were a top row (capture Journal_Phone_3)
+- Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
 <!-- Example (delete once you have a real entry):
