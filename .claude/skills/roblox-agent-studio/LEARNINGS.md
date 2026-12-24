@@ -1037,7 +1037,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: when a capture is white behind the GUI, check the window first (`IsIconic`) and bring it back without taking the focus (Win32 `ShowWindow(hwnd, 4)`) before looking for a bug in the code.
 - Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160): the same view was right after the window was restored, with no code change.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-25
 
 ### L-128 · 2026-12-24 · `Animator:LoadAnimation` on a rig that is not in the DataModel yet gives a track of length 0
 - Trigger: a walk preview on a client-built R6 rig stood still; `track.Length` stayed 0 and no error was logged.
@@ -1093,6 +1093,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: `user_mouse_input` in the Client DM by `instance_path` under `LocalPlayer.PlayerGui.Tome`: `Cover` (wait 4 s), `Book.ImageLabel.Content.New Journey` (wait 3 s). Then, before the four-step creator: `Book.ImageLabel.Content.Row.Begin` (wait 6 s). With it: `StagePanel.HeroPanel.Header.Step3`, `Sheet.Page3.Scroll.Row.Roll` (wait 8 s), `Header.Step4`, the random name, `Footer.Next`. The player attribute `IntroDone` is true in the Client DM once it is over. In the shared place this makes a character in the real save (L-126): do it in a local copy.
 - Evidence: local copies, 2026-12-24: the short way for gameee PR #163, the four-step way for PR #167.
 - Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-135 · 2026-12-25 · Audit every window in one call: test helpers built into the local place
+- Trigger: nine windows at four screen sizes meant dozens of single calls, and an audit that compared only buttons with buttons missed text under a button.
+- Hypothesis: `execute_luau` code is thrown away after each call, so the same audit was sent again each time.
+- Rule: when the local place is built with `rojo build`, add the helpers to that place (never to the repo) and `require` them. Server: a "tour" that fires the open remotes one after another. Client: an audit that lists clipped text, small buttons, and overlaps of button with button and of text with button. Set the device, run the tour, read one string. To open a window that hangs on a ProximityPrompt, tag a test part and call `InputHoldBegin()`, wait 0.1 s, `InputHoldEnd()` in the Client DM; only the prompt that is showing answers.
+- Evidence: gameee PR #174, 2026-12-25: 8 windows at 1128x548, 1919x1079, iPhone 14 and iPhone 7; it found a shop button below the bottom of the iPhone 7 screen.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-136 · 2026-12-25 · The MCP cannot press a gamepad button; `ButtonA` arrives as a keyboard
+- Trigger: a `keyPress` with `ButtonA` set `PreferredInput` to KeyboardAndMouse and did not press the selected button.
+- Hypothesis: `user_keyboard_input` sends every key as a keyboard key, whatever its name.
+- Rule: check gamepad paths by reading the code and `GuiService.SelectedObject`, and report them as not tested. In the phone simulator a left mouse button does arrive as a real Touch, and any key press turns `PreferredInput` back to KeyboardAndMouse until the next tap.
+- Evidence: gameee PRs #168 and #174, iPhone 7 profile, 2026-12-25.
+- Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
 <!-- Example (delete once you have a real entry):

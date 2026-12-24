@@ -53,6 +53,9 @@ Any Roblox screen, world or menu UI: placement, scaling, layering, gamepad focus
 - Menu opens twice / reopens blank -> a stale close tween's `Completed` ran after reopen. One controller per window, every open path through it, a token that cancels stale tweens, undo list for outside changes (hidden HUD, `TouchControlsEnabled`, mouse) run on close, destroy and respawn. Leak test: descendants back to baseline after 10 open/close cycles, including close mid-tween.
 - Outside-click closes the menu when clicking inside -> a plain `Frame` passes input. `Active = true` on the panel, panel above the close button.
 - List opens scrolled to the middle -> `UIListLayout.VerticalAlignment = Center` in a `ScrollingFrame`. Use `Top`.
+- Button still lit when its window opens again -> a window hidden by a key while the pointer is on the button keeps `GuiState = Hover`. Set `Interactable = false`, then `true` on open (Studio-measured 2026-12-24).
+- Dark text on a gold button looks smudged -> the label's dark text stroke is still on. `TextStrokeTransparency = 1` on filled buttons.
+- Thick box around a button on phone or mouse -> `GuiService.SelectedObject` was set for everyone. Set it only when `PreferredInput` is `Gamepad`.
 - Kit piece drawn over its own button -> `ZIndexBehavior` differs from the kit's (`Sibling`: children above parent; `Global`: `ZIndex` across the ScreenGui). Match the kit.
 
 ## Limits
