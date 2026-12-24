@@ -26,7 +26,7 @@ The gameee `CLAUDE.md` does not load by itself, because sessions start here: rea
 
 ## Gameeee: places and releases
 
-- Gameeee is the only place so far: each person's dev place is "not made yet" (gameee `CLAUDE.md`, Team). Until both exist, Rojo serves into the shared place, where the other person's live, unmerged work can be. **This overrides gameee `CLAUDE.md`, "Until they exist, Rojo serves into Gameeee": never run a plain `rojo serve` of gameee `default.project.json` into Gameeee**, since it deletes every script that is not on your branch. Every sync into Gameeee goes like this:
+- Gameeee is the only place so far: each person's dev place is "not made yet" (gameee `CLAUDE.md`, Team). Until both exist, Rojo serves into the shared place, where the other person's live, unmerged work can be. **Never run a plain `rojo serve` of gameee `default.project.json` into Gameeee**, since it deletes every script that is not on your branch. Every sync into Gameeee goes like this:
   1. **Fingerprint first.** In `execute_luau`, read every script under the Rojo-managed folders (name, length and a hash of `Source`) and compare them with your branch (or `origin/main` for a release). A script that is in no commit, or only on someone else's unmerged branch, is never overwritten.
   2. **Sync only your files.** Serve, from your gameee worktree, a temporary project file that maps only the files your PR changes (before the merge, to playtest) or the merged PR's files (after it), with `$ignoreUnknownInstances: true` on every parent. `rojo serve` reads its project file once: restart it after editing that file. For a single-client test that leaves the place alone, build the branch with `rojo build`, swap its code folders into a downloaded copy of the place, and open that file instead.
   3. Read the synced scripts back, playtest, save the place (`save_place`, the same as File → Save; never Publish, which goes live to players and needs both people), and write the place version in the PR.
@@ -98,7 +98,7 @@ selene src                      # lint
 luau-lsp analyze --platform roblox --sourcemap sourcemap.json --defs @roblox=globalTypes.d.luau --ignore "src/server/Packages/**" src   # type check (vendored code skipped, as in CI)
 ```
 
-`globalTypes.d.luau` is gitignored. Download it from the luau-lsp tag that matches that repo's `rokit.toml` (both are 1.70.1), as both CIs do, not from `main`, which moves ahead of the pinned luau-lsp (the `main` URL in gameee `CLAUDE.md` is stale):
+`globalTypes.d.luau` is gitignored. Download it from the luau-lsp tag that matches that repo's `rokit.toml` (both are 1.70.1), as both CIs do, not from `main`, which moves ahead of the pinned luau-lsp:
 `curl -sSfL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.d.luau -o globalTypes.d.luau`
 
 The `luau-check` PostToolUse hook (`.claude/hooks/luau-check.sh`) runs StyLua, Selene and luau-lsp on every edited `.luau` file, in the repo that file belongs to, and returns problems to Claude; fix them before moving on.
