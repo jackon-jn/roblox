@@ -62,6 +62,8 @@ Publish each proven unique geometry once, then instantiate the imported prototyp
 
 The optional [export-plan check](scripts/check_export.py) compares the saved export collection with the declared motion-group plan, triangle budget and single-material/UV requirements. It catches extra objects and multiple objects assigned to one rigid group; it cannot establish real kinematics or installed MeshId reuse.
 
+**Lighter copies of an existing mesh.** An imported GLB splits vertices at every normal and UV seam, so weld by distance before a Decimate (collapse), or the surface tears open. Give each Blender process its own output folder when several run at once: they overwrite each other's files. (gameee `tools/blender_light_trees.py`, 2026-12-24)
+
 ## Validate publication and installation separately
 
 Freeze the source and texture hashes, prototype list and local frames. Use normalized delivery copies and the established add-on path. Reopen a file export in a fresh Blender process when that is part of the pipeline; compare dimensions, normals, UVs, material bindings and part counts. Then inspect the actual Studio result: a file round trip does not prove the add-on upload or native collision.
