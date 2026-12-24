@@ -1029,6 +1029,54 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
 
+### L-127 · 2026-12-24 · A minimized Studio window captures the 3D view as plain white
+- Trigger: `screen_capture` in a playtest showed the GUI over a white void, which looked like a camera or lighting bug in the new stage.
+- Hypothesis: a minimized window stops drawing the 3D view, while the GUI layer still comes through.
+- Rule: when a capture is white behind the GUI, check the window first (`IsIconic`) and bring it back without taking the focus (Win32 `ShowWindow(hwnd, 4)`) before looking for a bug in the code.
+- Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160): the same view was right after the window was restored, with no code change.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-128 · 2026-12-24 · `Animator:LoadAnimation` on a rig that is not in the DataModel yet gives a track of length 0
+- Trigger: a walk preview on a client-built R6 rig stood still; `track.Length` stayed 0 and no error was logged.
+- Hypothesis: the clip is only fetched for an Animator inside the DataModel, and a track made earlier is not repaired by parenting the rig later.
+- Rule: parent the rig first, then load the track. Check previews by reading `Length > 0` and a joint that moves, not by a still capture.
+- Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-129 · 2026-12-24 · Roblox's own body sounds (steps, jump, swim) are in no SoundGroup, so volume sliders miss them
+- Trigger: with every volume slider at 0 the footsteps were still heard: `RbxCharacterSounds` puts plain Sounds in the HumanoidRootPart.
+- Hypothesis: the default script creates them with no group, so a mixer built on SoundGroups never sees them.
+- Rule: when a game has volume settings, put these sounds into a group as they appear, and test the slider at 0 while walking and jumping.
+- Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160), client `SettingsPanel`.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-130 · 2026-12-24 · A local test place built from code needs the real place's look settings copied in
+- Trigger: in a place file put together with `rojo build` and Lune, stone ruins rendered black and the light was wrong, although the same code looked right in the shared place.
+- Hypothesis: the look is partly place data, not code: MaterialVariants and base overrides, `LightingStyle`, `GlobalShadows` and the environment scales.
+- Rule: copy those from the shared place into the test file before judging any visual there, and repeat the visual check in the shared place.
+- Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-131 · 2026-12-24 · Under the Device Simulator, aim at `AbsolutePosition + AbsoluteSize / 2`; a held mouse is a swipe
+- Trigger: L-013 measured offsets on some phone profiles. On `iphone_7`, `hd_1080` and with the simulator off, `user_mouse_input` at the plain centre hit every button.
+- Hypothesis: the offset belongs to the device profile or the Studio version, not to the simulator as a whole.
+- Rule: try the plain centre first and read back the effect; measure an offset (L-013) only when that misses. For a touch drag: moveTo, mouseButtonDown, several moveTo steps about 60 ms apart, mouseButtonUp.
+- Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160): orbit, slider and list scrolling all worked this way on the iPhone 7 profile.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-132 · 2026-12-24 · Show a short animation as one contact sheet, not as single captures
+- Trigger: page turns, a reveal burst and camera moves of 0.3 to 2 s could not be judged from `screen_capture`: each call lands at a random moment.
+- Hypothesis: the capture call takes longer than the animation.
+- Rule: record with `video_capture`, then tile the changed frames with ffmpeg (`select='gt(scene,0.01)',scale=480:-1,tile=4x5`) and read that one image. It also shows one-frame flashes.
+- Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
