@@ -161,5 +161,5 @@ Use it for skill-based public servers; use reserved servers when you need exact 
 Added by this project; not part of the original skill.
 
 - Skills named above, here: `roblox-data-stores` → `roblox-data`; `roblox-security` → `roblox-best-practices` (references/security.md); `roblox-game-systems` → `roblox-best-practices` (references/cases/session-flow.md); `roblox-open-cloud` → `rbx-open-cloud-usage` (Studio MCP).
-- The game is universe 10782016887. A second place gets its own `places/<Place>/` folder and project file when it is built, not before (CLAUDE.md).
+- Gameeee is universe 10786522329, place 92802777016008 (legacy game: 10782016887). A second place gets its own `places/<Place>/` folder and project file when it is built, not before (CLAUDE.md).
 - Saves go through the `PlayerData` system (ProfileStore): release the profile before teleporting. A client asks to travel through `src/shared/Net.luau` with a `check`; the server picks the destination.

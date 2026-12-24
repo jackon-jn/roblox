@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Emit the shipping artifacts from a verified manifest.
 
-    SoundBank.luau  data only, one entry per role   -> src/shared/Config/
+    SoundBank.luau  data only, one entry per role   -> src/shared/
     Sfx.luau        the runtime helper              -> src/shared/
     install.lua     builds the Sounds in the place  -> execute_luau
 
@@ -273,7 +273,7 @@ def main() -> int:
     write_lf(out / "install.lua", INSTALL_HEAD + "\n".join(inst) + "\n" + INSTALL_TAIL)
     write_lf(out / "tour.lua", TOUR_HEAD + "\n".join(tour) + "\n" + TOUR_TAIL)
 
-    print(f"{out/'SoundBank.luau'}  {len(rows)} roles  -> src/shared/Config/")
+    print(f"{out/'SoundBank.luau'}  {len(rows)} roles  -> src/shared/")
     print(f"{out/'Sfx.luau'}                       -> src/shared/")
     print(f"{out/'install.lua'}      -> execute_luau, to hear it in this place now")
     print(f"{out/'tour.lua'}         -> execute_luau, plays the whole bank in order")

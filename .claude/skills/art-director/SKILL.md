@@ -1,11 +1,11 @@
 ---
 name: art-director
-description: Runs a visual production job for this Roblox game end to end - turns an art request into a brief, picks which production skill builds it (environment-artist, blender-artist, vfx-designer, sfx-designer, ui-designer, animation-director), holds it to ART_BIBLE.md, decides on the visual-qa critique, and writes the owner approval packet for any upload. Use when a request spans more than one art discipline, asks to raise the game's visual or audio quality, or names a reference video or mood board as the target. Not for a single-discipline task the named skill can take directly.
+description: Runs a visual production job for this Roblox game end to end - turns an art request into a brief, picks which production skill builds it (environment-artist, blender-artist, vfx-designer, sfx-designer, ui-designer, animation-director), holds it to the gameee art docs, decides on the visual-qa critique, and writes the owner approval packet for any upload. Use when a request spans more than one art discipline, asks to raise the game's visual or audio quality, or names a reference video or mood board as the target. Not for a single-discipline task the named skill can take directly.
 ---
 
 # Art director
 
-The game's look is set by `docs/production/ART_BIBLE.md` (motif: violet runes, living wood, dusk; one colour theme per fighter) and `ANTI_AI_SLOP_ART_DIRECTION.md`. The workflow and tool inventory are in `docs/production/ART_PIPELINE.md`; read it first on every job.
+The look comes from gameee `docs/art-direction-research.md`, `docs/ROBLOX_VISUAL_AND_FPS_SPEC.md` and `docs/modeling-asset-spec.md` (`git -C <gameee> show origin/main:<file>`).
 
 ## Steps
 

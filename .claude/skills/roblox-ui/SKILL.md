@@ -6,10 +6,14 @@ description: >
   settings menus, or UI that clips on phones, resets on respawn or loses controller focus. Load
   `ui-designer` too for design rules. Not for input mapping
   (`roblox-best-practices/references/ui-crossplatform.md`) or purchase checks
-  (`roblox-best-practices/references/server-authority.md`).
+  (`roblox-monetization` skill or `roblox-best-practices/references/monetization-policy.md`).
 ---
 
 # Roblox UI
+
+## In this repo
+
+Screens are built in code from `src/client/Theme.luau` inside `src/client/Systems/<Feature>/` (CLAUDE.md). Do not author in StarterGui and add no LocalScripts: steps 2-3, the example tree and the "Explorer shows only one script" row do not apply. The rest (layout, safe areas, focus, ResetOnSpawn) does.
 
 Build editable Roblox interfaces that keep the experience's visual language and work on every
 supported device. This skill owns the Roblox Instances and APIs; `ui-designer` and the project's
@@ -234,7 +238,7 @@ close cannot leave the panel invisible but interactive.
 
 - `ui-designer`: one screen at a time from a reference, with the `src/client/Theme.luau` tokens; design rules.
 - `roblox-best-practices/references/ui-crossplatform.md`: gameplay action mapping and device switching.
-- `roblox-best-practices/references/server-authority.md`: server-authoritative requests started from UI.
+- `roblox-best-practices/references/security.md`: server-authoritative requests started from UI.
 - `roblox-agent-studio`: Studio MCP editing and playtest verification.
 
 ## Version notes

@@ -9,7 +9,7 @@ Outcome: the agent is connected to the right Studio window, proven by a `list_ro
 
 ## Step 0: freshness (every use, one read)
 
-Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, tell the user in one line, do the task with the current content, then refresh in the same session: with the evergreen plugin's `evergreen-refresh` if it is installed, otherwise by hand as MAINTENANCE.md describes ("If the plugin cannot be found"). If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task (or fix by hand per MAINTENANCE.md). Never block the task on a refresh unless the task depends on the stale claim.
+Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, say so in one line and do the task with the current content. Refresh only when the user asks ("refresh roblox-agent-studio"; the evergreen plugin's `evergreen-refresh` if installed, otherwise by hand as MAINTENANCE.md describes). If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task (or fix by hand per MAINTENANCE.md). Never block the task on a refresh unless the task depends on the stale claim.
 
 ## Step 1: is Studio the right tool for this job?
 
@@ -77,4 +77,4 @@ If the user corrects you, the same error happens twice, a workaround is found, o
 
 ## Maintenance
 
-This skill is evergreen (tier `fast`, schedule in `evergreen.json`). Files: `evergreen.json` (state), [RESEARCH.md](RESEARCH.md) (findings and search plan), [CHANGELOG.md](CHANGELOG.md) (every change, with reasons), [LEARNINGS.md](LEARNINGS.md) (lessons), [TESTS.md](TESTS.md) and `evals/evals.json` (the cases that prove it and the runs). Protocol: MAINTENANCE.md (pointer to the installed evergreen plugin). Refresh with `evergreen-refresh`; test with `evergreen-test`; fix a failure with `evergreen-tune`. Sibling skills in this suite: roblox-agent-checks, roblox-agent-cloud, roblox-agent-project, roblox-agent-studio, roblox-agent-workflow.
+This skill is evergreen (tier `fast`, schedule in `evergreen.json`). Files: `evergreen.json` (state), [RESEARCH.md](RESEARCH.md) (findings and search plan), [CHANGELOG.md](CHANGELOG.md) (every change, with reasons), [LEARNINGS.md](LEARNINGS.md) (lessons), [TESTS.md](TESTS.md) and `evals/evals.json` (the cases that prove it and the runs). Protocol: MAINTENANCE.md (pointer to the installed evergreen plugin). Refresh, when the user asks, with `evergreen-refresh`; test with `evergreen-test`; fix a failure with `evergreen-tune`. Sibling skills in this suite: roblox-agent-checks, roblox-agent-cloud, roblox-agent-project, roblox-agent-studio, roblox-agent-workflow (only the last two are installed here).

@@ -5,7 +5,7 @@ description: Designs sound for an existing visual - an ability, VFX clip or cuts
 
 # SFX designer
 
-No audio-generation tool exists here (ART_PIPELINE.md section 1). Sources are (a) original layers synthesised with ffmpeg, (b) Creator Store ids found and verified through `roblox-sfx`. Recipes: `references/ffmpeg-recipes.md` - read before rendering.
+No audio-generation tool exists here. Sources are (a) original layers synthesised with ffmpeg, (b) Creator Store ids found and verified through `roblox-sfx`. Recipes: `references/ffmpeg-recipes.md` - read before rendering.
 
 ## Steps
 
@@ -20,4 +20,4 @@ No audio-generation tool exists here (ART_PIPELINE.md section 1). Sources are (a
 - Every sound stays **provisional** until the owner has listened. Never call one approved, final or high quality.
 - The model cannot hear: shortlist by metadata and measurement (length, loudness, loop seam), the owner picks by ear. Never say a sound "fits" from its name or description.
 - A custom file plays in game only after an upload: per-asset owner approval.
-- Never use the reference's sounds or unlicensed audio. Do not suppress the Fox Fury cast sound.
+- Never use the reference's sounds or unlicensed audio.

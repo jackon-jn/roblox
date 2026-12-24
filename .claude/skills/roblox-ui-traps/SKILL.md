@@ -30,7 +30,7 @@ sources:
 
 ## Scope
 
-Any Roblox screen, world or menu UI: placement, scaling, layering, gamepad focus, UI effects. Touch/gamepad bindings and on-screen action buttons: `roblox-input`; UI cost: `roblox-performance`; player text and translation: `roblox-text`.
+Any Roblox screen, world or menu UI: placement, scaling, layering, gamepad focus, UI effects. Touch/gamepad bindings and on-screen action buttons: `roblox-best-practices/references/ui-crossplatform.md`; UI cost: `roblox-best-practices/references/performance.md`; player text and translation: `roblox-best-practices/references/security.md`.
 
 "Field-measured" = measured in one of the owner's projects; verify on your content. Platform values (insets, top bar, hotbar, console rules) are as of 2026-11.
 
@@ -76,7 +76,7 @@ Any Roblox screen, world or menu UI: placement, scaling, layering, gamepad focus
 ## 2. Gamepad focus
 
 One owner of `GuiService.SelectedObject` per view:
-- **Back** unwinds one layer; **exit** restores the opener if visible, else clears. Auto panels never steal focus. Menu keys must `Pass` while any window is open (`roblox-input`).
+- **Back** unwinds one layer; **exit** restores the opener if visible, else clears. Auto panels never steal focus. Menu keys must `Pass` while any window is open (`roblox-best-practices/references/ui-crossplatform.md`).
 - `SelectionGained`/`SelectionLost` pass a `GuiNavigationDirection` (`None` when not from navigation): treat as hover. Thin default outline on TV: set `PlayerGui.SelectionImageObject`.
 
 ## 3. APIs and quirks models get wrong
@@ -90,4 +90,4 @@ One owner of `GuiService.SelectedObject` per view:
 
 ## 4. Verification
 
-Measure first (`AbsolutePosition`/`AbsoluteSize` of anything that could collide), then screenshot. The built-in Studio MCP's `rbx-device-simulator-lua` skill plus `screen_capture` cover phone, tablet, desktop and console presets and orientations (`roblox-studio-mcp`); confirm `PreferredInput` is `Touch` before judging touch layout. Studio capture missed `BillboardGui`s that a `SurfaceGui` showed (field).
+Measure first (`AbsolutePosition`/`AbsoluteSize` of anything that could collide), then screenshot. The built-in Studio MCP's `rbx-device-simulator-lua` skill plus `screen_capture` cover phone, tablet, desktop and console presets and orientations (`roblox-agent-studio` skill); confirm `PreferredInput` is `Touch` before judging touch layout. Studio capture missed `BillboardGui`s that a `SurfaceGui` showed (field).

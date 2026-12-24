@@ -5,12 +5,12 @@ description: Designs this game's combat and ability effects so they land on the 
 
 # VFX designer
 
-Read `docs/production/COMBAT_VFX_SPEC.md` and `ART_BIBLE.md` section 10. Load `roblox-animation-vfx` for API technique.
+The look comes from gameee `docs/art-direction-research.md`, `docs/ROBLOX_VISUAL_AND_FPS_SPEC.md` and `docs/modeling-asset-spec.md` (`git -C <gameee> show origin/main:<file>`). Load `roblox-animation-vfx` for API technique.
 
 ## Rules
 
-- Timing comes from data (`Classes.luau`, `Abilities.luau`, `Monsters.luau`); never a second copy of a number.
-- Effects are client-side, from `CombatFx` payloads; they never change hit detection, damage or cooldowns.
+- Timing comes from data (the feature's data tables); never a second copy of a number.
+- Effects are client-side, from the payloads the server sends; they never change hit detection, damage or cooldowns.
 - Telegraphs are SmoothPlastic at hitbox size in team colour; fighter effects use the class `Fx` gradient.
 - Phone: count parts, Beams and emitters per cast; clean everything up; respect reduced motion.
 

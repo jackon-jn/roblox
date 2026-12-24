@@ -1,6 +1,6 @@
 ---
 name: release-to-test
-description: Syncs the latest main into the shared place Test (119765752663302), so Test always runs the current game with the current map - for Team Test and the next publish. Takes a release lock in Test so the two developers never release at once. Use right after a pull request merges, or when the user asks to update Test, release, or play the latest build together. Never publishes to players.
+description: "LEGACY GAME ONLY (jackon-jn/roblox `src/`), not Gameeee: syncs this repo's main into the shared place Test (119765752663302) under a release lock. Use after merging a PR that changed `src/` or project files of this repo, or when the user asks to update Test. Not for gameee PRs or PRs that touch only .claude/, docs or CI. Never publishes to players."
 ---
 
 # Release main to Test

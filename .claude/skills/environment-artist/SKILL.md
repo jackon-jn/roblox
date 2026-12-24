@@ -5,12 +5,12 @@ description: Builds and dresses this game's map areas (sites, lairs, critter cam
 
 # Environment artist
 
-Read `docs/production/ART_PIPELINE.md` section 4 and `ART_BIBLE.md` sections 7-8 before building.
+The look comes from gameee `docs/art-direction-research.md`, `docs/ROBLOX_VISUAL_AND_FPS_SPEC.md` and `docs/modeling-asset-spec.md` (`git -C <gameee> show origin/main:<file>`). Read them before building.
 
 ## Contract (never break without the owner)
 
 - `src/server/Map.luau` geometry is the gameplay: collision, traversal, sightlines, objective and lair positions.
-- Dressing lives in `src/server/MapDressing.luau`: CanCollide, CanQuery and CanTouch off, placed on walls, under floor level (top at most +0.1), above head height (over 9 studs) or outside the outer walls. Nothing within the play space taller than 1.5 studs.
+- Dressing parts: CanCollide, CanQuery and CanTouch off, placed on walls, under floor level (top at most +0.1), above head height (over 9 studs) or outside the outer walls. Nothing within the play space taller than 1.5 studs.
 - Budget: 450 map parts, 10 PointLights (shadows off), 0 ParticleEmitters and 0 Beams in the map. Count after building.
 
 ## Steps
@@ -25,4 +25,4 @@ Read `docs/production/ART_PIPELINE.md` section 4 and `ART_BIBLE.md` sections 7-8
 
 ## Deliverables
 
-Code, before/after captures in `art/proto/<area>/captures/`, counts and frame times, and a line in `ART_PIPELINE.md` section 5.
+Code, before/after captures in `art/proto/<area>/captures/`, counts and frame times.
