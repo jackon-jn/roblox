@@ -973,6 +973,62 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
 
+### L-120 · 2026-12-24 · `screen_capture` leaves out BillboardGuis with `AlwaysOnTop = true`
+- Trigger: a breath bar over the character never showed in captures, though its instances and sizes were right.
+- Hypothesis: the capture draws the 3D view and ScreenGuis, not the always-on-top billboard pass.
+- Rule: before calling a billboard broken, capture the real Studio window (on a Mac `screencapture -x -o -l<window id> file.png`). To confirm, put up two test billboards, one with the flag and one without: only the second shows in `screen_capture`.
+- Evidence: Gameeee 2026-12-24, gameee PR #155 playtest.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-121 · 2026-12-24 · Two scripts that write `Motor6D.Transform` in `PreSimulation`: the later one wins
+- Trigger: ride, carry, mining and swim poses played in a copy of the place, but not in the shared place, where a character animation script also writes the joints.
+- Hypothesis: both run on the same event, and the order of the connections decides which pose stays.
+- Rule: an overlay pose writes inside a `task.defer` from its own `PreSimulation` step. Playtest poses next to the scripts that live only in the shared place.
+- Evidence: Gameeee 2026-12-24, `src/client/R6Pose.luau` (gameee PR #155).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-122 · 2026-12-24 · Writing `Weld.C0` every frame on something worn makes a swimmer sink; a `Motor6D` does not
+- Trigger: a floating character with a swaying lantern slowly went under and drowned.
+- Hypothesis: each `Weld.C0` write rebuilds the assembly, and the Humanoid loses its buoyancy; not proven inside the engine, but swapping only the joint class fixed it.
+- Rule: a worn prop that sways hangs on a `Motor6D`. Test worn props while floating for longer than the breath lasts.
+- Evidence: Gameeee 2026-12-24, client `Lantern` (gameee PR #155): 75 s afloat at full health after the change.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-123 · 2026-12-24 · The engine turns a Humanoid model's Torso `CanCollide` back on each time it is parented into the world
+- Trigger: a carried figure, drawn on the client with `CanCollide` false, pushed its carrier across the map.
+- Hypothesis: the Humanoid sets the collisions of its limbs again when the model enters the world.
+- Rule: set `CanCollide = false` on every part after each parenting, not only when the figure is built. Check with a carrier who stands still: the drift must be 0.
+- Evidence: Gameeee 2026-12-24, client `Civilians` (gameee PR #155).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-124 · 2026-12-24 · A swimmer with no move input is turned upright within about 0.25 s, even during a push
+- Trigger: a dash from standing still under water started level and ended standing.
+- Hypothesis: in the Swimming state the engine rights the root part when `MoveDirection` is zero.
+- Rule: hold the body with a rigid `AlignOrientation` for the length of the push, then remove it. Test dashes with and without a held key.
+- Evidence: Gameeee 2026-12-24, client `OceanSwim` (gameee PR #155).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-125 · 2026-12-24 · A narrow Rojo sync: three traps
+- Trigger: syncing 62 files into the shared place, `rojo build` refused a `$path` that points at an `init.luau`, the diff showed one edit on the root, and a small diff went in with no confirm dialog.
+- Hypothesis: Rojo reads `init` files only as part of their folder, takes the project's `name` for the root, and the plugin can skip the dialog for a small change.
+- Rule: copy such files to a flat stage folder under the system's name, give the temporary project the place's own DataModel name, and check the staged files before pressing Connect. Read every script back afterwards.
+- Evidence: Gameeee 2026-12-24, 410 of 410 scripts as wanted, place version 769.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-126 · 2026-12-24 · Playtests in the shared place use the person's real save; a stray click can be an attack
+- Trigger: a pixel click on a dialogue button that had just closed went into the world as a punch, and a test carry finished a real rescue: reputation and gold changed on the save.
+- Hypothesis: with no GUI under the pointer the click goes to the empty-hand attack, and rewards are paid as in normal play.
+- Rule: read gold and other saved values before and after. Click GUI by `instance_path`, never by pixel near people. Test crime, purchases and anything that costs the save in a local copy, and tell the person what changed.
+- Evidence: Gameeee 2026-12-24, shared-place playtests for gameee PR #155.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
