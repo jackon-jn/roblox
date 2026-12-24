@@ -5,11 +5,11 @@ description: Produces Blender source assets for this game - environment kit piec
 
 # Blender artist
 
-Before touching a model: read `docs/production/3D_MODELING_CONTEXT.md` and `BLENDER_ASSET_PIPELINE.md`, then load `roblox-blender-modelling` for method.
+Before touching a model: read `docs/production/3D_MODELING_CONTEXT.md` and gameee `docs/modeling-asset-spec.md`, then load `roblox-blender-modelling` for method.
 
-## Tools (verified in ART_PIPELINE.md section 1)
+## Tools
 
-- `blender -b --python <script.py>` (the `~/.local/bin/blender` wrapper; a symlink breaks it).
+- `blender -b --python <script.py>` (the `~/.local/bin/blender` wrapper on the Mac, a symlink breaks it; on the Windows PC `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`).
 - `art/pipeline/`: scaffold, basemesh, skeleton, materials, preview, export, validate, asset_check, budgets.
 
 ## Steps

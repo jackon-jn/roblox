@@ -128,7 +128,7 @@ Last verified: 2026-11-11.
 
 Added by this project; not part of the original skill.
 
-- What applies to this game: the materials ladder across worlds, recipes, gathering, base building and raid pacing. Hunger, thirst, temperature and spoilage are not in the design; ask the user before adding any of them.
+- What applies to Gameeee: only what its `docs/MVP-SPEC.md` names (today fishing and cooking recipes). Ask the user before adding any other survival system; hunger, thirst, temperature and spoilage are not in the design.
 - Write the pseudocode as `--!strict` Luau. Recipes, tech and materials are code-free data tables in `src/shared/<Feature>/`, checked by a `.spec`; the reachability test from step 7 is a Lune spec (`lune run test`).
 - The server owns every inventory change and craft. The client only sends intent through `src/shared/Net.luau`.
 - Skills named above that this repo doesn't have: `save-systems` → `roblox-data` and the `PlayerData` system; `game-ai` → `roblox-npc-ai`; `game-ui-ux` → `roblox-ui`, `ui-designer`; `procedural-gen` → none yet; the tilemap skills don't apply.

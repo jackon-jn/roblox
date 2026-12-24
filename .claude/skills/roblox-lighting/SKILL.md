@@ -25,7 +25,7 @@ Lighting.Ambient = Color3.fromRGB(70, 70, 70)        -- shadow fill
 Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
 Lighting.GlobalShadows = true
 Lighting.ShadowSoftness = 0.2      -- 0=sharp, 1=soft
--- Configure tech/style/quality in Studio; these properties are not script-writable.
+-- Technology is deprecated and not script-writable; set LightingStyle and PrioritizeLightingQuality in Studio or from execute_luau in Edit.
 -- Verify enum values and device behavior against current Creator Hub docs before setting them.
 ```
 

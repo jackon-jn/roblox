@@ -1,6 +1,6 @@
 ---
 name: roblox-agent-workflow
-description: "How an AI coding agent designs and writes Roblox games that survive review: plan before code (one-pager, metrics module, enemy cards, fair checkpoints, playtest checklist); look up APIs in Roblox's agent-ready docs (llms.txt, .md pages, deprecated list) instead of recalling them; avoid deprecated calls models still emit (wait, BodyVelocity); never trust the client (RemoteEvent validation, rate limits); keep DataStores safe (UpdateAsync, pcall, session locks); check Creator Store inserts for backdoors; rules for player-facing AI; a repo's AGENTS.md. Use whenever the agent writes or reviews Luau for a Roblox game, or on 'make me an obby', 'design my Roblox game', 'what should playtesters check', 'review my Roblox script', 'is this exploitable', 'save player data', 'add an AI NPC', 'refresh roblox-agent-workflow'. Project setup is roblox-agent-project; running checks is roblox-agent-checks."
+description: "How an AI coding agent designs and writes Roblox games that survive review: plan before code (one-pager, metrics module, enemy cards, fair checkpoints, playtest checklist); look up APIs in Roblox's agent-ready docs (llms.txt, .md pages, deprecated list) instead of recalling them; avoid deprecated calls models still emit (wait, BodyVelocity); never trust the client (RemoteEvent validation, rate limits); keep DataStores safe (UpdateAsync, pcall, session locks); check Creator Store inserts for backdoors; rules for player-facing AI; a repo's AGENTS.md. Use whenever the agent writes or reviews Luau for a Roblox game, or on 'make me an obby', 'design my Roblox game', 'what should playtesters check', 'review my Roblox script', 'is this exploitable', 'save player data', 'add an AI NPC', 'refresh roblox-agent-workflow'. Project setup is `team-setup`; the checks are in the project's CLAUDE.md, Commands."
 ---
 
 # Roblox code an agent can stand behind
@@ -9,7 +9,7 @@ Outcome: Luau the agent writes or reviews uses current APIs that it looked up an
 
 ## Step 0: freshness (every use, one read)
 
-Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, tell the user in one line, do the task with the current content, then refresh in the same session: with the evergreen plugin's `evergreen-refresh` if it is installed, otherwise by hand as MAINTENANCE.md describes ("If the plugin cannot be found"). If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task.
+Read `evergreen.json` next to this file. If `contradiction` is set or today is on or after `next_due`, say so in one line and do the task with the current content. Refresh only when the user asks ("refresh roblox-agent-workflow"; the evergreen plugin's `evergreen-refresh` if installed, otherwise by hand as MAINTENANCE.md describes). If `tests.failing` is non-empty, say so in one line and run `evergreen-tune` after the task.
 
 ## Step 1: design before code (a new game or a gameplay feature)
 
@@ -95,8 +95,8 @@ If the user corrects you, the same error happens twice, a workaround is found, o
 
 ## YouTube videos
 
-Roblox tutorials give steps and gotchas, but the API drifts fast: docs first, video second. Use fetchwright's `yt.py read URL` (captions, chapters, `&t=` links; opt-in route) and `yt.py clip URL A-B "question"` (Gemini reads the screen for spans of 2 minutes or less). Cite the `&t=` link and check numbers against a written source: auto-captions drop decimals.
+Roblox tutorials give steps and gotchas, but the API drifts fast: docs first, video second. If the fetchwright plugin is installed, use its `yt.py read URL` (captions, chapters, `&t=` links; opt-in route) and `yt.py clip URL A-B "question"` (Gemini reads the screen for spans of 2 minutes or less). Cite the `&t=` link and check numbers against a written source: auto-captions drop decimals.
 
 ## Maintenance
 
-This skill is evergreen (tier `moderate`; the schedule is in `evergreen.json`). Files: `evergreen.json` (state), [RESEARCH.md](RESEARCH.md) (findings and search plan), [CHANGELOG.md](CHANGELOG.md) (every change, with reasons), [LEARNINGS.md](LEARNINGS.md) (lessons), [TESTS.md](TESTS.md) and `evals/evals.json` (the cases that prove it and the runs). Protocol: MAINTENANCE.md (pointer to the installed evergreen plugin). Refresh with `evergreen-refresh`; test with `evergreen-test`; fix a failure with `evergreen-tune`. Sibling skills in this suite: roblox-agent-checks, roblox-agent-cloud, roblox-agent-project, roblox-agent-studio, roblox-agent-workflow.
+This skill is evergreen (tier `moderate`; the schedule is in `evergreen.json`). Files: `evergreen.json` (state), [RESEARCH.md](RESEARCH.md) (findings and search plan), [CHANGELOG.md](CHANGELOG.md) (every change, with reasons), [LEARNINGS.md](LEARNINGS.md) (lessons), [TESTS.md](TESTS.md) and `evals/evals.json` (the cases that prove it and the runs). Protocol: MAINTENANCE.md (pointer to the installed evergreen plugin). Refresh, when the user asks, with `evergreen-refresh`; test with `evergreen-test`; fix a failure with `evergreen-tune`. Sibling skills in this suite: roblox-agent-checks, roblox-agent-cloud, roblox-agent-project, roblox-agent-studio, roblox-agent-workflow (only the last two are installed here).

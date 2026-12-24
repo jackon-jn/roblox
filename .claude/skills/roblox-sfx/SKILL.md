@@ -128,7 +128,7 @@ An example spec is in `examples/spec.example.json`; copy it and edit the roles.
 ## Run it
 
 ```bash
-cd ~/.claude/skills/roblox-sfx
+cd .claude/skills/roblox-sfx   # from the root of the roblox repo
 python scripts/find_sfx.py spec examples/spec.example.json --out work/candidates.json --per-role 5
 python scripts/emit_probe.py work/candidates.json --out work
 # execute_luau work/probe.lua      -> "created N sounds across M roles"
@@ -151,7 +151,7 @@ python scripts/find_sfx.py search --query "wolf howl" --kind SoundEffect --limit
 
 | File | Goes to | What it is |
 |---|---|---|
-| `SoundBank.luau` | `src/shared/Config/` | Data only: role -> id, measured length, volume, looped, credit |
+| `SoundBank.luau` | `src/shared/` | Data only: role -> id, measured length, volume, looped, credit |
 | `Sfx.luau` | `src/shared/` | `Sfx.play(role, parent, pitchVary)`, `Sfx.preload()`, `Sfx.stop()` |
 | `install.lua` | `execute_luau` | Builds `SoundService.SFX` directly, for a place with no Rojo sync |
 | `tour.lua` | `execute_luau` | Plays every sound in order, spaced by its real length |

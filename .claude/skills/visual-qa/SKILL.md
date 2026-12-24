@@ -21,7 +21,7 @@ description: Produces the evidence for a visual change in this game - fixed-came
 
 ## Review
 
-- A fresh agent gets the captures, the brief and `ART_BIBLE.md`, never the builder's conclusions. It marks each claim as seen or inferred and cites the capture id.
+- A fresh agent gets the captures, the brief and the gameee art docs, never the builder's conclusions. It marks each claim as seen or inferred and cites the capture id.
 - The builder never grades its own work. The critic sees only screenshots (and the reference image if there is one), never code or reasoning, and returns numbered fixes with numbers (studs, %, colour values). Loop until only minor issues remain; that is the stop.
 - Reference match: show the critic the screenshot and the reference unlabeled and ask which is the target; fix whatever gave the build away.
 - Name the reviewer's model in the report. A visual review is not a Fable item; an Opus substitute is labelled as such.

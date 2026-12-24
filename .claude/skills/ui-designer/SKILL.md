@@ -5,11 +5,11 @@ description: Redesigns or builds one screen of this game's UI at a time from a r
 
 # UI designer
 
-Load `roblox-ui` for API detail. Read `docs/production/UI_POLISH_PLAN.md` and `src/client/Theme.luau`.
+Load `roblox-ui` for API detail. The look comes from gameee `docs/art-direction-research.md`, `docs/ROBLOX_VISUAL_AND_FPS_SPEC.md` and `docs/modeling-asset-spec.md` (`git -C <gameee> show origin/main:<file>`). Read `src/client/Theme.luau`.
 
 ## Rules
 
-- Tokens and helpers only: `Theme.Panel`, `Theme.Stroke`, `Theme.MakeCard`, palette and fonts. No default pill buttons, no default font.
+- Tokens and helpers only: `Theme.panel`, `Theme.stroke`, the other helpers in `Theme.luau`, palette and fonts. No default pill buttons, no default font.
 - Mobile is redesigned, not scaled: fewer, larger targets (44 px or more), one primary number, glyphs over text tables.
 - One screen per loop, from a named reference.
 - The HUD redesign needs the owner's approval before it starts.

@@ -23,7 +23,7 @@ as inferred. Say so when a single image forces inference; do not present a guess
   Blender 5.x changed several APIs these builds touch; `references/blender-5-notes.md` lists them
   with runtime, baking and review lessons.
   Resolve the binary once: `$BLENDER_BIN`, then `blender` on PATH, then
-  `/Applications/Blender.app/Contents/MacOS/Blender`. Workbench renders need no GPU on macOS or
+  `/Applications/Blender.app/Contents/MacOS/Blender`; on the Windows PC `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`. Workbench renders need no GPU on macOS or
   Windows; on a headless Linux box without a GPU, pass `--engine cycles` to review_render.py.
 - A live Blender session through an MCP server (execute-Python tool) is optional and useful for
   inspection. Even then, build through the numbered scripts and save the same master file, so the

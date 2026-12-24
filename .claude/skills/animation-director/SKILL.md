@@ -1,11 +1,11 @@
 ---
 name: animation-director
-description: Plans and checks this game's character and creature animation - clip lists, key poses, contact frames on the server's Active window, first-person viewmodel motion and camera kick budgets - and reviews clips from renders or Studio captures. Use when a fighter or monster needs clips, a clip feels stiff or mistimed, or the paw viewmodel needs motion. General timing and easing craft is animation-principles; Roblox playback API is roblox-animation-vfx.
+description: Plans and checks this game's character and creature animation - clip lists, key poses, contact frames on the server's Active window, first-person viewmodel motion and camera kick budgets - and reviews clips from renders or Studio captures. Use when a fighter or monster needs clips, a clip feels stiff or mistimed, or the paw viewmodel needs motion. Roblox playback API is roblox-animation-vfx.
 ---
 
 # Animation director
 
-Read `docs/production/CHARACTER_ANIMATION_SPEC.md` and `ART_BIBLE.md` section 9. Load `animation-principles` for craft.
+The look comes from gameee `docs/art-direction-research.md`, `docs/ROBLOX_VISUAL_AND_FPS_SPEC.md` and `docs/modeling-asset-spec.md` (`git -C <gameee> show origin/main:<file>`).
 
 ## Rules
 

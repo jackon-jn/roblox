@@ -95,6 +95,5 @@ Offline earnings: compute during load in the same `UpdateAsync` that stamps last
 
 Added by this project; not part of the original skill.
 
-- Player saves go through the `PlayerData` system (ProfileStore, owner omivie), which handles session locks and saving on shutdown. Use this skill for limits, leaderboards, MemoryStore, MessagingService, value moved across keys, and reviews. One top-level key per system, written only by that system (CLAUDE.md).
-- All three places share the game's DataStores. `PlayerData` uses `PlayerData_Dev_<PlaceId>` in the dev places and in Studio and `PlayerData` only in the live game (src/server/Systems/PlayerData), so a dev place or a Studio playtest never touches real player data. Keep that true for any new store.
+- Gameeee: saves go through the `PlayerData` system (ProfileStore, owned by both). Register a key with `PlayerData.register(key, default)`. The store is `PlayerData_<PlaceId>`, or `PlayerData_Studio_<PlaceId>` in Studio, so a playtest never touches live data. Keep that true for any new store. (The legacy game used `PlayerData` / `PlayerData_Dev_<PlaceId>`.) It handles session locks and saving on shutdown. Use this skill for limits, leaderboards, MemoryStore, MessagingService, value moved across keys, and reviews. One top-level key per system, written only by that system (CLAUDE.md).
 - Skills named above, here: `roblox-cloud` → `rbx-open-cloud-usage` (Studio MCP); `roblox-studio-mcp` → `roblox-agent-studio`; `roblox-security` → `roblox-best-practices`; `roblox-monetization` exists.
