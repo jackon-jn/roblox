@@ -109,6 +109,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: SKILL.md Step 4 items 7 to 9. A feature counts as verified only from a cold join through the normal flow, or the report names the gate that keeps it out. Run each new mode once with the Studio-only switches (workspace `Test*` attributes, Training) off. Log `InputBegan` once per device to measure the tap offset before blaming the game.
 - Trigger 2 (2026-12-21, instance_path): a playtester on the Galaxy A06 profile reported the Return button "does nothing". Its `instance_path` clicks on the button arrived (logged by `InputBegan`) 58 px below it, the size of the GUI inset, and coordinate taps arrived 47 px left of where they were aimed; the button itself worked.
 - Rule 2: under the Device Simulator, `instance_path` does not aim right either (L-027 holds only with the simulator off). Before calling a button broken, log `InputBegan` positions and `GuiButton.Activated` in the Client DM, tap once, compare the arrival with the button's `AbsolutePosition`, and aim at the button centre plus the measured offset. The button counts as working only when `Activated` fires and its effect is read back.
+- Trigger 3 (2026-12-25, iPhone 7 profile): a tap at a button's centre plus the 58 px top-bar inset logged `InputBegan` on the right screen point but fired nothing; the same tap at the raw `AbsolutePosition` centre, with no inset added, fired `Activated` (shop seal, Return button). On that profile aim at the raw centre first.
 - Evidence: task-observer observations 0010, 0011, 0012 (2026-11-24); C-20261129-1. Gameeee 2026-12-21: with the offset applied, one tap fired `Activated` and the server logged `Waystones.Travel(Riverbend)`; the player left the trap pit at y -597 for Riverbend.
 - Scope: skill
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-21
@@ -1037,7 +1038,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: when a capture is white behind the GUI, check the window first (`IsIconic`) and bring it back without taking the focus (Win32 `ShowWindow(hwnd, 4)`) before looking for a bug in the code.
 - Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160): the same view was right after the window was restored, with no code change.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-25
 
 ### L-128 · 2026-12-24 · `Animator:LoadAnimation` on a rig that is not in the DataModel yet gives a track of length 0
 - Trigger: a walk preview on a client-built R6 rig stood still; `track.Length` stayed 0 and no error was logged.
@@ -1093,6 +1094,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: `user_mouse_input` in the Client DM by `instance_path` under `LocalPlayer.PlayerGui.Tome`: `Cover` (wait 4 s), `Book.ImageLabel.Content.New Journey` (wait 3 s). Then, before the four-step creator: `Book.ImageLabel.Content.Row.Begin` (wait 6 s). With it: `StagePanel.HeroPanel.Header.Step3`, `Sheet.Page3.Scroll.Row.Roll` (wait 8 s), `Header.Step4`, the random name, `Footer.Next`. The player attribute `IntroDone` is true in the Client DM once it is over. In the shared place this makes a character in the real save (L-126): do it in a local copy.
 - Evidence: local copies, 2026-12-24: the short way for gameee PR #163, the four-step way for PR #167.
 - Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-135 · 2026-12-25 · Audit every window in one call: test helpers built into the local place
+- Trigger: nine windows at four screen sizes meant dozens of single calls, and an audit that compared only buttons with buttons missed text under a button.
+- Hypothesis: `execute_luau` code is thrown away after each call, so the same audit was sent again each time.
+- Rule: when the local place is built with `rojo build`, add the helpers to that place (never to the repo) and `require` them. Server: a "tour" that fires the open remotes one after another. Client: an audit that lists clipped text, small buttons, and overlaps of button with button and of text with button. Compare across ScreenGuis too, panels included: text against buttons inside one ScreenGui missed the Return button standing on the health bar, two HUD screens apart. Set the device, run the tour, read one string. To open a window that hangs on a ProximityPrompt, tag a test part and call `InputHoldBegin()`, wait 0.1 s, `InputHoldEnd()` in the Client DM; only the prompt that is showing answers.
+- Evidence: gameee PR #174, 2026-12-25: 8 windows at 1128x548, 1919x1079, iPhone 14 and iPhone 7; it found a shop button below the bottom of the iPhone 7 screen.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-136 · 2026-12-25 · The MCP cannot press a gamepad button; `ButtonA` arrives as a keyboard
+- Trigger: a `keyPress` with `ButtonA` set `PreferredInput` to KeyboardAndMouse and did not press the selected button.
+- Hypothesis: `user_keyboard_input` sends every key as a keyboard key, whatever its name.
+- Rule: check gamepad paths by reading the code and `GuiService.SelectedObject`, and report them as not tested. In the phone simulator a left mouse button does arrive as a real Touch, and any key press turns `PreferredInput` back to KeyboardAndMouse until the next tap.
+- Evidence: gameee PRs #168 and #174, iPhone 7 profile, 2026-12-25.
+- Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
 <!-- Example (delete once you have a real entry):
