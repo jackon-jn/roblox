@@ -424,6 +424,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: water written at a level computed from solid occupancy (`y0 + occ*4`) sat about 2.3 studs below the real ground, and one pool rendered no water. `ReadVoxelChannels(...).SolidMaterial.Size` was nil.
 - Hypothesis: the rendered surface of a partly filled voxel is higher than its linear occupancy height (L-048); liquid in the top voxel of an almost full solid voxel (<= 0.16) does not render.
 - Rule: measure real ground heights by raycast (Include Terrain, IgnoreWater) before writing water or building on terrain. Before writing LiquidOccupancy at level w, check the ring of columns just outside the pool for any surface lower than w + 0.2 (a breach). If the water does not render, lower the floor voxel under it. Read `Size` from the ReadVoxelChannels result table (`ch.Size`); ReadVoxels' `mats.Size` does exist.
+- Rule 2 (2026-12-25): set `ch.Size = nil` before handing a table from `ReadVoxelChannels` back to `WriteVoxelChannels`; with the key in it the write stops with "Unknown channel id 'Size'" (gameee `WorldCaves`, PR #164). A table built by hand, as in L-086, does not have the key.
 - Evidence: gameee session 2026-12-14: pond at w -3.0 (138 wet columns, 0 breaches) and east arena pool fixed by deepening the floor voxel, both checked by raycast probes
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-14
@@ -873,6 +874,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: `StudioTestService:ExecuteMultiplayerTestAsync(2, {})` started, but the second client never finished joining, so the server saw one player.
 - Hypothesis: on a 16 GB Mac with several Studio windows open, one of the client processes stalls while it loads.
 - Rule: start the test from the Edit DM inside `task.spawn` + `pcall` (the call yields until the test ends). If a client hangs, run `StudioTestService:AddPlayers(1)` in the Server DM. End with `StudioTestService:EndTest("done")` from the Server DM inside a `task.delay`, or the call that ends the test never returns.
+- Rule 2 (2026-12-24, Windows PC, 16 GB): the test adds three Studio processes of about 2 GB each and took over a minute to answer. Free commit fell to 0.5 GB and the other open Studio did not answer MCP for about a minute. Look at the free commit first, run it only while no other session is in Play, and leave the two-player check out (and say so) when there is less than about 6 GB.
 - Evidence: Gameeee 2026-12-23, gameee PR #115: the added player joined, and the owner-only sack and the other player's lantern were checked with it.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
@@ -1076,6 +1078,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: Gameeee 2026-12-24, tome menu and character stage (gameee PR #160).
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-133 · 2026-12-25 · Equip a tool from the Client DM; one equipped from the Server DM may not be in the hand
+- Trigger: `Humanoid:EquipTool(axe)` in the Server DM gave no error, then two swings at two trees did nothing. A read in the Client DM showed no tool in the character.
+- Hypothesis: not checked further; the client looks after its own backpack and hotbar, so the server's equip did not last.
+- Rule: call `EquipTool` in the Client DM (or press the hotbar key), read back which tool the character holds, then swing. Read the target's health on the server to prove that the blow landed.
+- Evidence: Gameeee code in a local copy, 2026-12-24, gameee PR #166: "held before none, held after Axe", then 14 damage with a broken right arm and 20 with a whole one. The same call worked for the pickaxe in PR #167.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-134 · 2026-12-25 · Clicks that take a fresh Gameeee Play from the tome menu into the world
+- Trigger: a player without a character starts every Play in the tome menu, and each playtest had to find the way through it again.
+- Hypothesis: the pages turn with an animation, so a click sent too early lands on the old page.
+- Rule: `user_mouse_input` in the Client DM by `instance_path` under `LocalPlayer.PlayerGui.Tome`: `Cover` (wait 4 s), `Book.ImageLabel.Content.New Journey` (wait 3 s). Then, before the four-step creator: `Book.ImageLabel.Content.Row.Begin` (wait 6 s). With it: `StagePanel.HeroPanel.Header.Step3`, `Sheet.Page3.Scroll.Row.Roll` (wait 8 s), `Header.Step4`, the random name, `Footer.Next`. The player attribute `IntroDone` is true in the Client DM once it is over. In the shared place this makes a character in the real save (L-126): do it in a local copy.
+- Evidence: local copies, 2026-12-24: the short way for gameee PR #163, the four-step way for PR #167.
+- Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
