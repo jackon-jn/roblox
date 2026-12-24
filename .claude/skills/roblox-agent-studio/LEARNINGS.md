@@ -838,11 +838,12 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ### L-103 · 2026-12-23 · A menu that writes the camera every frame blocks Play captures; point CurrentCamera at a new Camera
 - Trigger: in Gameeee, a fresh Play opens the tome main menu, whose RenderStepped connection sets the captured camera's CFrame every frame, so `screen_capture` and a `BindToRenderStep` at Last+50 both still showed the menu's study room.
+- Trigger 2 (2026-12-24): in a two-client Server & Clients test, the other player's vine rope read 0° while the swinger hung at 35°, and an empty vine did not sway. The second client was still in the tome menu, its camera about 10,000 studs away, and the rope code only turns ropes within `DRAW_RANGE` 300 studs of the camera.
 - Hypothesis: the menu holds the Camera object it read at start and writes it after the bound render steps; it never reads `workspace.CurrentCamera` again.
-- Rule: in the Client DM, make a `Camera` (Scriptable), parent it to workspace, set `workspace.CurrentCamera` to it, and pin its CFrame from `BindToRenderStep`. Disable the menu's ScreenGuis, then capture with no camera arguments. Code that reads `workspace.CurrentCamera` each frame (Gameeee's Ambience) follows the new camera; the menu keeps writing to the old one. Unbind and stop Play afterwards.
-- Evidence: Gameeee 2026-12-23, gameee PR #42 skyline check after the merge (place v734): the band pose and the east horizon captured from the spawn pad in Play.
+- Rule: in the Client DM, make a `Camera` (Scriptable), parent it to workspace, set `workspace.CurrentCamera` to it, and pin its CFrame from `BindToRenderStep`. Disable the menu's ScreenGuis, then capture with no camera arguments. Code that reads `workspace.CurrentCamera` each frame (Gameeee's Ambience) follows the new camera; the menu keeps writing to the old one. Unbind and stop Play afterwards. Before calling a client-side visual broken (anything gated by distance from the camera: ropes, sway, plates, LOD), read `workspace.CurrentCamera.CFrame.Position` in that client; a fresh client, and every client of a multi-client test, starts in the menu, so pin its camera near the subject first.
+- Evidence: Gameeee 2026-12-23, gameee PR #42 skyline check after the merge (place v734): the band pose and the east horizon captured from the spawn pad in Play. Gameeee 2026-12-24 (v757, gameee issue #114): with the second client's camera pinned 55 studs from the vine, the rope read 35.0°, matching the swinger, and the empty vine swayed about ±1.6°.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-24
 
 ### L-104 · 2026-12-23 · An underground area turns blue under an `Atmosphere`; take it out and use classic fog there
 - Trigger: a red cavern under the map rendered with a blue haze by day, whatever `Atmosphere.Color` was set to.
