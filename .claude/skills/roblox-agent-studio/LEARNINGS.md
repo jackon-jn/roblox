@@ -941,6 +941,38 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
 
+### L-116 · 2026-12-24 · Playtest a stack of branches in a local copy of the place, and crop its terrain for two clients
+- Trigger: six unmerged systems had to be played while other sessions held the shared place. A two-client test of the full copy (77 million terrain cells) hung a 16 GB Mac.
+- Hypothesis: every client process loads the whole terrain again.
+- Rule: merge the branches in a local test branch, `rojo build` it, swap its code folders into a downloaded copy of the place, and open that file (macOS: `open -n -a /Applications/RobloxStudio.app <file>.rbxl`). For two clients, first cut the terrain down to the area under test. Loading then takes about 2.5 minutes, and a client listed as `responsive: false` may still answer. After a place closes and opens, read the new studio id from `list_roblox_studios`. Warnings about missing ground outside the cut come from the cut.
+- Evidence: Gameeee 2026-12-24, gameee PRs #141 to #151.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-117 · 2026-12-24 · On touch, `Tool.Activated` fires only for a short tap; a held tool needs `InputBegan` and `InputEnded`
+- Trigger: a tool that is held down (mining, casting, reeling) worked by mouse and did nothing on the simulated phone.
+- Hypothesis: a finger that stays down may be the start of a camera turn, so Roblox raises the tool press only for a tap.
+- Rule: read `UserInputService.InputBegan` and `InputEnded` for `Touch` while the tool is equipped, ignore input the UI took, and drop the press when the finger slides. Test tap, hold and camera turn each.
+- Evidence: Gameeee 2026-12-24, `src/client/ToolPress.luau` (gameee PR #141), iPhone 14 in the Device Simulator.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-118 · 2026-12-24 · Simulated gamepad keys never reach an `InputAction`; report gamepad bindings as untested
+- Trigger: `user_keyboard_input` with gamepad key codes raised no `InputAction`, though the same actions worked by keyboard and touch.
+- Hypothesis: the tool sends keyboard events only, and an `InputBinding` for a pad waits for a pad.
+- Rule: check the binding's key code by reading it, and list "needs a real controller" in the report. Also: a key already held when an `InputContext` turns on sends no press, so read the key's state at that moment.
+- Evidence: Gameeee 2026-12-24, ride and skiff controls (gameee PRs #149 and #150).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
+### L-119 · 2026-12-24 · Two test artefacts that look like sync bugs: an early sample and a late teleport
+- Trigger: on the second client a mount seemed 9 to 14 studs away from its rider, and the first key press after a teleport did nothing.
+- Hypothesis: the mount is placed in `PreRender`, so a sample taken earlier in the frame reads last frame's place. The server learns of a client-side teleport some time later and still checks the old position.
+- Rule: sample a model after the step that places it (the real gap was 0.8 studs). After a client-side teleport, wait until the server reads the new position, then press.
+- Evidence: Gameeee 2026-12-24, gameee PR #150.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
