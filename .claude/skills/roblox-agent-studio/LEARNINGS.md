@@ -141,10 +141,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-017 · 2026-12-10 · The Rojo widget can be clicked without the user: it is a PluginGui, so pass plugin_gui_id to user_mouse_input
 - Trigger: connecting Rojo to a dev place needed the Connect click in the plugin widget (Windows, Studio with the built-in MCP, Rojo 7.7.1). The widget is not in the viewport, so a plain click does not reach it. An old error panel ("Couldn't connect...") sat over it with an Okay button.
 - Hypothesis: the widget is a PluginGui under PluginGuiService named "Rojo 7.7.1", and `user_mouse_input` reaches it only when given that gui's id.
-- Rule: in Edit mode read the AbsolutePosition of the widget's TextButton and TextBox with `execute_luau`, then click with `user_mouse_input` and `plugin_gui_id` `edit_user_RojoManagedPlugin.rbxm_Rojo <plugin version>`: the installed Studio plugin's version, not the CLI's (`Rojo 7.7.1` on 2026-12-10; `Rojo 7.8.0` after `rojo plugin install` with Rojo 7.8.0). Click Okay on an old error panel first. No Accept prompt appeared for a sync into a matching tree.
-- Evidence: live session 2026-12-10 (Windows, Rojo 7.7.1); the plugin names its widget `"Rojo " .. Version.display(Config.version)` (rojo-rbx/rojo `plugin/src/App/init.lua`, v7.7.1 and v7.8.0)
+- Rule: in Edit mode read the AbsolutePosition of the widget's TextButton and TextBox with `execute_luau`, then click with `user_mouse_input` and `plugin_gui_id` `edit_user_RojoManagedPlugin.rbxm_Rojo <plugin version>`: the installed Studio plugin's version, not the CLI's (`Rojo 7.7.1` on 2026-12-10; `Rojo 7.8.0` after `rojo plugin install` with Rojo 7.8.0). Click Okay on an old error panel first. No Accept prompt appeared for a sync into a matching tree. Do not measure the click on a `capture_plugin_gui` image: it can be larger than the widget.
+- Evidence: live session 2026-12-10 (Windows, Rojo 7.7.1); the plugin names its widget `"Rojo " .. Version.display(Config.version)` (rojo-rbx/rojo `plugin/src/App/init.lua`, v7.7.1 and v7.8.0); Gameeee 2026-12-25: the capture was 1.25x the widget, clicks measured on it did nothing, and `AbsolutePosition + AbsoluteSize/2` worked for Abort, Connect and Disconnect
 - Scope: env:windows
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-10
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-25
 
 ### L-018 · 2026-12-10 · A second `rojo serve` fails on port 34872 (os error 10048); use another port, and stop your own serve when you release the Studio lock
 - Trigger: another session's serve held 34872, and a second serve failed with os error 10048. A session that released its Studio lock without stopping its own serve caused the same clash for the next session.
@@ -173,10 +173,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-021 · 2026-12-10 · user_mouse_input coordinates are viewport pixels, not screenshot pixels
 - Trigger: in one case the viewport was 1530x576 and the screenshot 1913x720 (about 0.8x in x, about -58 px in y), so clicks aimed from the screenshot missed.
 - Hypothesis: the screenshot includes area or scaling the input viewport does not (compare L-013, the Device Simulator offset).
-- Rule: convert screenshot coordinates by the ratio of viewport to screenshot size, or better read the target's AbsolutePosition and click that.
-- Evidence: live session 2026-12-10 (Windows); macOS 2026-12-21 in Gameeee: viewport 1134x653, screenshot 1875x1080 (1.65x) plus the 58 px top bar; clicks sent at a button's `AbsolutePosition + AbsoluteSize/2` landed exactly (an `InputBegan` log read the same point), while screenshot maths and adding `GetGuiInset()` both missed
+- Rule: convert screenshot coordinates by the ratio of viewport to screenshot size, or better read the target's AbsolutePosition and click that. A page drawn on a held 3D paper (Gameeee's Map and Journal) has no screen AbsolutePosition: convert the screenshot point (x and y by the ratio, then y minus the 58 px top bar) and click by coordinates, not by `instance_path`.
+- Evidence: live session 2026-12-10 (Windows); macOS 2026-12-21 in Gameeee: viewport 1134x653, screenshot 1875x1080 (1.65x) plus the 58 px top bar; clicks sent at a button's `AbsolutePosition + AbsoluteSize/2` landed exactly (an `InputBegan` log read the same point), while screenshot maths and adding `GetGuiInset()` both missed; Windows 2026-12-25 in Gameeee: 1530x548 viewport, 1913 px wide screenshot, a Journal ribbon tab was hit at ratio 0.8 and y minus 58, and without the 58 the click hit the filter below it
 - Scope: global
-- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-21
+- Status: active · helpful 3 · harmful 0 · last_confirmed 2026-12-25
 
 ### L-022 · 2026-12-10 · The local studio-lock hook matches the text "rojo serve" anywhere in a shell command
 - Trigger: the PreToolUse hook `studio-lock.sh` blocked unrelated shell commands (grep, echo, a heredoc) that only contained the words "rojo serve".
