@@ -1218,6 +1218,23 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
+### L-153 · 2026-12-25 · On a SurfaceGui only a button stops a click from reaching the tool in hand
+- Trigger: with the held 3D map or book open, a click on bare paper swung the axe behind it. An `Active` frame under the paper did not stop it.
+- Hypothesis: `Active` on a Frame sinks input on a ScreenGui, but on a SurfaceGui only a GuiButton does; `Tool.Activated` and the touch path still fire.
+- Rule: put a transparent TextButton of full size and the lowest ZIndex under the content of a SurfaceGui that the player clicks. Test it with a tool in hand: count the tool's remote on the server while clicking the bare parts, the buttons and after closing.
+- Rule 2: that button also takes the letting go. A tool button held while the sheet opens never fires `Tool.Deactivated` (the fishing cast meter stayed on), so release held tool state when the sheet opens. Test it: hold, open, let go over the sheet, close, then read the state.
+- Evidence: gameee issue #181: with the button in place the server counted 0 swings from clicks on bare paper, tiles, pins and drags, and 1 from the first press after closing; desktop and Galaxy A06 profile, 2026-12-25. Rule 2: gameee PR #182, the meter was on after closing before the fix and off after it, 0 casts, and a normal cast still counted 1.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-154 · 2026-12-25 · Save a local place before close_place
+- Trigger: `close_place` on a local copy that had been edited hung for 60 s and closed nothing. After `save_place` it returned `closed: true` at once.
+- Hypothesis: Studio's "save changes?" dialog waits for a click that the tool cannot give.
+- Rule: stop Play, `save_place`, `close_place`, then read the new `studio_id` from `list_roblox_studios` (see L-044) before `open_place`. Only for a local file of your own; never save the shared place to get rid of a dialog.
+- Evidence: gameee issue #181, local test copies swapped several times on 2026-12-25.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
