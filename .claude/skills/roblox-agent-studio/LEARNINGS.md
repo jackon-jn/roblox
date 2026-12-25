@@ -300,9 +300,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: twelve new Creator Store sounds ranged from RMS 0.004 (night crickets) to 0.305 (rumble) at the same `Volume`, so one mix value per bus made some inaudible and some harsh.
 - Hypothesis: store audio is not normalised, and an agent cannot listen.
 - Rule: in Edit mode, wire `AudioPlayer` -> `Wire` -> `AudioAnalyzer`, `Play()`, sample `RmsLevel` and `PeakLevel` every frame for about 4 s, then set each cue's base volume so the products land near each other. `AudioPlayer.Volume` accepts values above 1 (5 read back as 5). Keep the measured numbers in a comment next to the volumes.
-- Evidence: Gameeee 2026-12-17, AudioMix cue volumes set from the measured table (QuestChime 2.5, StoneCreak 0.12, Hit 0.35).
+- Trigger 2 (2026-12-25): "Water Cave Trickle" fitted a cave best by name and length, passed `IsLoaded` and `TimeLength`, and was nearly silent.
+- Rule 2: for an ambience loop average `RmsLevel` over most of its length, not 4 s, next to a sound the game already uses. Drop a candidate far below it, and say in the report that nobody listened.
+- Evidence: Gameeee 2026-12-17, AudioMix cue volumes set from the measured table (QuestChime 2.5, StoneCreak 0.12, Hit 0.35). Gameeee 2026-12-25, 52 s averages at volume 1: 0.0011 (rejected), 0.0710 and 0.0173 (used at 0.18 and 0.75); a known sound read 0.0654 against 0.063 on record.
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-17
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-25
 
 ### L-037 · 2026-12-17 · Read the HUD's occupied rectangles before placing a new card
 - Trigger: a new pop-up card placed at the left edge, mid-height, covered the minimap and the quest objective; only the playtest screenshot showed it.
@@ -1109,6 +1111,110 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: `user_keyboard_input` sends every key as a keyboard key, whatever its name.
 - Rule: check gamepad paths by reading the code and `GuiService.SelectedObject`, and report them as not tested. In the phone simulator a left mouse button does arrive as a real Touch, and any key press turns `PreferredInput` back to KeyboardAndMouse until the next tap.
 - Evidence: gameee PRs #168 and #174, iPhone 7 profile, 2026-12-25.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-140 · 2026-12-25 · The server sees a client's turn 0.2-0.4 s after a remote fired in the same frame
+- Trigger: a server check "is the player facing the node" refused 4 of 4 swings that the client had turned toward the node in the same frame.
+- Hypothesis: remotes and character physics travel separately; the remote arrives first and the new CFrame is interpolated in afterwards.
+- Rule: never let a server check of facing decide on a remote sent in the same frame as the turn. Check distance only, or judge when the blow lands and still expect lag. Measure it with a client script that turns and fires, and a server log of `LookVector` per frame.
+- Evidence: Gameeee Play 2026-12-25: the turn began to show on the server 0.16-0.24 s after the remote and was complete at 0.32-0.41 s; without the facing check 4 of 4 swings with the back to the tree hit. Moves can arrive 1.5 s late just after an `execute_luau` start, so wait about 4 s before a scripted walk-and-swing.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-141 · 2026-12-25 · `Tool:Activate()` from a script counts as a held button until `Deactivate()`
+- Trigger: one scripted `Activate()` on a tool whose client code swings while the button is held gave a stream of swings.
+- Hypothesis: `Activated` fires at once, but `Deactivated` only when the button goes up, which never happens for a scripted press.
+- Rule: in tests call `tool:Activate() task.wait(0.05) tool:Deactivate()` for one swing.
+- Evidence: Gameeee pickaxe and axe tests, 2026-12-25.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-142 · 2026-12-25 · Default health regeneration eats 1% of max health a second out of any damage over time
+- Trigger: a poison written as 35% of max health over 15 s took only 21%.
+- Hypothesis: Roblox's default `Health` script heals 1% of `MaxHealth` each second and runs during the poison.
+- Rule: add 1% a second to a damage-over-time total, or stop the regeneration while it runs, and measure the real loss in a Play before writing the number into the spec.
+- Evidence: Gameeee 2026-12-25: share 0.5 over 15 s took 120 to 77 health (36%).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-143 · 2026-12-25 · WalkSpeed set by a client script reads as the old value on the server
+- Trigger: a slow effect looked broken in a Server read of `Humanoid.WalkSpeed`.
+- Hypothesis: a property the client changes on its own character does not replicate to the server.
+- Rule: in Gameeee read walking speed from the Client DataModel (client `Movement` owns it); on the Server read the attribute that drives it.
+- Evidence: Gameeee 2026-12-25: Client read 16.8 -> 13.4 -> 16.8 while the Server read did not move.
+- Scope: Gameeee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-144 · 2026-12-25 · A Model without a PrimaryPart can have its pivot far from its parts
+- Trigger: a script that measured trees from `model:GetPivot()` left out 699 grown trees; 1,068 pivots were up to tens of studs off the ground.
+- Hypothesis: an older pass moved the parts one by one; a `WorldPivot` stays where it was.
+- Rule: before using pivots of existing map models, compare `GetPivot()` with `GetBoundingBox()` over the whole set. Setting `model.WorldPivot` repairs it and moves no part. A stored radius can include roots too: measure the trunk with rays.
+- Evidence: Gameeee `tools/world/tag_trees.luau`, gameee PR #164.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-145 · 2026-12-25 · A temp Rojo project that maps a system folder also carries files the branch never changed
+- Trigger: a folder-form sync of `Systems/Surf` would have overwritten the place's own `Surf/Fx`, which is in no merged commit.
+- Hypothesis: a `$path` cannot point at an `init.luau` (L-100), so the whole folder is mapped, neighbours included.
+- Rule: build the stage as a copy that holds only the files of `git diff --name-only origin/main HEAD` plus the folder's `init.luau`, with `$ignoreUnknownInstances: true`; print every `init` that is staged but not changed, and compare the place's copy with main before Connect.
+- Evidence: Gameeee syncs v788 to v792, gameee PR #164; found before the first sync that included Surf.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-146 · 2026-12-25 · Compare light pictures only with clock, weather and lantern fixed, and at three hours
+- Trigger: a light at a cave mouth looked right at 01:19 and burned the ground orange at 05:17 and 12:33; another trial was judged with the lantern on without noticing.
+- Hypothesis: brightness and exposure follow the clock, and a client light adds to the lantern, so two captures minutes apart are not the same scene.
+- Rule: on the Server set `workspace` attributes `DebugClock` (hour) and `DebugWeather` ("Clear"), read `LocalPlayer:GetAttribute("IsLightOn")`, wait 12 s after a teleport, then capture at 01, 06 and 12. Setting `DebugClock` to the value it already has changes nothing while the clock runs on: use a slightly different one. Try light values and floor materials on the Client of the running Play first (`Terrain:ReplaceMaterial` there changes only that client) and rebuild once.
+- Evidence: Gameeee caves 2026-12-25: brightness 1.2 failed, 0.5 passed at 06 and 12; warm light on `Ground` terrain is orange, on `Mud` it stays brown; `Pavement` shows a grid.
+- Scope: Gameeee (the attributes); global (the method)
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-147 · 2026-12-25 · Run input-driven tests before the first Scriptable camera of a Play
+- Trigger: V (sword surf) did nothing at a cave mouth although every start condition was true. The same helper bound to every frame made the Bag swallow the first tap, which looked like a UI bug.
+- Hypothesis: the client refuses the input while `CameraType` is Scriptable, and after a picture helper had set it, Custom did not stick for the rest of that Play.
+- Rule: in each Play do walking, riding and key tests first and room pictures last; for one more input test start a fresh Play.
+- Evidence: Gameeee `src/client/Systems/Surf/init.luau` returns when `BagOpen` or `CameraType == Scriptable`; read back as Scriptable seconds after it was set to Custom.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-148 · 2026-12-25 · Measure draw calls again, with a sanity place, before building a fix for them
+- Trigger: a cave room measured 1,940 draws, a culler was planned, and the same room measured 206 on a later place version.
+- Hypothesis: not proven; the hub fell too (2,116 to 1,269), so other changes to the place or the engine's own occlusion culling.
+- Rule: before a performance fix, measure the room again and a known place (the hub) in the same Play; to find who costs the draws, hide one folder at a time on the Client. Don't add opaque occluder parts underground: terrain already occludes.
+- Evidence: Gameeee v796 against v802, worst of 8 directions; occluder parts changed nothing (205 to 205).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-149 · 2026-12-25 · A measurement longer than about 110 s: `task.spawn` it into `_G` and read it in a second call
+- Trigger: one `execute_luau` that measured six rooms timed out after 118 s and its results were lost.
+- Hypothesis: the call has its own time limit; a spawned thread in the same data model lives on.
+- Rule: `_G.out = {}; task.spawn(function() ... _G.out[#_G.out + 1] = line end)`, return at once, read `table.concat(_G.out, "\n")` later. A compare function kept in `_G` in Edit also saves sending its table twice.
+- Evidence: six rooms measured this way in one Play, 2026-12-25.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-150 · 2026-12-25 · Prove a carved ramp by walking it, with detour points round props
+- Trigger: single-point terrain normals on a ramp read 35-60 degrees although the route climbs 24; a straight `MoveTo` walk stopped at a prop in the middle of a room and looked like a blocked tunnel.
+- Hypothesis: voxel bumps tilt single normals; `MoveTo` does not go round things.
+- Rule: walk the route with `Humanoid:MoveTo` every 0.1 s and count reached points; when it stops, look for a prop on the straight line and add a detour point before calling it a bug. Run terrain rays in Edit: on the Client far terrain is streamed out and they hit nothing.
+- Evidence: both caves walked 11 of 11 points after three detour points, health unchanged.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-151 · 2026-12-25 · Repainting terrain material in a box: print a material grid before and after
+- Trigger: a `Terrain:ReplaceMaterial` box in front of a mine left a thin strip of the old material on one side and cut the patch on the ridge behind in two.
+- Hypothesis: the patch is not box-shaped, and a picture from the ground hides both edges.
+- Rule: raycast down on a 4-stud grid over a wider area, print one letter per top material, and fit the box to that map. Read the map again after the rebuild.
+- Evidence: Gameeee mine landing, gameee PR #164 (0e8cdb5 wrong, 508ebe8 right).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-152 · 2026-12-25 · A label over a world object can be fully hidden behind a phone's HUD: read its state, then look
+- Trigger: a `CRITICAL!` BillboardGui over an ore node worked in every state read and in desktop pictures, and nobody could see it on the Galaxy A06 profile.
+- Hypothesis: on a phone the HUD covers the middle of the screen, which is where the camera holds the object being used; other ScreenGuis draw over a BillboardGui.
+- Rule: for each world-space label or prompt, take one picture at phone size while the player stands where they use it. If it is covered, show the same text in a free strip of the screen on phones.
+- Evidence: gameee PR #164, commit 214c431: the word moved to the top strip; seen for 0.98 s after a critical blow by touch.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
