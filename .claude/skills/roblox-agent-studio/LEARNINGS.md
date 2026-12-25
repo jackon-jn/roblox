@@ -1338,6 +1338,46 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
+### L-165 · 2026-12-26 · A fast mover's foam needs an emitter stretched along its path, with LightInfluence 1
+- Trigger: the wake behind a mount at 78 studs/s showed as separate dots, and at night the white foam glowed.
+- Hypothesis: an emitter on a point drops its particles where it stands each frame, so the gaps grow with the speed. A `ParticleEmitter` made in code has `LightInfluence` 0 and ignores the dark.
+- Rule: put the emitter in an invisible anchored flat Part, stretch the Part from the last surface point to the present one at each scan (cap the length, so a teleport draws nothing), and set `LightInfluence = 1`. Look at it from the side at full speed, by day and at night.
+- Evidence: gameee PR #253, `src/client/Systems/Seascape/Wake.luau`: an unbroken line at 78 studs/s and for a surfer, at about 23 FPS.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-166 · 2026-12-26 · Below about 15 FPS a movement measurement is about the PC, not the code
+- Trigger: a leap built for 12 studs rose 4, then 6 studs. A held jump button lifted the mount far less than its hold time should, and a prompt took no key press. The window ran at 1 to 11 FPS.
+- Hypothesis: at low FPS the physics clock runs slower than the wall clock, a short arc falls between two frames, and input arrives late.
+- Rule: count frames for 1.5 s right before the measurement and wait for 25 FPS or more. If it never comes, record height against summed `Heartbeat` dt, not `os.clock()`, and report the FPS with the number. Change no code on a reading from a stalled window.
+- Evidence: gameee PR #253: the same leap, unchanged, rose 4 studs at 11 FPS and 11 studs when the wait had seen 31 FPS.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-167 · 2026-12-26 · A place file made outside the game can lack JumpAction: copy PlayerScriptsUseInputActionSystem
+- Trigger: code that worked in Gameeee found no `JumpAction` under `StarterPlayer.PlayerModule` in a local test place.
+- Hypothesis: `StarterPlayer.PlayerScriptsUseInputActionSystem` is `Default` in the local file and `Enabled` in the game, and only `Enabled` gives the PlayerModule its InputActions.
+- Rule: set it to `Enabled` in the place file with the Lune script that builds the place (`execute_luau` may not write it). Before testing in a local place, compare the StarterPlayer settings with the real one.
+- Evidence: gameee PR #253: the leap works from Space, pad A and the touch jump button once the setting matches.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-168 · 2026-12-26 · Log where a simulated tap lands before trusting it, and start a thumbstick drag on the stick picture
+- Trigger: on `samsung_galaxy_a06` every tap landed 47 px left of the x that was sent, so buttons did nothing. A drag beside the thumbstick moved nobody.
+- Hypothesis: the simulator's picture has an inset on that device that the input tool does not know. The dynamic thumbstick starts only from a touch on its picture.
+- Rule: per device, send one tap, read the `InputBegan` position and add the difference to every x. Begin a drag on the stick's picture. This narrows L-131: its aim point is right only after the offset is known.
+- Evidence: gameee PR #253: with +47 px all taps hit (call, ride, race, dive, look back, get off), and the stick reached 78 studs/s.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-169 · 2026-12-26 · A scripted test camera turns the movement keys with it
+- Trigger: with a side camera set for a picture, `W` drove the mount out of the test sea and ended the ride, which looked like a bug.
+- Hypothesis: `Humanoid.MoveDirection` follows the camera's look direction, whoever set the camera.
+- Rule: after setting a camera, work out which key goes which way (looking east: `W` east, `A` north, `D` south) and keep each run shorter than the room left in the test area.
+- Evidence: gameee PR #253: side pictures at full speed with `A` and `D`, no ride ended by the edge.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
