@@ -208,6 +208,16 @@ default attenuation runs 4 to 10000 studs, so set a curve
 spawn point sits inside at least one emitter's range; the first pass was silent at
 spawn (nearest emitter 95 studs away).
 
+**Search returns sounds ripped from other games.** Free and loadable does not mean
+licensed. Before the probe, keep only candidates whose creator is Roblox (1) or a
+licensed partner: APM Music (7462718749), Pro Sound Effects (7462895450),
+DistroKid (7135127272). On a 33-role run (2026-12-25) that left some roles with one
+sound or none (market murmur, stone footsteps); report those instead of filling them
+with a rip.
+
+**The search endpoint answers 429 when several workers run.** Use one worker, about
+1.5 s between requests, 30 results per query, and wait 15 s after an error.
+
 **Roblox's own stock library scores a deliberate bonus.** Creator id 1 assets
 (the `91207…`-shaped ids) are consistent, always permitted and never deleted. If
 a run must be reproducible months later, prefer them.

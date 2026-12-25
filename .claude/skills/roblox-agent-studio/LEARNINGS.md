@@ -1115,6 +1115,27 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
+### L-137 · 2026-12-25 · SLIM saves draw calls, but every far composite costs about 1,000 triangles
+- Trigger: hundreds of small far props were set to `LevelOfDetail = SLIM` to make a town lighter for phones, and the far view got heavier. Joining foliage cells 2x2 to cut their number made far trees vanish.
+- Hypothesis: a baked composite has a floor of about 800 to 1,100 triangles and one draw call, whatever it replaces, so a small prop costs more baked than plain. A joined foliage cell is wide enough that its composite drops the trees.
+- Rule: use SLIM only on static models of about 24 studs or more, and regroup a building's untagged parts into one child model first (L-038). After any regrouping, take the same far view with and without it and compare triangles, draw calls and the picture; keep it only if all three hold.
+- Evidence: Gameeee 2026-12-24 (gameee PR #170): SLIM taken off 345 small props, 747 foliage cells put back, 55 building models regrouped; at quality level 4 the four hub views fell 47 to 65 % in triangles, together with the lighter phone meshes and the shorter streaming radius.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-138 · 2026-12-25 · A shorter StreamingTargetRadius also removes what the player should see from afar
+- Trigger: going from 1200 to 600 studs cut the triangles, and also cut lit windows, lamps, far NPC dots on the zoomed minimap and server-made Atomic models past 600; a roaming boss popped in at about 600.
+- Hypothesis: only SLIM models and Persistent models stay visible outside the streamed area.
+- Rule: before lowering the radius, list every tall or landmark model with its `LevelOfDetail` and `ModelStreamingMode`, make landmarks SLIM or Persistent, and check client code that measures distances to streamed parts.
+- Evidence: Gameeee 2026-12-24, place v785, views at quality levels 4, 8 and 21.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-139 · 2026-12-25 · Look for unanchored floors before the first Play in a built place
+- Trigger: the 280-stud plaza floor of the hub was unanchored. Nothing showed it in Edit.
+- Rule: list every BasePart under `Workspace.Map` with `Anchored == false` and any side over 20 studs before a playtest or a performance reading, and find out why each is loose.
+- Evidence: Gameeee 2026-12-24, `SpawnHub.Streets.Plaza`, anchored and saved.
+
 ### L-140 · 2026-12-25 · The server sees a client's turn 0.2-0.4 s after a remote fired in the same frame
 - Trigger: a server check "is the player facing the node" refused 4 of 4 swings that the client had turned toward the node in the same frame.
 - Hypothesis: remotes and character physics travel separately; the remote arrives first and the new CFrame is interpolated in afterwards.
