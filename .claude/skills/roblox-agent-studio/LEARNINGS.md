@@ -1281,6 +1281,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
+### L-158 · 2026-12-25 · Hang a model from a character with Weld and a set C0, not WeldConstraint
+- Trigger: a mount drawn on the client hung from the rider's root by a Motor6D. Its body followed the rider, but parts joined to the body with WeldConstraints stayed near the map origin.
+- Hypothesis: a WeldConstraint measures its offset when its parts enter the world. By then the motor had already moved the body, so the wrong gap was kept.
+- Rule: join the parts with `Weld` and `C0 = body.CFrame:ToObjectSpace(part.CFrame)`, worked out before the model is parented. Check it with a read of the largest distance from any part to the root, not with a look from one side.
+- Evidence: gameee PR #186, `src/client/Systems/Mount/Look.luau`, local test place 2026-12-25: parts at the origin before, all on the rider after.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-159 · 2026-12-25 · Test a server movement check with the honest extremes, and read that the state it guards is on
+- Trigger: the first version of a mount speed check passed every tamper test, then put back an honest rider who galloped off a steep crest. In the retest, three crest runs in a row looked fine but were done on foot, because the `PivotTo` that set up each run had ended the ride. One tamper run left the test floor, and the fall killed the rider before the third strike.
+- Hypothesis: tamper tests only show that cheating is caught, and "nothing was put back" is also what a run without the check looks like.
+- Rule: (1) test the fastest honest cases too: full speed off the steepest slope allowed, long gallops, falls. (2) Record the guarded state (here the `Riding` attribute) in every sample and throw out a run where it is off; after a teleport, get on again. (3) Move a tampered client by `speed * dt` per frame, turning round inside the floor. (4) Run it once more with a strike still open from the run before.
+- Evidence: gameee PR #186, `src/shared/MountGuard.luau`, local test place 2026-12-25: an honest flight to y 95 off a 55° crest with no put-back; +90 studs/s put back twice, and the mount taken at the next one after getting off and on.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
