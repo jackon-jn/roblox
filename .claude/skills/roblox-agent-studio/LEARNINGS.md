@@ -1273,6 +1273,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
+### L-157 · 2026-12-25 · At phone size, open a panel, close it and open it again before you call it good
+- Trigger: at phone size gameee's held map opens at one zoom the first time (scale bar 100 m) and at another every later time (200 m). A reviewer reading the code found that the later zoom was too far out for the new shop marks; a playtest that opened the map once would have passed.
+- Hypothesis: the open handler read its canvas size before the first layout pass, so the first open used the built-in 800x500 default. Later opens used the real, smaller size and picked a zoom below the one that shows place names.
+- Rule: when a panel computes scale, zoom or position from `AbsoluteSize` or `AbsoluteCanvasSize` while it opens, check the second open too, on the smallest phone preset. If the two opens differ, the first one is the one measured too early.
+- Evidence: gameee PR #187, commit 142b0d0; iPhone 17 Pro preset (874x402), marks seen on the first and second open after the fix.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
