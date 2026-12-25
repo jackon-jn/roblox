@@ -1378,6 +1378,38 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
+### L-170 · 2026-12-26 · Check flat ground props on real slopes, with the terrain grass on
+- Trigger: footprint tracks passed every headless test and stood at the right spots. On the real map up to 12 of 16 pieces of a trail were in the ground (1.33 studs at worst), and the terrain's grass hid the rest.
+- Hypothesis: the code put flat parts level at one height for the whole print. Spot tests on a flat map or in Lune know neither the slope nor `Terrain.Decoration`.
+- Rule: lay a flat prop along `RaycastResult.Normal` and give each piece its own raycast. On the full map, count the pieces that are under the ground, then take one picture at player height with the grass on. Grass does not grow on Mud, so a small Mud patch under the prop keeps it visible.
+- Evidence: gameee PR #277, `HuntSigns.luau` (commit `9879c760`): the two worst trails went from 12 of 16 buried pieces to 3 and 1.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-171 · 2026-12-26 · Photograph a sign from where players stand; its text can be right on the wrong side
+- Trigger: two plaza boards were blank stones to players for ten days. Every state read was right, because the `SurfaceGui` had the right text on `Front` while the model's frame faced +Z (`Back`).
+- Hypothesis: the board part was swapped for a model that is built the other way round, and nobody looked at it from the plaza again.
+- Rule: after a sign gets a new model, or for a new `SurfaceGui`, take one capture from the side players come from. `Face` is `Front` = -Z of the part, whatever the model looks like.
+- Evidence: gameee PR #280 (commit `1a31658d`): blank from the plaza with `Front`, readable with `Back`.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-172 · 2026-12-26 · Your own Studio account can be on the admin list; test player rewards with a local test client
+- Trigger: story points stayed at 0 in a normal Play test. The account signed in to Studio was on the game's admin list, and admins earn none by design.
+- Hypothesis: Play uses the signed-in account. The clients of a local server test have negative UserIds (Player1 is -1) and are on no list.
+- Rule: for anything that treats admins, group members or saved players differently, run both. Play shows the admin's case; `StudioTestService:ExecuteMultiplayerTestAsync(1, {})` (see L-107 for how to start and end it) gives one ordinary player and fits on a PC that has no memory for two clients.
+- Evidence: gameee PR #280: the admin account stayed at 0 after two bosses, Player1 got every value of the points table.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-173 · 2026-12-26 · Stand inside the event's area for a few seconds before a test helper deals damage
+- Trigger: a boss killed by a test helper paid nobody, which looked like a bug in the pay-out. The player stood 215 studs away.
+- Hypothesis: the event counts only players it has seen inside its area in the last few seconds, and it looks once a second. A helper that hits at once is faster than any real player.
+- Rule: before calling lost credit a bug, read who the event counts (its range and how often it looks). Put the player inside, wait two seconds, then deal the damage.
+- Evidence: gameee PR #277: no credit from outside, share 1 and full pay from inside the ring.
+- Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
