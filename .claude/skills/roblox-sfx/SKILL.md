@@ -215,6 +215,10 @@ DistroKid (7135127272). On a 33-role run (2026-12-25) that left some roles with 
 sound or none (market murmur, stone footsteps); report those instead of filling them
 with a rip.
 
+**The licensed library has no horse neigh.** 16 searches on 2026-12-26 (neigh, whinny,
+horse and similar) gave no usable result from Roblox or the licensed partners. Ask the
+user how to fill such a role instead of searching again.
+
 **The search endpoint answers 429 when several workers run.** Use one worker, about
 1.5 s between requests, 30 results per query, and wait 15 s after an error.
 

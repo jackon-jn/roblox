@@ -1298,6 +1298,46 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
+### L-160 · 2026-12-26 · Count the sounds playing at once before you layer a repeated sound
+- Trigger: a galloping horse with a floor step and a bass layer under every hoof kept 14.8 sounds playing on average and 18 at most. The game's phone limit is 16, so on a phone the horse alone would have pushed other sounds out. Nothing sounded wrong on the PC, whose limit is 24.
+- Hypothesis: a short sound repeated about ten times a second overlaps itself, and each layer doubles that.
+- Rule: record it: add each `AudioPlayer` from `game.DescendantAdded` to a table and count the ones with `IsPlaying` in `PreRender`. Compare the mean and the maximum with the lowest device limit, and thin the quiet layer first. Leave out the seconds in which the character is in the air or gone, since they pull the mean down.
+- Evidence: gameee PR #200, commit 64496fc, local test place: bass under every second hoof and only for the own mount gave a mean of 12.0 and a maximum of 16.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-161 · 2026-12-26 · Test distance culling with one client by moving only the camera, last in the frame
+- Trigger: checking that a mount's legs, dust and model stop at 150 and 350 studs needs a far viewer. A `Scriptable` camera stopped the mount (L-147), and there was no memory for a second client.
+- Hypothesis: the culling code measures from `CurrentCamera`, and the camera script writes its own CFrame earlier in the same frame.
+- Rule: keep `CameraType` Custom, and set `CurrentCamera.CFrame` in `RunService:BindToRenderStep(name, Enum.RenderPriority.Last.Value, ...)`. Read bone transforms and emitters at distances just inside and outside each limit, then unbind and check that everything comes back. Also read the pose the far model was left in: a skinned model keeps its last bone pose, so a horse culled in mid-gallop stays in that pose unless the code sets a standing pose once.
+- Evidence: gameee PR #200, local test place: legs and dust at 140 studs, neither at 160, not drawn at 360, all back at 14.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-162 · 2026-12-26 · Update a throw-away local place by setting Script.Source, and compare a hash
+- Trigger: each fix needed a new playtest. Building the place again means a new `studio_id` (L-154) and setting up the test floor and stable again.
+- Hypothesis: `execute_luau` in Edit may write `Script.Source`, and a local file place has no team and no Rojo to disagree with.
+- Rule: only when `game.PlaceId == 0` (make it the script's first line): stop Play, set `Source` from the file on disk, read back the length and a hash and compare them with the file, then play. Never in a shared or published place, where Rojo and the team own the scripts.
+- Evidence: gameee PR #200: the review fixes and the sound fix went into one local place this way, each with an equal length and hash.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-163 · 2026-12-26 · Uploads need a Studio window with a published place of the game open
+- Trigger: `open_cloud_invoke` from the window with the local test file answered "Scope 'asset:read' has not been granted" (and the same for `universe:read`). Two minutes later the upload went through from a window with the game open.
+- Hypothesis: the Studio MCP's Open Cloud permissions belong to an experience, and a local file has none.
+- Rule: upload from a window that has a place of the game open. That place need not be changed or saved for it. Check the finished pictures before the upload, since an asset id is permanent.
+- Evidence: gameee PR #200: asset calls refused from the local place at 11:03 and 11:05 UTC on 2026-12-25, the horse mesh and its four coats accepted from the game's window from 11:07.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-164 · 2026-12-26 · A skinned mesh made in a running game comes without its bones
+- Trigger: `AssetService:CreateMeshPartAsync` returned the uploaded horse with its skin weights but no `Bone` instances, so nothing could move.
+- Hypothesis: the bones are instances of the imported model, not part of the mesh asset.
+- Rule: keep a data table of bone names, parents and positions written by the Blender script, and create the `Bone` instances in code with the import's own rest rotation (here -90, -180, 0 degrees; read it from one import in Studio). Then pose with `Bone.Transform`. Compare the script-made skeleton with the imported model once before writing any motion.
+- Evidence: gameee PR #200, `src/client/Systems/Mount/Horse.luau` and `src/shared/HorseBones.luau`: 26 bones, four coats on one mesh.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
