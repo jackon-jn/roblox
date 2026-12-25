@@ -1030,7 +1030,8 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: a pixel click on a dialogue button that had just closed went into the world as a punch, and a test carry finished a real rescue: reputation and gold changed on the save.
 - Hypothesis: with no GUI under the pointer the click goes to the empty-hand attack, and rewards are paid as in normal play.
 - Rule: read gold and other saved values before and after. Click GUI by `instance_path`, never by pixel near people. Test crime, purchases and anything that costs the save in a local copy, and tell the person what changed.
-- Evidence: Gameeee 2026-12-24, shared-place playtests for gameee PR #155.
+- Rule 2: when an outdoor test is over, move the character back to the hub before anything slow. Left standing in the Wilds at night it died, and 8 Memory Shards spilled into `Workspace.InkStains` (walking onto the stain gives them back). Read `leaderstats` and the Bag counts before and after, not only gold.
+- Evidence: Gameeee 2026-12-24, shared-place playtests for gameee PR #155. Rule 2: Gameeee 2026-12-25, playtest for gameee PR #166.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
 
@@ -1093,8 +1094,8 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-134 · 2026-12-25 · Clicks that take a fresh Gameeee Play from the tome menu into the world
 - Trigger: a player without a character starts every Play in the tome menu, and each playtest had to find the way through it again.
 - Hypothesis: the pages turn with an animation, so a click sent too early lands on the old page.
-- Rule: `user_mouse_input` in the Client DM by `instance_path` under `LocalPlayer.PlayerGui.Tome`: `Cover` (wait 4 s), `Book.ImageLabel.Content.New Journey` (wait 3 s). Then, before the four-step creator: `Book.ImageLabel.Content.Row.Begin` (wait 6 s). With it: `StagePanel.HeroPanel.Header.Step3`, `Sheet.Page3.Scroll.Row.Roll` (wait 8 s), `Header.Step4`, the random name, `Footer.Next`. The player attribute `IntroDone` is true in the Client DM once it is over. In the shared place this makes a character in the real save (L-126): do it in a local copy.
-- Evidence: local copies, 2026-12-24: the short way for gameee PR #163, the four-step way for PR #167.
+- Rule: `user_mouse_input` in the Client DM by `instance_path` under `LocalPlayer.PlayerGui.Tome`: `Cover` (wait 4 s), `Book.ImageLabel.Content.New Journey` (wait 3 s). Then, before the four-step creator: `Book.ImageLabel.Content.Row.Begin` (wait 6 s). With it: `StagePanel.HeroPanel.Header.Step3`, `Sheet.Page3.Scroll.Row.Roll` (wait 8 s), `Header.Step4`, the random name, `Footer.Next`. The player attribute `IntroDone` is true in the Client DM once it is over. In the shared place this makes a character in the real save (L-126): do it in a local copy. With a character already in the save, the way is `Cover` (wait 4 s), `Book.ImageLabel.Content.Continue` (wait 7 s), and it makes nothing new.
+- Evidence: local copies, 2026-12-24: the short way for gameee PR #163, the four-step way for PR #167; `Continue` in Gameeee, 2026-12-25.
 - Scope: repo:gameee
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
@@ -1232,6 +1233,22 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: Studio's "save changes?" dialog waits for a click that the tool cannot give.
 - Rule: stop Play, `save_place`, `close_place`, then read the new `studio_id` from `list_roblox_studios` (see L-044) before `open_place`. Only for a local file of your own; never save the shared place to get rid of a dialog.
 - Evidence: gameee issue #181, local test copies swapped several times on 2026-12-25.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-155 · 2026-12-25 · A local light can stay invisible for 10 to 20 s after a teleport or after it is built
+- Trigger: night captures of a new campfire were almost black, and its light looked too weak. The code was about to get a stronger light.
+- Hypothesis: the engine draws local lights late in an area that has just streamed in and for lights that have just been made.
+- Rule: before judging a light at night, stand still for 20 s, capture again, and capture a light of the map from the same distance in the same state. If the map's light is black too, wait; do not change the numbers. This is longer than the 12 s of L-146.
+- Evidence: Gameeee 2026-12-25, playtest for gameee PR #166: right after a teleport neither the campfire nor a map brazier lit the ground; about 18 s later, with the same camera and quality level, the unchanged campfire (brightness 1.6, range 22) lit it as well as the brazier.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
+
+### L-156 · 2026-12-25 · Start a timed hazard from the character's own movement, not from a fixed delay
+- Trigger: a test had to step out of a 2 s warning. A key press sent after a fixed delay missed the window twice, because each tool call takes an unknown time to arrive.
+- Hypothesis: the wait between two MCP calls varies by more than the window being tested.
+- Rule: run a server loop in `task.spawn` that waits until the character has moved about 0.5 studs, then sets off the hazard and logs positions and state with `os.clock()` into a workspace attribute. Then hold the real key with `user_keyboard_input` and read the log.
+- Evidence: Gameeee 2026-12-25, falling rocks of gameee PR #167: out of the ring 0.68 s after the warning, no injury.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
