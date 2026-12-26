@@ -185,6 +185,110 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
+### L-020 · 2026-12-26 · GitHub refuses criss-cross merges that git merges cleanly
+- Trigger: two pull requests showed conflicts on the site and none on the PC.
+- Hypothesis: the branches had merged each other's parents, so there is more than one merge base.
+- Rule: merge on the PC, run every check on the result, and push the shared branch as a fast-forward.
+- Evidence: gameee PR #231 and PR #256.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-021 · 2026-12-26 · Compare the user's checklist with the briefs before the builders start
+- Trigger: four checklist items had no owner for hours.
+- Hypothesis: the briefs were written per area, and the list was not.
+- Rule: make one table, checklist line to brief to pull request; an empty cell is a task.
+- Evidence: Gameeee 2026-12-26: far-player maths, sleeping bosses, lantern in hand, catch finish.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-022 · 2026-12-26 · An unattended session that hits a permission prompt looks like it is working
+- Trigger: four builders waited on a prompt nobody could answer. Twice a command only held the text `rm -rf` (once in a failure branch, once as a search word), and the repo's ask list matched it, so none of the command ran.
+- Hypothesis: the rules match the whole command text, and the session list says only that the session is waiting. An idle notice can also come late or be about an older turn.
+- Rule: in unattended runs keep that text and every other ask-list command out of command lines, push alone in one call, and write files that quote such text with the edit tool. Read each builder's state directly a few minutes after its first push. Never answer a prompt for the user: stop the process you started and resume it with a brief that avoids the command.
+- Evidence: Gameeee 2026-12-26: all of them went on after a resume.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-023 · 2026-12-26 · Read the code before you decide around a dependency somebody states
+- Trigger: a comment and a report both said a hill's shape depends on the camera's tilt, which would have ruled out the better shot.
+- Hypothesis: the comment was true for two of the three numbers.
+- Rule: open the function that is said to depend on it and look which fields it reads.
+- Evidence: gameee PR #247: `ArrivalTerrain` reads `REVEAL.up` and `REVEAL.back`, never the tilt.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-024 · 2026-12-26 · The repo checks and CI look only at `src/`
+- Trigger: changed files under `tools/` went through green checks without being linted or type-checked.
+- Hypothesis: every check command names `src/`.
+- Rule: run `luau-lsp analyze` and `selene` on changed `tools/` files by hand and report them separately.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-025 · 2026-12-26 · A builder's read-back must test every place the design needs
+- Trigger: a pond with no water passed the check written for it.
+- Hypothesis: the check looked at what the builder had made, not at what the design asks for.
+- Rule: list the design's places and test each one. Check a crossing's ends against the water shape by arithmetic, and a surf line for water, not only for its parts.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-026 · 2026-12-26 · A server rule must not rest on an attribute that only the client's signal sets
+- Trigger: hazard rules skipped a player until `IntroDone`, which is set when the client says so.
+- Hypothesis: a flag made for comfort was reused as a condition of a penalty, and a client that never sends it is never touched.
+- Rule: for each gate on such a flag, ask what a client gains by never sending it, and add a server-side condition or time limit where it gains.
+- Evidence: gameee PR #311 (server review): the arrest rule was changed; one swim rule was found and left by the lead's decision.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-027 · 2026-12-26 · Long-lived server loops need a `pcall` per step and per paid player
+- Trigger: a review found server loops where one error would end the loop, or stop the pay-out for every player after the failing one.
+- Hypothesis: an error ends the whole thread, not only the step.
+- Rule: wrap each step of a long-lived loop, and each player's reward, in `pcall` and warn with the reason; clean up what the step made.
+- Evidence: gameee PR #311; found by reading, no error was forced at run time.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-028 · 2026-12-26 · Check a new sound id against the sound bank
+- Trigger: two bank entries pointed at one asset id.
+- Hypothesis: ids are chosen by name and search result, and nobody compares the numbers.
+- Rule: search the bank for the id before adding it.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-029 · 2026-12-26 · A long-running integration branch takes in `main` regularly
+- Trigger: a shared branch drifted from `main`, and UI counts taken with different tool versions did not match.
+- Hypothesis: the longer two branches run apart, the more differs that is not the change under test.
+- Rule: merge `main` into it at set points and run the checks then. Compare counts only with the same tool version.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-030 · 2026-12-26 · One shared switch with several writers needs one owner or a set of reasons
+- Trigger: one writer turned a shared HUD flag back on while another still needed it off. Two systems that each saved and restored `ProximityPromptService.Enabled` broke it when they nested.
+- Hypothesis: a boolean cannot remember who asked.
+- Rule: keep a set of reasons and derive the switch from it, or let one system own it and the others ask.
+- Evidence: Gameeee full run, 2026-12-26: the HUD fade used a set of reasons; the card-hiding flag did not.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-031 · 2026-12-26 · Code that writes the camera checks `CameraType` before each write
+- Trigger: a camera shake wrote over the camera of a held map.
+- Hypothesis: another system had taken the camera after the shake began.
+- Rule: check `CameraType` (or the owner's flag) before every write, not only when the effect starts.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-032 · 2026-12-26 · `studio-lock.sh release` in one session can free another session's locks
+- Trigger: a release run by a builder also freed the locks held by the lead.
+- Hypothesis: the script did not tell the two sessions apart.
+- Rule: after a release, run `studio-lock.sh status`; if a lock that is not yours is gone, tell its holder.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: repo:jackon-jn/roblox
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts

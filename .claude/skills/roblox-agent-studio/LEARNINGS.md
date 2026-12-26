@@ -68,6 +68,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: the tool reads Studio's own viewport, which does not render while minimised and draws world GUIs in a pass the capture skips.
 - Rule: if captures are blank, read `IsIconic` on the Studio window (RobloxStudioBeta main window). If it is minimised, record the current foreground window, restore Studio with `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` (4; `ShowWindowAsync(hwnd, 4)` from PowerShell also worked), then read the foreground window again: Studio takes focus on restore despite the flag, so hand it straight back (`AttachThreadInput` to the foreground thread, then `SetForegroundWindow` + `BringWindowToTop` on the user's window). A restored window covered by other windows still captures, so leave it restored behind the user's window. The same goes for performance reads: while minimised, `Stats.SceneTriangleCount` and `SceneDrawcallCount` keep the last rendered frame's value, so restore before measuring and re-read after a camera move. To check SurfaceGui or BillboardGui content, set `workspace.CurrentCamera.CFrame` with execute_luau and screenshot the window instead. A pure-white capture with the window not minimised: stop Play, then capture again (L-020).
 - Evidence: live session 2026-10-11 (restore-without-focus and window-screenshot helpers); Gameeee 2026-12-14: every capture came back plain white, `IsIconic` was true, `ShowWindow(hwnd, 4)` fixed it; 2026-12-15: white again in Play while the user worked in another window (window state not read), and a retry a few minutes later came back normal with no window change; 2026-12-15 later: `IsIconic` true, `ShowWindow(hwnd, 4)` (with `SetWindowPos HWND_BOTTOM` before and after) left Studio as the foreground window; `AttachThreadInput` + `SetForegroundWindow` (returned false) + `BringWindowToTop` put Windows Terminal back in front, and the next Edit capture behind it was a normal image; 2026-12-15 (B4 perf): Play client Stats read a constant 1,980,959 triangles / 1,163 draw calls at every camera while minimised, then 531,364 / 645 at the spawn view after `ShowWindow(hwnd, 4)`; 2026-12-15 and 2026-12-16: `IsIconic` true twice in one session, `ShowWindow(hwnd, 9)` and `ShowWindowAsync(hwnd, 4)` each fixed the next capture; Gameeee 2026-12-18: white captures again, `ShowWindow(hwnd, 4)` on the minimised Studio window, the next capture showed the scene
+- Update (2026-12-26): in a window that had been open for a long run, Edit-mode captures also went blank late on (Gameeee full run).
 - Scope: global (Windows)
 - Status: active · helpful 8 · harmful 1 · last_confirmed 2026-12-19
 
@@ -992,6 +993,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: both run on the same event, and the order of the connections decides which pose stays.
 - Rule: an overlay pose writes inside a `task.defer` from its own `PreSimulation` step. Playtest poses next to the scripts that live only in the shared place.
 - Evidence: Gameeee 2026-12-24, `src/client/R6Pose.luau` (gameee PR #155).
+- Update (2026-12-26): the same holds for a probe: an Animator rewrites its joints every frame, so a joint set by hand is gone on the next one (Gameeee full run).
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-24
 
@@ -1190,6 +1192,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: brightness and exposure follow the clock, and a client light adds to the lantern, so two captures minutes apart are not the same scene.
 - Rule: on the Server set `workspace` attributes `DebugClock` (hour) and `DebugWeather` ("Clear"), read `LocalPlayer:GetAttribute("IsLightOn")`, wait 12 s after a teleport, then capture at 01, 06 and 12. Setting `DebugClock` to the value it already has changes nothing while the clock runs on: use a slightly different one. Try light values and floor materials on the Client of the running Play first (`Terrain:ReplaceMaterial` there changes only that client) and rebuild once.
 - Evidence: Gameeee caves 2026-12-25: brightness 1.2 failed, 0.5 passed at 06 and 12; warm light on `Ground` terrain is orange, on `Mud` it stays brown; `Pavement` shows a grid.
+- Update (2026-12-26): the forced hour is a start value and the clock runs on: eight village pictures meant for golden hour read 17.7 to 18.8 instead of 16.5 (gameee PR #247). Set hour and weather in the same call that places the camera and write the hour read back into the file name. `DebugClock` and `DebugWeather` act only on a change: set nil, wait, set the value. Set clear weather before a routine check too, because residents stay indoors in a storm.
 - Scope: Gameeee (the attributes); global (the method)
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
 
@@ -1435,6 +1438,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: the game skips shielded targets on purpose, and it pays by share of damage, so health taken by a script belongs to nobody.
 - Rule: before you build a helper, read which states the target choice and the pay-out look at (in Gameeee: shield, anchored root, `Travelling`). Keep a player alive with a high `MaxHealth` instead of a shield, and end a fight with real damage from the player. When a run gives nothing, suspect the helper first. See L-173 for the player's place.
 - Evidence: gameee 2026-12-26: share 0.5 % and no pay with the cut, +500 for the fighter and +0 for the watcher with real damage.
+- Update (2026-12-26): when you stage a fight, also hit from inside the boss's 120-stud ring, make the floor bigger than its chase, and remember that its hits can push an idle test player over a leash. A boss staged at 1 health leaves the fighter a share under 2 %.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
@@ -1451,6 +1455,143 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: the stopping distance was judged flat, so height between the two was never counted. A helper that raycasts to the ground also puts the player at the foot of a ledge, not on it.
 - Rule: measure three places: a ledge inside the boss's reach, a ledge above it, and a steep hillside. Set the player by exact position and read it back. Do not leave the root anchored: Gameeee's bosses skip an anchored, travelling or shielded player. Then log swipes, the first swipe and the smallest flat distance.
 - Evidence: gameee PR #283: 6 swipes in 15 s on ledges 13 and 15 studs up, 0 on ledges 29 and 31 up (out of reach), 8 in 20 s on a 2.5:1 hillside.
+- Update (2026-12-26): the fix is one function, with a height limit, for "close enough to stop", "start a swing" and "hit". With it a player 23 studs up took 14 hits in 45 s, the first after 3.2 s (gameee PR #283).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-179 · 2026-12-26 · Several Studio windows share one graphics card: strip and minimise before you measure
+- Trigger: a 2-client boss test ran at 1 to 3 FPS with five Studio processes on a 4 GB graphics card.
+- Hypothesis: together they need more graphics memory than the card has.
+- Rule: for a 2-client test use a cut-down copy of the place, minimise the windows you do not look at, and write the frame rate beside every number.
+- Evidence: Gameeee 2026-12-26: with the hub removed from the throw-away copy and windows minimised, 6 to 21 FPS.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-180 · 2026-12-26 · Compare triangle reads only in the same streamed state
+- Trigger: a before/after table showed a saving that came from fewer streamed-in chunks. A read of only a few thousand triangles was taken with a title screen over the view.
+- Hypothesis: with streaming on, the count follows what has arrived, and a first visit is lighter than a second.
+- Rule: compare only with the same spot, camera, quality tier and grass setting. Wait until the instance count stops rising and note it. To price one folder, wait about 1 s after each switch and report the noise too.
+- Evidence: gameee PR #247: one spot read 663k on the low tier and 547k on the middle tier in the same run, which only arrival order explains so far.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-181 · 2026-12-26 · `Terrain.GrassLength` set by a script changes nothing in Play; `Terrain.Decoration` does
+- Trigger: a quality tier that wrote `GrassLength` looked the same at every tier.
+- Hypothesis: the length is read when the place loads.
+- Rule: treat grass length as a place setting, and switch grass off per device with `Decoration`.
+- Evidence: gameee PR #223 (the write removed), PR #264 (Decoration off on phones).
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-182 · 2026-12-26 · A custom terrain material slot still answers a raycast with its base material
+- Trigger: footsteps and sand surfing choose by `RaycastResult.Material`, and a new golden sandstone floor used custom material slots.
+- Hypothesis: a slot is only a look on top of a base material.
+- Rule: cast a ray at the new floor in the open place first, and only then decide whether the code needs a line for it.
+- Evidence: gameee PR #243: the floor read Sand and Sandstone, so two commits written for the opposite guess were dropped.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-183 · 2026-12-26 · Keep one owner list for custom terrain material slot numbers
+- Trigger: two branches each took slot 25 for different ground. Git merges that cleanly.
+- Hypothesis: each author picks the next free number they can see, and the later `SetMaterialSlot` restyles the other one's ground.
+- Rule: keep one list of slot owners next to the first use, and search every open branch for `SetMaterialSlot` before taking a number (2 to 63).
+- Evidence: gameee PR #247 (arrival grass) and PR #243 (oasis bank), found by reading; #243 moved to 27.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-184 · 2026-12-26 · A character placed far away during the title screen can fall out of the world
+- Trigger: a first arrival on a hill 985 studs from spawn fell for ever and never respawned.
+- Hypothesis: the client simulates its own body and had not received the hill's ground yet.
+- Rule: keep the root anchored until the title screen is over and the ground is there, then let go.
+- Evidence: gameee commit `d983b6b7`: held until `IntroDone` plus one second, no fall afterwards in the same test.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-185 · 2026-12-26 · When you skip a per-frame step for far players, list everything that step does
+- Trigger: skipping the whole step also froze trails, stowing and sounds.
+- Hypothesis: one function had grown several jobs.
+- Rule: skip only the costly maths and keep the bookkeeping.
+- Evidence: gameee PR #260, the first version against the reworked one.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-186 · 2026-12-26 · A probe that logs before a function's own guard reports doubles that never happened
+- Trigger: a wrapped function seemed to record the same first visit twice.
+- Hypothesis: the second call was refused inside the function, after the probe had written its line.
+- Rule: log the result (state, saved value, page), not the call.
+- Evidence: Gameeee 2026-12-26: the page count was 1 while the probe showed 2 calls.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-187 · 2026-12-26 · A terrain way-down formula needs an end, or it cuts into the next hill
+- Trigger: one butte lost 31 studs of its height and nobody had touched it.
+- Hypothesis: the neighbour's ramp kept lowering the ground past its own foot.
+- Rule: limit the formula to its own footprint and assert in a spec that every hill keeps its top.
+- Evidence: gameee commit `b4c4b505`: 135 studs instead of 166 before the fix; the spec fails on the old code.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-188 · 2026-12-26 · `Sound.TimePosition` set before `Play()` is honoured
+- Trigger: a sound had to start partway through, and it was unclear whether `Play()` would reset the position.
+- Hypothesis: `Play()` starts from the current position.
+- Rule: set `TimePosition` first, then call `Play()`; no wait or second write is needed.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-189 · 2026-12-26 · Read `RenderFidelity` with Lune before you plan mesh LOD work
+- Trigger: mesh LOD was planned as a saving, and every mesh was already `Automatic`.
+- Hypothesis: the property cannot be judged from the picture or the triangle count.
+- Rule: load the place file with Lune and count `RenderFidelity` values first; plan the work only for the meshes that are not `Automatic`.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-190 · 2026-12-26 · A page held in front of the camera needs `AlwaysOnTop`
+- Trigger: a held page, a `SurfaceGui` on a part near the camera, was covered by the world.
+- Hypothesis: without the flag the gui is depth-tested like any surface, so walls and the character cut into it.
+- Rule: set `AlwaysOnTop` on a `SurfaceGui` that acts as a held screen.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-191 · 2026-12-26 · After lowering terrain or laying flat paving, look at what stood on the grass
+- Trigger: lowered ground left foliage floating. A flat paving part just above grass terrain showed grass through it.
+- Hypothesis: placed props do not move with the terrain, and decorative grass is taller than the gap.
+- Rule: move or remove the foliage over every lowered area, and repaint the terrain under flat paving to a material without grass. See L-170 for flat props on slopes.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-192 · 2026-12-26 · Build the map once, save it, and open that file in later windows
+- Trigger: every new test window rebuilt the same map before any test could start.
+- Hypothesis: the builder's output was never kept.
+- Rule: save the built place under its own name and copy that file for each new window; rebuild only when the builder or its data changes.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-193 · 2026-12-26 · Processes from a two-client test can outlive Stop and Close
+- Trigger: three test processes were still running after the windows were stopped and closed.
+- Hypothesis: the test server and clients are separate processes that the Edit window does not end.
+- Rule: note the process ids when you start a two-client test; afterwards end only those that are yours and still running.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-194 · 2026-12-26 · A distance cull by part size makes models of small parts vanish
+- Trigger: models with no part over 20 studs, kept in a `FarCull` folder, disappeared on phones past 250 studs.
+- Hypothesis: the cull decides by part size, so a large model built from small parts counts as small.
+- Rule: before putting a model in that folder, check its largest part; keep landmarks built from small parts out of it.
+- Evidence: Gameeee full run, 2026-12-26.
+- Scope: repo:jackon-jn/gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-195 · 2026-12-26 · Test "hidden" cutting geometry from where players walk
+- Trigger: geometry that cuts into something counted as hidden after a look from the builder's viewpoint only.
+- Hypothesis: what hides it from one side does not hide it from the path.
+- Rule: also look from the walking routes, at head height, before calling it hidden.
+- Evidence: Gameeee full run, 2026-12-26.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
