@@ -1410,6 +1410,14 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: repo:gameee
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
+### L-174 · 2026-12-26 · Look at a map builder's result without a Studio window
+- Trigger: three village builders had to become finished places while no Studio window was free. The first tries were 270 to 320 parts over the grey version (the brief allowed about 250), with lamp posts on NPC walk lines, flat leaf crowns and wheat that read as hay bales. The checks for style and types saw none of it.
+- Hypothesis: a builder that runs only in Studio gets its first look late, and part counts and blocked paths are guessed until then.
+- Rule: run the real builder in Lune (`@lune/roblox`) on flat ground, print parts, lights and what stands on each NPC line, compare the solid parts with the old version, and draw the parts in headless Blender by day and night. Fix there first. Materials, light level, slopes and frame time still need Studio, so report these pictures as a test setup.
+- Evidence: gameee PR #308: +248, +252 and +258 parts, no new part on an NPC line, solid parts identical in two of three villages.
+- Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
