@@ -1595,6 +1595,30 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
+### L-196 · 2026-12-26 · `Terrain:FillCylinder` fills every voxel it touches to the brim, so water stands up to 4 studs too high
+- Trigger: a village pond asked for its surface at y 42 and got it at 44. Two boats were under water and the bank made a raised lip. Every check outside Studio was green, because the replay used the numbers in the script.
+- Hypothesis: `FillCylinder` writes occupancy 1 into each voxel it touches. `FillBlock` writes the true share. The drawn water surface is the voxel's floor plus 4 times its occupancy.
+- Rule: end a bank at a multiple of 4, and after `FillCylinder` with water set the surface layer's occupancy to (surface - floor) / 4, or pour with `FillBlock`. Then raycast with `IgnoreWater = false` and compare the hit height with the number in the script. Do this before rocks go in: the legacy `WriteVoxels` drops water from cells that also hold solid (L-086).
+- Evidence: gameee PR #325: raycasts gave 44.0 before the fix and 42.0 after it in the pond, both arms and the fall's pool.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-197 · 2026-12-26 · Before a day or night picture in a fresh Play, end the first arrival and the title screen
+- Trigger: a picture set to 10:00 came out dark, and an earlier one stayed at 16:30 whatever the test clock said.
+- Hypothesis: a new player's `FirstArrival` attribute holds the clock at the arrival hour, and `InTome` (title book still open, even when its GUI is hidden) keeps the dim indoor light.
+- Rule: set `FirstArrival` to false on the server and `InTome` to false on the client, wait about 6 s, then read `Lighting.ClockTime` and `Lighting.Brightness` (about 2.6 by day, 0.6 with the book open) before the capture.
+- Evidence: gameee PR #325: Brightness 0.6 with the book open, 2.6 six seconds after the change, same camera.
+- Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-198 · 2026-12-26 · A small waterfall reads as water from streaks and foam, not from strips or see-through sheets
+- Trigger: opaque strips looked like planks leaning on the rock, and thin transparent sheets looked like panes of glass.
+- Hypothesis: any flat part shows its straight edges at walking height.
+- Rule: use one invisible carrier part with an emitter (`VelocityParallel`, `Squash` -2, `LightInfluence` 1, `LightEmission` 0.1, rate 25) and foam discs where it lands. Judge it at walking height by day and at night. Cut a niche into the rock first, since Studio draws terrain rock up to a voxel fatter than the numbers.
+- Evidence: gameee PR #325, day and night pictures from the path.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
 <!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
