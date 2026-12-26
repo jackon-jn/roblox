@@ -232,7 +232,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: never keep one execute_luau call open across a scripted camera change (intro, cutscene, travel); wait for it with short separate calls. To set the camera type yourself, do it in `task.delay(0.5, ...)` so it runs after the call. If a prompt or view check fails, read `CameraType` and the console for that line first.
 - Evidence: Gameeee playtest 2026-12-15: after `task.delay` set Custom, PromptShown fired and E opened photo mode (caption "Day 1 · Clear skies · The Diver's Leap")
 - Scope: global
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-15
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-26
 
 ### L-029 · 2026-12-15 · A dead prompt can be losing its key to a nearer prompt; InputHoldBegin on it does nothing
 - Trigger: a zipline "Ride" prompt (E, range 8) never showed and `InputHoldBegin` moved the player 0 studs. A photo prompt (also E, OnePerButton) sat 6.2 studs away and was nearer to the character, so it held the key.
@@ -877,6 +877,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: `StudioTestService:ExecuteMultiplayerTestAsync(2, {})` started, but the second client never finished joining, so the server saw one player.
 - Hypothesis: on a 16 GB Mac with several Studio windows open, one of the client processes stalls while it loads.
 - Rule: start the test from the Edit DM inside `task.spawn` + `pcall` (the call yields until the test ends). If a client hangs, run `StudioTestService:AddPlayers(1)` in the Server DM. End with `StudioTestService:EndTest("done")` from the Server DM inside a `task.delay`, or the call that ends the test never returns.
+- Rule 3 (2026-12-26, same PC): two clients of a small copy of the place (not the full map) fit beside two other Studio windows and ran eight checks in one go. Windows listed as `responsive: false` still answered calls by their id, so try a call before closing one. `EndTest` ends the server and both clients by itself; only the Edit window is left to close.
 - Rule 2 (2026-12-24, Windows PC, 16 GB): the test adds three Studio processes of about 2 GB each and took over a minute to answer. Free commit fell to 0.5 GB and the other open Studio did not answer MCP for about a minute. Look at the free commit first, run it only while no other session is in Play, and leave the two-player check out (and say so) when there is less than about 6 GB.
 - Evidence: Gameeee 2026-12-23, gameee PR #115: the added player joined, and the owner-only sack and the other player's lantern were checked with it.
 - Scope: global
@@ -1196,6 +1197,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Trigger: V (sword surf) did nothing at a cave mouth although every start condition was true. The same helper bound to every frame made the Bag swallow the first tap, which looked like a UI bug.
 - Hypothesis: the client refuses the input while `CameraType` is Scriptable, and after a picture helper had set it, Custom did not stick for the rest of that Play.
 - Rule: in each Play do walking, riding and key tests first and room pictures last; for one more input test start a fresh Play.
+- Update (2026-12-26): L-028 explains the hypothesis. `execute_luau` puts back the `CameraType` it saw when the call began, so a Custom set inside a call is undone when the call ends. Set it from `task.delay(0.5, ...)`, or do both changes within one call; a fresh Play is the last resort.
 - Evidence: Gameeee `src/client/Systems/Surf/init.luau` returns when `BagOpen` or `CameraType == Scriptable`; read back as Scriptable seconds after it was set to Custom.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-25
@@ -1348,8 +1350,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ### L-166 · 2026-12-26 · Below about 15 FPS a movement measurement is about the PC, not the code
 - Trigger: a leap built for 12 studs rose 4, then 6 studs. A held jump button lifted the mount far less than its hold time should, and a prompt took no key press. The window ran at 1 to 11 FPS.
+- Trigger 2 (2026-12-26): a server cost per second was to be compared before and after a change, but the test server ran at 5 to 13 heartbeats a second. The saving per second there says nothing about a server at 60.
 - Hypothesis: at low FPS the physics clock runs slower than the wall clock, a short arc falls between two frames, and input arrives late.
 - Rule: count frames for 1.5 s right before the measurement and wait for 25 FPS or more. If it never comes, record height against summed `Heartbeat` dt, not `os.clock()`, and report the FPS with the number. Change no code on a reading from a stalled window.
+- Rule 2: count the server's heartbeats next to every server time. Below 60, report the cost per wake (or per call) and the wakes per second, and name the figure for a full-speed server as computed, not measured.
 - Evidence: gameee PR #253: the same leap, unchanged, rose 4 studs at 11 FPS and 11 studs when the wait had seen 31 FPS.
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
@@ -1416,6 +1420,38 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Rule: run the real builder in Lune (`@lune/roblox`) on flat ground, print parts, lights and what stands on each NPC line, compare the solid parts with the old version, and draw the parts in headless Blender by day and night. Fix there first. Materials, light level, slopes and frame time still need Studio, so report these pictures as a test setup.
 - Evidence: gameee PR #308: +248, +252 and +258 parts, no new part on an NPC line, solid parts identical in two of three villages.
 - Scope: repo:gameee
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-175 · 2026-12-26 · Stage a scene on a small copy in three steps: air, fill, then wait for the client's ground
+- Trigger: a staged fishing pond took four tries. Twice the player fell through ground that the server had just filled, and once every cast answered "dry", because water filled into solid ground had left the ground there.
+- Hypothesis: a client has no collision for new terrain until it has streamed in, and `Terrain:FillBlock` with Water does not replace solid voxels.
+- Rule: fill the box with Air first, then Water or ground. Keep the root anchored, or the player elsewhere, until a downward raycast in the Client DM hits the new ground. Objects that the game finds by tag can be staged at runtime with a tagged part. Write "staged ground" beside each result from such a scene.
+- Evidence: gameee two-client run of 2026-12-26: three empty tries, then bites and landed fish on the fourth.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-176 · 2026-12-26 · A test helper that protects a player or shortens a fight changes what you measure
+- Trigger: a boss ignored the test player, who wore a ForceField so as not to die. In another run a script cut the boss to 1 health after one punch, and nobody was paid. Both looked like bugs in the game.
+- Hypothesis: the game skips shielded targets on purpose, and it pays by share of damage, so health taken by a script belongs to nobody.
+- Rule: before you build a helper, read which states the target choice and the pay-out look at (in Gameeee: shield, anchored root, `Travelling`). Keep a player alive with a high `MaxHealth` instead of a shield, and end a fight with real damage from the player. When a run gives nothing, suspect the helper first. See L-173 for the player's place.
+- Evidence: gameee 2026-12-26: share 0.5 % and no pay with the cut, +500 for the fighter and +0 for the watcher with real damage.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-177 · 2026-12-26 · Trace a "Failed to load" asset id in the Edit DataModel, with a known id as control
+- Trigger: the console named two asset ids that are nowhere in the repo, and a first scan of the place stopped on an empty property list.
+- Hypothesis: the ids sit in the place file, for example in an archived map under ServerStorage, which loads before the game's own scripts.
+- Rule: scan all of `game:GetDescendants()` in the Edit DM, ServerStorage included, over every content property, and `AudioPlayer.Asset` besides `Sound.SoundId`. Search in the same pass for an id you know is there: only a scan that finds the control proves that the other id is absent.
+- Evidence: gameee 2026-12-26: 74,841 instances. One id sat on an `AudioPlayer` in an archived map. With that id as control, the same scan did not find the other one, so its source is still unknown.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+### L-178 · 2026-12-26 · Test where a boss stops on a real slope and on a ledge, with the player kept in place
+- Trigger: a boss that swiped well on flat ground did not reach a player standing above it. On a flat test floor the fault cannot show.
+- Hypothesis: the stopping distance was judged flat, so height between the two was never counted. A helper that raycasts to the ground also puts the player at the foot of a ledge, not on it.
+- Rule: measure three places: a ledge inside the boss's reach, a ledge above it, and a steep hillside. Set the player by exact position and read it back. Do not leave the root anchored: Gameeee's bosses skip an anchored, travelling or shielded player. Then log swipes, the first swipe and the smallest flat distance.
+- Evidence: gameee PR #283: 6 swipes in 15 s on ledges 13 and 15 studs up, 0 on ledges 29 and 31 up (out of reach), 8 in 20 s on a 2.5:1 hillside.
+- Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
 
 <!-- Example (delete once you have a real entry):

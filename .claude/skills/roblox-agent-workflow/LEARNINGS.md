@@ -177,6 +177,15 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Scope: global
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
+### L-019 · 2026-12-26 · Check every sentence of a report against the raw log before you send it
+- Trigger: a report to the lead said that no boss had come near the 4-stud limit. The raw log had 3.9 and 3.8 studs in two of its six measurements. The numbers in the PR text were right; the sentence was written from memory, and a second message had to correct it.
+- Hypothesis: "never", "none" and "all" get added while summing up, after the last look at the values.
+- Rule: write the report with the log open. For every "none", "never", "all" or "at most", find the smallest and largest value in the log first. Correct a wrong sentence with whoever got it as soon as you see it.
+- Evidence: gameee PR #283, two-client run of 2026-12-26.
+- Scope: global
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-26
+
+<!-- Example (delete once you have a real entry):
 ### L-001 · 2026-10-10 · One-line lesson in plain words
 - Trigger: what happened, with dates or counts
 - Hypothesis: why
