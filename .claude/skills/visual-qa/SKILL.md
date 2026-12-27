@@ -11,6 +11,7 @@ description: Produces the evidence for a visual change in this game - fixed-came
 - Fixed cameras: `screen_capture` with `camera_position` and `look_at_position`, the same coordinates before and after. Record them in the job's captures folder.
 - Video (`video_capture`) only for motion: timing, flicker, smoothness.
 - Copy every capture into `art/proto/<job>/captures/` with a before/after name.
+- Set the hour and weather in the same call that places the camera and read the hour back: clocks run on, and some regions hold their own.
 
 ## Measure (Client, in the same session)
 
