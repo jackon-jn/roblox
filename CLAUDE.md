@@ -85,7 +85,7 @@ Find out who you are working with: `gh api user --jq .login`. "The owner" in thi
 
 ## Learning and token use
 
-- After each task, and at once on an error or a correction, add one line to `.claude/learnings.md` (mistake, gap or win). Seen twice, it becomes a rule in the matching `SKILL.md`; a rule for this file goes to the user first. End the report with one line: `[학습 기록: what was recorded]`.
+- After each task, and at once on an error or a correction, add one line to `.claude/learnings.md` (mistake, gap or win). Seen twice, it becomes a rule without asking: in the matching `SKILL.md`, or in this file if it holds for every task. Both go in by PR. End the report with one line: `[학습 기록: what was recorded]`.
 - Before reading code: if `graphify-out/` exists, ask the graph first, then read only the 2 or 3 files that matter. Load only the skill the domain needs.
 - No hand-typed coordinates for many or organic pieces: a Blender Python script or a short Luau scatter script places them. Uploads and third-party tools still need the owner's OK.
 - For a better look, try lighting, atmosphere, post effects, neon accents and particles (start from the presets in `.claude/learnings.md`) before long modelling code. Shared lighting still follows the Gameeee rule above.

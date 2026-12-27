@@ -2,7 +2,7 @@
 What: short lessons from every task: mistakes, gaps against the goal, wins.
 When: after each task, and at once on an error or a user correction.
 Format: `- YYYY-MM-DD ×N short lesson -> what to do (rule: where, or evidence)`; date = last seen (or first logged), N = times seen.
-Promote: at ×2 it becomes a rule in the matching SKILL.md (a CLAUDE.md line needs the user's OK) and the entry here shrinks to a pointer.
+Promote: at ×2 it becomes a rule, without asking, in the matching SKILL.md or (if it holds for every task) in CLAUDE.md, by PR. The entry here shrinks to a pointer.
 Long form goes in the `LEARNINGS.md` of roblox-agent-studio or roblox-agent-workflow. L-170 and up are still in open PRs #247 to #250.
 
 ## Mistakes
@@ -11,6 +11,7 @@ Long form goes in the `LEARNINGS.md` of roblox-agent-studio or roblox-agent-work
 - 2026-12-27 ×3 Pictures taken at the wrong hour (rule: `.claude/skills/visual-qa/SKILL.md`; L-146, L-215, village run 2026-12-26)
 - 2026-12-27 ×2 Two clients plus the full map do not fit in 16 GB (rule: `.claude/skills/roblox-agent-studio/SKILL.md`; L-116, L-216)
 - 2026-12-28 ×1 A thin solid rail about 3 studs over a deck can be climbed about 1 time in 25 -> solid unseen board down to the floor, test every rail
+- 2026-12-28 ×1 A barrier that passed every walking test let a body at dash speed past it -> test barriers at the game's real dash speed too
 - 2026-12-28 ×1 An Edit window's Luau heap dies near 4 GB -> save and reopen between rebuild groups
 - 2026-12-28 ×1 Mossy or rocky shapes made from pairs of boxes read as default Parts -> model them in Blender or use terrain
 - 2026-12-27 ×1 A ground ray counted a bush or the river as ground -> RespectCanCollide and IgnoreWater, keep a safe fallback (L-214)
@@ -29,7 +30,7 @@ Long form goes in the `LEARNINGS.md` of roblox-agent-studio or roblox-agent-work
 - 2026-12-26 ×1 Below about 15 FPS a movement measurement is about the PC -> write the frame rate beside the number (L-166)
 
 ## Wins
-- 2026-12-28 ×1 A long map rebuild as numbered ModuleScripts with one runner passed 51 of 51 steps
+- 2026-12-28 ×1 A 50-step map rebuild as numbered ModuleScripts with one runner that stops at the first FAIL: each fix reran one step, not the map
 - 2026-12-28 ×1 A strict reviewer in a loop found what the lead's own look missed
 - 2026-12-26 ×1 Build the map once, save it, open that file in later windows (L-192)
 - 2026-12-27 ×1 Lune `deserializePlace` reads a 37 MB place in about 2.5 s with no Studio window (L-213)
