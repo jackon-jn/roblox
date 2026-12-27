@@ -58,6 +58,8 @@ Studio must be open on Windows or macOS with a place loaded. There is no Linux S
 8. Studio-only switches: list them (workspace `Test*` attributes, a Training module or flag). Run each new mode once with them off, or assert the mode's own state (CameraMode, bound actions) rather than an outcome a test switch can also produce.
 9. Device Simulator setup: call `SetDeviceAsync(id)` before `SetOrientationAsync` (it errors on a desktop viewport), then prove the simulation took: the viewport size changed and `PreferredInput` is Touch (`start-state.luau` with `touch = true`). Reset with `SetOrientationAsync(LandscapeLeft)`, then `StopSimulationAsync()` (L-010). For a phone layout audit use `roblox-ui/scripts/phone-layout-audit.luau`.
 10. Device Simulator input: `user_mouse_input` can land off-target (a tap at (300,200) arrived at (238,180) on a 750x381 phone; the offset was zero on desktop). A click that does nothing is a tool suspect until an `InputBegan` log shows where it landed. Measure the offset per device (tap a known point, read the logged position), then send `AbsolutePosition + AbsoluteSize/2 + offset`. Chain multi-step taps (tab, then BUY) in one `user_mouse_input` call after a blocking `execute_luau` that waits for the screen to open, because Buy phases are shorter than several MCP round trips.
+11. Test limits: `screen_capture` is plain white while Studio is minimised (check the window first), and MCP cannot press gamepad buttons, so report gamepad input as untested (L-008, L-118, L-127, L-136).
+12. Two-client tests: the full Gameeee map plus two clients does not fit in 16 GB RAM; use a cut-down copy of the map (L-116).
 
 ## Step 5: when the connection breaks
 

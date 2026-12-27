@@ -23,6 +23,8 @@ The look comes from gameee `docs/art-direction-research.md`, `docs/ROBLOX_VISUAL
 4. Run the code checks, restart the playtest (Rojo syncs into Edit only), capture "after" from the same cameras, count parts and lights, measure client frame time.
 5. Hand to `visual-qa`; fix the largest defect; repeat.
 
+Terrain fills stand higher than asked (blocks about 2 studs, water cylinders up to 4): read the surface back with a ray in a later call.
+
 ## Deliverables
 
 Code, before/after captures in `art/proto/<area>/captures/`, counts and frame times.

@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261228-1 · 2026-12-28 · Test limits and two-client memory moved into the playtest loop
+- because: L-008, L-116, L-118, L-127, L-136 (each lesson seen twice or more; `.claude/learnings.md`)
+- files: SKILL.md (Step 4, items 11 and 12)
+- Two rules promoted from lessons. No eval re-run.
+
 ### C-20261209-1 · 2026-12-09 · Playtest loop: camera turn, device order, start-state helper; routes point at installed skills
 - because: L-009, L-010, L-015 (observations 44, 46, 49, 39; task-observer backlog review 2026-12-09)
 - files: SKILL.md (description, Step 0, Step 1 rung 1, Step 4 items 2, 3 and 9), MAINTENANCE.md (Step 0), scripts/start-state.luau (new)
